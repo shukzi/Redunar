@@ -134,13 +134,27 @@ checks. It runs through POSIX `sh`, including Debian/Ubuntu's `dash`; the
 Arch dependency path preserves each package as a literal argument and reuses
 an installed PipeWire or PulseAudio provider.
 
-The installer has no prompts of its own. A system installation may still
-require normal sudo or doas authentication. It downloads
-one asset, `SHA256SUMS`, and `SHA256SUMS.sig` over HTTPS. OpenSSL verifies the
-manifest with the public key embedded in the rendered installer before the
-selected package checksum is trusted.
+In a terminal, the installer queries the distribution's package database. A
+package-managed installation offers Update Redunar and Uninstall Redunar.
+Update checks the signed release version and pauses when the installed version
+is current. Without a terminal, the installer retains the direct install path.
+`--install` bypasses the menu, and `--uninstall` keeps configuration if run
+without a terminal. Arguments can be passed through a pipe using
+`sh -s --`.
 
-Running the installer explicitly selects that signed release even when its
+Installation downloads one package, `SHA256SUMS`, and `SHA256SUMS.sig` over
+HTTPS. OpenSSL verifies the manifest against the public key embedded in the
+rendered installer. Update verifies `VERSION` against the same manifest.
+
+Uninstall uses the local package manager and may require sudo or doas.
+Deleting configuration requires a terminal and Python 3. It shows the replay
+folder and asks for confirmation, then removes Redunar's app data for the
+invoking user after the package is removed. Replays and their folders stay in
+place. After reinstalling, select a custom replay folder again. Remove any
+Redunar wrapper you added to a game's Steam launch options before starting
+that game again.
+
+An explicit install selects that signed release even when its
 version is lower than the installed package. Debian/Ubuntu uses APT's
 `--allow-downgrades`; openSUSE uses Zypper's `--oldpackage`. DNF/Yum and Pacman
 install the exact local package through their normal package transaction.
