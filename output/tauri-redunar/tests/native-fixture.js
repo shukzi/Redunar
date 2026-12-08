@@ -164,9 +164,6 @@ const nativeHandlers={
 'session_history':async(args)=>{
  return bridge.historyFixture??[0,1,2].map((n)=>({id:n+1,game:n===2?'Other local game':games[0].name,started_unix:1789300000-n*86400,duration_seconds:1800,average_fps:141-n,one_percent_low_fps:118,point_one_percent_low_fps:97,frame_intervals_ns:[7100000,7300000],timeline:Array.from({length:96},(_,i)=>({elapsed_seconds:i*1800/95,fps:135+Math.sin(i)*6,frame_time_ms:7.1+Math.sin(i)*.3,cpu_temperature_celsius:61,gpu_temperature_celsius:67,cpu_utilization_percent:32,gpu_utilization_percent:81}))}));
 },
-'diagnostics_snapshot':async(args)=>{
- return {};
-},
 'clip_playback_path':async(args)=>{
  throw Error('Fixture playback preparation unavailable');
 },

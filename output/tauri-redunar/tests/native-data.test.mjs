@@ -132,16 +132,16 @@ test('defaults round-trip real backend values, including frame metrics, zero opa
  const result=profilePayload(mapDefaults({values}),values.shortcuts);
  for(const key of Object.keys(values))assert.deepEqual(result[key],values[key]);
 });
-test('Settings keeps runtime internals hidden and Diagnostics in a collapsed disclosure',()=>{
+test('Settings exposes debug logging without rendering runtime diagnostics',()=>{
  const source=readFileSync(new URL('../ui/app.js',import.meta.url),'utf8');
  const start=source.indexOf('function settings()');
- const end=source.indexOf('function diagnosticsCard()',start);
+ const end=source.indexOf('function render()',start);
  assert.ok(start>=0&&end>start,'settings renderer should remain explicit');
  const settingsSource=source.slice(start,end);
  assert.doesNotMatch(settingsSource,/Runtime connections/);
- assert.match(settingsSource,/<details class="settings-diagnostics"/);
- assert.match(settingsSource,/diagnosticsOpen\?'open':''/);
- assert.match(settingsSource,/diagnosticsCard\(\)/);
+ assert.doesNotMatch(settingsSource,/settings-diagnostics|diagnosticsCard/);
+ assert.match(settingsSource,/preferenceRow\('Debug log'/);
+ assert.match(settingsSource,/data-action="open-diagnostic-log-folder"/);
 });
 test('obsolete desktop replay preview is absent',()=>{
  const source=readFileSync(new URL('../ui/app.js',import.meta.url),'utf8');
@@ -311,13 +311,14 @@ test('Discovery hides Redunar entries and disables games already in the catalog'
  assert.match(source,/Already in your library/);
  assert.match(source,/candidate\.importable&&!existing/);
 });
-test('Runtime polling keeps expensive diagnostics and display probing off the one-second path',()=>{
+test('Runtime polling keeps display discovery on the slow path without Diagnostics',()=>{
  const source=readFileSync(new URL('../ui/app.js',import.meta.url),'utf8');
- assert.match(source,/const slowRefresh=Date\.now\(\)-lastSlowRuntimeRefresh>=10000/);
- assert.match(source,/const readDiagnostics=slowRefresh&&/);
- assert.match(source,/const slowResults=slowRefresh\?Promise\.allSettled\(\[readDiagnostics\?call\('diagnostics_snapshot'\):null,call\('replay_display_capability'\)\]\)/);
- assert.match(source,/if\(action==='reload-diagnostics'\)\{void refreshDiagnostics\(\);return;\}/);
- assert.match(source,/call\('diagnostics_snapshot',\{refreshCapabilities:true\}\)/);
+ const nativeHost=readFileSync(new URL('../src-tauri/src/main.rs',import.meta.url),'utf8');
+ assert.match(source,/const refreshDisplay=Date\.now\(\)-lastDisplayRefresh>=10000/);
+ assert.match(source,/if\(refreshDisplay\)lastDisplayRefresh=Date\.now\(\)/);
+ assert.match(source,/refreshDisplay\?call\('replay_display_capability'\)/);
+ assert.doesNotMatch(source,/diagnostics_snapshot|reload-diagnostics/);
+ assert.doesNotMatch(nativeHost,/backend::diagnostics_snapshot/);
  assert.match(source,/1000:2500/);
 });
 

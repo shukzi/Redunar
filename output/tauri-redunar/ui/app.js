@@ -20,7 +20,6 @@ import { dialogHeader, restartConfirmationContent, exportCompleteContent } from 
 import { dirtyGlobalTabs, historyFiltersMarkup, filterSessions, clipSortingToolbar } from './workspace-state.mjs';
 import { canRetryShortcuts } from './shortcut-state.mjs';
 import { diagnosticStatus } from './diagnostic-status.mjs';
-import { diagnosticsSnapshotView } from './settings-diagnostics.mjs';
 import overlayPalettes from './overlay-palettes.json';
 import { mergeGameDrafts } from './game-drafts.mjs';
 import { globalDraftFeedback } from './draft-feedback.mjs';
@@ -87,14 +86,12 @@ const native = Boolean(window.__TAURI_INTERNALS__);
 const appWindow = native ? getCurrentWindow() : null;
 const loaded = {catalog:false,clips:false,history:false,global:false,preferences:false,replayPreferences:false};
 const errors = {};
-let hardware = null, runtime = null, modules = null, diagnostics = null, displayCapability = null, activeSession = null, replayPreferences = null, storageStatus = null, globalRevision = null, savedShortcutMap = {}, busy = false;
+let hardware = null, runtime = null, modules = null, displayCapability = null, activeSession = null, replayPreferences = null, storageStatus = null, globalRevision = null, savedShortcutMap = {}, busy = false;
 let observedHistoryRevision = null, lastLoadedHistoryRevision = null, historyRead = null;
 const refreshFeedback=createRefreshFeedback({changed:()=>updateObservedElements()});
 window.addEventListener('pagehide',()=>refreshFeedback.clear());
 let observedSaveRevision = null, loadedClipRevision = null;
-let lastSlowRuntimeRefresh = 0;
-let diagnosticsGeneration = 0, diagnosticsFailed = false;
-const paintedDiagnostics = new WeakMap(), diagnosticsTransitions = new WeakSet();
+let lastDisplayRefresh = 0;
 let shortcutStatus = {state:'Inactive',message:null,last_action:null};
 let exportCancellation = null, exportGeneration = 0;
 let exporting = false, exportPollTimer = null, thumbnailLoadTimer = null;
@@ -714,8 +711,6 @@ async function finishDraftRestart(save) {
 }
 function settings() {
  const logStatus=diagnosticDisplayStatus();
- const disclosure=$('.settings-diagnostics');
- const diagnosticsOpen=disclosure?.dataset.expanded==='true'||(disclosure?.dataset.expanded===undefined&&disclosure?.open);
  const preferenceRow=(title,description,key,checked,extra='')=>`<div class="settings-option"><div class="settings-option-main"><div class="settings-option-copy"><h3>${title}</h3><p>${description}</p></div>${switchControl(key,title,checked,'preference',!native||!loaded.preferences||busy)}</div>${extra}</div>`;
  return heading('Settings')+
 `<div class="settings-grid settings-page">
@@ -724,65 +719,7 @@ function settings() {
   ${preferenceRow('Close to tray','Keep Redunar running when you close the window.','tray',preferences.tray===true)}
   ${preferenceRow('Debug log','Record diagnostic logs for troubleshooting. Logs may include game names and session details.','diagnostic-log',preferences.diagnosticLog===true,`<p id="diagnostic-log-status" class="settings-option-note" ${logStatus?'':'hidden'}>${escape(logStatus)}</p>${preferences.diagnosticLogPath?`<button class="button settings-log-action" type="button" data-action="open-diagnostic-log-folder">Open log folder</button>`:''}`)}
  </section>
- <details class="settings-diagnostics" ${diagnosticsOpen?'open':''}><summary class="button settings-diagnostics-summary"><span>Diagnostics</span><span class="diagnostics-chevron" aria-hidden="true">${icon('chevron-down')}</span></summary>${diagnosticsCard()}</details>
 </div>`;
-}
-
-function captureDiagnosticValues() {
- const capture=activeSession?.measurements;
- return {'diagnostic-capture-phase':capture?.phase||'—','diagnostic-capture-received':measurement(capture?.received_frame_count,0),'diagnostic-capture-dropped':measurement(capture?.dropped_frame_count,0)};
-}
-function captureDiagnosticRows() {
- const values=captureDiagnosticValues();
- return [['diagnostic-capture-phase','Capture phase'],['diagnostic-capture-received','Frames received'],['diagnostic-capture-dropped','Transport drops']].map(([id,label])=>`<div><span>${label}</span><b id="${id}">${escape(values[id])}</b></div>`).join('');
-}
-function diagnosticsCard() {
- if(!native) return `<section class="panel diagnostics-panel"><h2>Diagnostics</h2><p>Open the native app to inspect monitor, capture, and encoder readiness.</p></section>`;
- return `<section class="panel diagnostics-panel" data-diagnostics-panel><div class="section-heading"><div><h2>Diagnostics</h2><p>Read-only counters from the native workers.</p></div>${button(refreshButtonContent('diagnostics'),'reload-diagnostics',false,'type="button" data-refresh-key="diagnostics"')}</div><p class="diagnostics-feedback" role="status" aria-atomic="true"></p><div class="diagnostics-grid">${captureDiagnosticRows()}</div><div data-diagnostics-details></div></section>`;
-}
-
-function updateDiagnosticsPanel() {
- const panel=$('[data-diagnostics-panel]');if(!panel)return;
- const details=panel.parentElement;
- const refresh=$('[data-refresh-key="diagnostics"]',panel);
- const pending=refreshFeedback.pending('diagnostics');
- if(pending)refresh.setAttribute('aria-disabled','true');else refresh.removeAttribute('aria-disabled');
- // A snapshot can change the panel height. Let the current disclosure motion
- // settle before painting it so the panel does not snap to a new end height.
- const transition=details.dataset.expanded===undefined?null:details.getAnimations().find(animation=>animation.playState==='running');
- if(transition){
-  if(!diagnosticsTransitions.has(transition)){
-   diagnosticsTransitions.add(transition);
-   void transition.finished.then(updateDiagnosticsPanel,updateDiagnosticsPanel);
-  }
-  return;
- }
- const feedback=$('.diagnostics-feedback',panel);
- const text=diagnosticsFailed?(diagnostics?'Diagnostics refresh failed. Showing the last available results. Select Refresh to try again.':'Diagnostics could not load. Select Refresh to try again.'):(diagnostics?'':'Loading diagnostics…');
- if(feedback.textContent!==text)feedback.textContent=text;
- feedback.classList.toggle('diagnostics-error',diagnosticsFailed);
- if(paintedDiagnostics.get(panel)===diagnostics)return;
- const {rows,details:body}=diagnosticsSnapshotView(diagnostics);
- const grid=$('.diagnostics-grid',panel);
- grid.querySelectorAll('[data-diagnostics-snapshot-row]').forEach(row=>row.remove());
- grid.insertAdjacentHTML('beforeend',rows);
- $('[data-diagnostics-details]',panel).innerHTML=body;
- paintedDiagnostics.set(panel,diagnostics);
-}
-
-async function refreshDiagnostics() {
- if(!native||refreshFeedback.pending('diagnostics'))return;
- diagnosticsGeneration++;
- await refreshFeedback.run('diagnostics',async()=>{
-  try {
-   diagnostics=await call('diagnostics_snapshot',{refreshCapabilities:true});
-   diagnosticsFailed=false;
-   return true;
-  } catch {
-   diagnosticsFailed=true;
-   return false;
-  }
- });
 }
 
 function render() {
@@ -1070,7 +1007,6 @@ function updateObservedElements() {
  if(refreshInputs)controlState(refreshInputs,'disabled',!native||!replayPreferences||busy||replayPreferences.microphone_mode==='off'||Boolean(activeSession?.launch_locked)||Boolean(active())||Boolean(microphoneInputsPending)||refreshFeedback.pending('inputs'));
  updateHistoryRefreshButton();
  refreshFeedback.sync(workspace);
- updateDiagnosticsPanel();
  const logStatus=$('#diagnostic-log-status');
  if(logStatus){const text=diagnosticDisplayStatus();if(logStatus.textContent!==text)logStatus.textContent=text;if(logStatus.hidden!==!text)controlState(logStatus,'hidden',!text);}
  const tray=$('[data-preference="tray"]');
@@ -1084,7 +1020,6 @@ function updateObservedElements() {
 
  const replayCopy=replayStatusCopy(runtime);
  const values={
-  ...captureDiagnosticValues(),
   'session-timer':time(activeSession?.elapsed_seconds),
   'session-profile':activeSession?.profile_label==='Session profile'?'Session settings':activeSession?.profile_label||'Settings unavailable',
   'session-captures':activeSession?.captures_saved==null?'Clip count unavailable':`${activeSession.captures_saved} ${activeSession.captures_saved===1?'clip':'clips'} saved`,
@@ -1166,11 +1101,9 @@ function updateObservedElements() {
 const refreshRuntime=latestRuntimeRefresh(readRuntime);
 async function readRuntime() {
  if(!native)return;
- const slowRefresh=Date.now()-lastSlowRuntimeRefresh>=10000;
- if(slowRefresh)lastSlowRuntimeRefresh=Date.now();
- const readDiagnostics=slowRefresh&&!refreshFeedback.pending('diagnostics');
- const diagnosticsReadGeneration=diagnosticsGeneration;
- const slowResults=slowRefresh?Promise.allSettled([readDiagnostics?call('diagnostics_snapshot'):null,call('replay_display_capability')]):null;
+ const refreshDisplay=Date.now()-lastDisplayRefresh>=10000;
+ if(refreshDisplay)lastDisplayRefresh=Date.now();
+ const displayRefresh=refreshDisplay?call('replay_display_capability').catch(()=>displayCapability):null;
  const results=await Promise.allSettled([call('daemon_status'),call('replay_runtime_status'),call('session_status'),call('module_statuses'),call('shortcut_status')]);
  const oldDisplay=JSON.stringify(displayCapability);
  hardware=results[0].status==='fulfilled'&&results[0].value.available?results[0].value:null;
@@ -1183,14 +1116,7 @@ async function readRuntime() {
  if(Number.isSafeInteger(sessionStatus?.history_revision))observedHistoryRevision=sessionStatus.history_revision;
  modules=results[3].status==='fulfilled'?results[3].value:null;
  shortcutStatus=results[4].status==='fulfilled'?results[4].value:shortcutStatus;
- if(slowResults){
-  const [diagnosticsResult,displayResult]=await slowResults;
-  if(readDiagnostics&&diagnosticsReadGeneration===diagnosticsGeneration){
-   diagnosticsFailed=diagnosticsResult.status==='rejected';
-   if(!diagnosticsFailed)diagnostics=diagnosticsResult.value;
-  }
-  displayCapability=displayResult.status==='fulfilled'?displayResult.value:displayCapability;
- }
+ if(displayRefresh)displayCapability=await displayRefresh;
  const connectionStatus=$('#connection-status');
  if(connectionStatus){const text=results[0].value?.read_only?'Another Redunar app is open · read-only':results.slice(0,4).every(r=>r.status==='rejected')?'Backend unavailable':'Production backend';if(connectionStatus.textContent!==text)connectionStatus.textContent=text;}
  updateObservedElements();
@@ -1469,7 +1395,6 @@ document.addEventListener('click',event=>{
  if(action==='retry-shortcuts'){
   perform(async()=>{try{shortcutStatus=await call('activate_shortcuts');notify('Shortcut activation requested.');}finally{shortcutStatus=await call('shortcut_status').catch(()=>shortcutStatus);updateObservedElements();}});return;
  }
- if(action==='reload-diagnostics'){void refreshDiagnostics();return;}
  if(action==='check-for-updates'){
   performUpdate('check_for_updates','checking',{refreshPending:true});return;
  }

@@ -139,10 +139,6 @@ Settings places Software updates first, followed by a Preferences card with
 the same plain rows, short descriptions, right-aligned toggles, and quiet
 separators as Session behavior. Debug logging omits the off status and its
 empty space; restart instructions, active status, and failures remain visible.
-Diagnostics starts collapsed. Its header stays in place as the panel opens or
-closes. Refresh updates the panel in place. If a refresh fails, keep the last
-available snapshot and leave Refresh available for retry. Clear the error
-when either a manual refresh or a background poll returns a new snapshot.
 
 ## Shared controls and layout
 
@@ -190,10 +186,8 @@ Give the frame graph more space than the active-session banner. Keep the timer
 beside End session and show session settings, saved clips, and feature choices
 in a separate status area. Use Recent captures and System metrics as labels.
 Replay status shows seconds buffered and audio activity.
-Capture phase, received-frame counts and transport drops appear in the collapsed
-Diagnostics section in Settings.
-Overview keeps capture failures and cleanup warnings visible without the routine
-capture counter line.
+Overview shows capture failures and cleanup warnings with any available
+recovery action.
 
 Group CPU and GPU load, temperatures, RAM, and VRAM when available. Missing
 readings remain unavailable and retain their row height so monitor interruptions

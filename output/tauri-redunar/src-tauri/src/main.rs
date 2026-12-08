@@ -347,7 +347,6 @@ fn main() {
         .manage(background_start::State::new(background))
         .invoke_handler(tauri::generate_handler![
             backend::daemon_status,
-            backend::diagnostics_snapshot,
             runtime::app_preferences,
             runtime::set_close_to_tray,
             runtime::set_diagnostic_log,

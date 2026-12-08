@@ -61,11 +61,9 @@ fn main() {
             monitor.activate().unwrap();
             let handle = app.handle().clone();
             std::thread::spawn(move || {
-                // Snapshot never drains events. No webview or status command is
-                // running; READY must arrive through the native wake callback.
-                wait_for(|| {
-                    handle.state::<hotkeys::ShortcutMonitor>().snapshot().state == "Active"
-                });
+                // The status getter only reads state. READY arrives through
+                // the native wake callback while the webview is idle.
+                wait_for(|| handle.state::<hotkeys::ShortcutMonitor>().status().state == "Active");
                 let main = handle.get_webview_window("main").unwrap();
                 assert!(!main.is_visible().unwrap());
                 for _ in 0..3 {
