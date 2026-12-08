@@ -126,17 +126,6 @@ impl ShortcutMonitor {
         drain_events(&mut state, app.as_ref());
     }
 
-    /// Return the last observed helper state without draining events or
-    /// dispatching actions. Diagnostics must remain read-only.
-    pub fn snapshot(&self) -> ShortcutStatusDto {
-        let state = lock(&self.state);
-        ShortcutStatusDto {
-            state: state.state.clone(),
-            message: state.message.clone(),
-            last_action: state.last_action.clone(),
-        }
-    }
-
     pub fn deactivate(&self) -> ShortcutStatusDto {
         let mut state = lock(&self.state);
         stop_locked(&mut state);
@@ -499,15 +488,15 @@ mod tests {
         ] {
             sender.send(parse_helper_event(line.into(), false)).unwrap();
             monitor.dispatch();
-            let status = monitor.snapshot();
+            let status = monitor.status();
             assert_eq!(status.state, expected);
             assert_eq!(status.message.is_some(), expected == "Unavailable");
         }
     }
 
     #[test]
-    fn diagnostic_snapshot_is_inactive_without_starting_the_helper() {
-        let status = ShortcutMonitor::default().snapshot();
+    fn shortcut_status_is_inactive_without_starting_the_helper() {
+        let status = ShortcutMonitor::default().status();
         assert_eq!(status.state, "Inactive");
         assert!(status.message.is_none());
         assert!(status.last_action.is_none());
@@ -521,10 +510,10 @@ mod tests {
         sender.send(super::HelperEvent::Ready).unwrap();
         assert_eq!(monitor.status().state, "Inactive", "status is read-only");
         monitor.dispatch();
-        assert_eq!(monitor.snapshot().state, "Active");
+        assert_eq!(monitor.status().state, "Active");
         sender.send(super::HelperEvent::Stopped).unwrap();
         monitor.dispatch();
-        assert_eq!(monitor.snapshot().state, "Unavailable");
+        assert_eq!(monitor.status().state, "Unavailable");
     }
 
     #[test]

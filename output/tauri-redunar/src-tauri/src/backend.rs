@@ -1,7 +1,6 @@
 use redunar_daemon::{MonitorHandle, RedunarService};
 use serde::Serialize;
 use std::sync::{Mutex, OnceLock};
-use std::time::SystemTime;
 
 // The production service owns its runtime. Creating one per command would lose
 // session identity and start competing replay-control servers on every poll.
@@ -108,126 +107,6 @@ pub fn daemon_status(monitor: tauri::State<'_, Monitor>) -> Result<HardwareStatu
         ram_total_bytes: hardware.and_then(|s| s.memory.map(|m| m.total_bytes)),
         available: hardware.is_some() && snapshot.diagnostics.telemetry_error.is_none(),
     })
-}
-
-#[derive(Serialize)]
-pub struct DiagnosticsStatus {
-    monitor_revision: u64,
-    captured_at_unix_ms: Option<u64>,
-    hardware_samples: u64,
-    game_scans: u64,
-    hardware_overruns: u64,
-    game_scan_overruns: u64,
-    last_hardware_sample_ms: Option<u64>,
-    last_game_scan_ms: Option<u64>,
-    telemetry_error: Option<String>,
-    game_detection_error: Option<String>,
-    capture_runtime: String,
-    received_frame_count: u64,
-    encoded_packet_count: u64,
-    audio_packet_count: u64,
-    audio_byte_count: u64,
-    shortcut_state: String,
-    shortcut_message: Option<String>,
-    replay_readiness: ReplayReadinessStatus,
-    encoder_candidates: Vec<EncoderCandidateStatus>,
-}
-
-#[derive(Serialize)]
-struct ReplayReadinessStatus {
-    encoded_packet_ring: bool,
-    atomic_clip_store: bool,
-    live_frame_transfer: bool,
-    hardware_encoder: bool,
-    playable_container: bool,
-    performance_budget: bool,
-}
-
-#[derive(Serialize)]
-struct EncoderCandidateStatus {
-    driver: String,
-    accessible: bool,
-}
-
-fn duration_millis(value: Option<std::time::Duration>) -> Option<u64> {
-    value.and_then(|duration| u64::try_from(duration.as_millis()).ok())
-}
-
-#[tauri::command]
-pub async fn diagnostics_snapshot(
-    monitor: tauri::State<'_, Monitor>,
-    shortcuts: tauri::State<'_, crate::hotkeys::ShortcutMonitor>,
-    refresh_capabilities: Option<bool>,
-) -> Result<DiagnosticsStatus, String> {
-    let snapshot = monitor
-        .0
-        .lock()
-        .map_err(|_| "Monitor is unavailable")?
-        .snapshot();
-    let shortcut_status = shortcuts.snapshot();
-    let refresh_capabilities = refresh_capabilities.unwrap_or(false);
-    // DRM/encoder discovery performs filesystem access independently of painting.
-    tauri::async_runtime::spawn_blocking(move || {
-        let diagnostics = &snapshot.diagnostics;
-        let captured_at_unix_ms = snapshot
-            .captured_at
-            .duration_since(SystemTime::UNIX_EPOCH)
-            .ok()
-            .and_then(|duration| u64::try_from(duration.as_millis()).ok());
-        let service = service();
-        if refresh_capabilities {
-            service.refresh_capability_snapshot();
-        }
-        let readiness = service.replay_backend_readiness();
-        let probe = service.replay_hardware_encoder_probe();
-        let capture_runtime = format!("{:?}", service.capture_runtime_status());
-        let replay_runtime = service
-            .replay_runtime_status()
-            .map_err(|error| error.to_string())?;
-        Ok(DiagnosticsStatus {
-            monitor_revision: snapshot.revision,
-            captured_at_unix_ms,
-            hardware_samples: diagnostics.hardware_samples,
-            game_scans: diagnostics.game_scans,
-            hardware_overruns: diagnostics.hardware_overruns,
-            game_scan_overruns: diagnostics.game_scan_overruns,
-            last_hardware_sample_ms: duration_millis(diagnostics.last_hardware_sample_duration),
-            last_game_scan_ms: duration_millis(diagnostics.last_game_scan_duration),
-            telemetry_error: diagnostics.telemetry_error.clone(),
-            game_detection_error: diagnostics.game_detection_error.clone(),
-            capture_runtime,
-            received_frame_count: replay_runtime.received_frame_count,
-            encoded_packet_count: replay_runtime.encoded_packet_count,
-            audio_packet_count: replay_runtime.audio_packet_count,
-            audio_byte_count: replay_runtime.audio_byte_count,
-            shortcut_state: shortcut_status.state,
-            shortcut_message: shortcut_status.message,
-            replay_readiness: ReplayReadinessStatus {
-                encoded_packet_ring: readiness
-                    .is_verified(redunar_daemon::ReplayBackendComponent::EncodedPacketRing),
-                atomic_clip_store: readiness
-                    .is_verified(redunar_daemon::ReplayBackendComponent::AtomicClipStore),
-                live_frame_transfer: readiness
-                    .is_verified(redunar_daemon::ReplayBackendComponent::LiveFrameTransfer),
-                hardware_encoder: readiness
-                    .is_verified(redunar_daemon::ReplayBackendComponent::HardwareEncoder),
-                playable_container: readiness
-                    .is_verified(redunar_daemon::ReplayBackendComponent::PlayableContainer),
-                performance_budget: readiness
-                    .is_verified(redunar_daemon::ReplayBackendComponent::PerformanceBudget),
-            },
-            encoder_candidates: probe
-                .candidates()
-                .iter()
-                .map(|candidate| EncoderCandidateStatus {
-                    driver: candidate.driver().to_owned(),
-                    accessible: candidate.is_accessible(),
-                })
-                .collect(),
-        })
-    })
-    .await
-    .map_err(|_| "Diagnostics discovery stopped unexpectedly".to_owned())?
 }
 
 // A second process must remain read-only while the production app owns the

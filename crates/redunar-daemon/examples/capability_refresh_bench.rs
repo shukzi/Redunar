@@ -23,8 +23,8 @@ fn main() {
     ));
     let service = RedunarService::for_isolated_replay_probe(state);
 
-    // Populate the cache before measuring the routine diagnostics path. The
-    // refresh mode deliberately performs a fresh discovery per iteration.
+    // Populate the cache before measuring cached capability reads. Refresh
+    // mode performs a fresh discovery per iteration.
     service.refresh_capability_snapshot();
     let started = Instant::now();
     for _ in 0..iterations {

@@ -129,11 +129,9 @@ ends Redunar after cleanup.
 ## Metrics, capture, and overlay
 
 The shared service caches capture-runtime and encoder discovery for capability
-reads. Routine diagnostics polling reuses that snapshot. An explicit diagnostics
-refresh or capture retry requests fresh evidence. Explicit
-invalidation triggers discovery on the next capability read.
-Discovery, refresh and invalidation are serialized separately from live monitor,
-session and Replay state, whose readings continue to update independently.
+reads. A new capture attempt invalidates the cache before checking capabilities
+so a retry can detect a recovered device. Discovery and invalidation use their
+own lock, separate from live monitor, session, and Replay state.
 
 The monitor discovers sensors once, samples cached paths at 1 Hz, and publishes
 bounded latest snapshots. Missing sensors affect only their own values. Frame

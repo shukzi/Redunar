@@ -1324,8 +1324,7 @@ impl RedunarService {
             .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
     }
 
-    /// Refresh capability evidence for an explicit diagnostic or retry action.
-    /// Routine UI polling reuses the resulting snapshot.
+    /// Discover and cache fresh capability evidence immediately.
     pub fn refresh_capability_snapshot(&self) {
         // Serialize refresh with both lazy discovery and invalidation so an
         // older discovery cannot be published after a completed invalidation.

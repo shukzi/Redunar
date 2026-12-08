@@ -86,7 +86,7 @@ const fixtureResolutionRejection='Fixture display unavailable';window.fixturePal
     generator += fixture + "\n" + """
 bridge.idle=true;bridge.replayInactive=true;bridge.automaticUpdates=false;bridge.startupUpdateAvailable=false;
 bridge.clips=Array.from({length:40},(_,i)=>({file_name:`fixture-${i}.mp4`,title:`Generated clip ${i+1}`,bytes:800000,duration_seconds:5,modified_unix_ns:String(i+1)}));
-const commands=['daemon_status','session_status','module_statuses','catalog_games','replay_clips','replay_storage_status','app_preferences','shortcut_status','replay_preferences','session_history','microphone_inputs','replay_display_capability','diagnostics_snapshot','global_settings','check_for_updates','game_installation_statuses','game_poster','game_banner'];
+const commands=['daemon_status','session_status','module_statuses','catalog_games','replay_clips','replay_storage_status','app_preferences','shortcut_status','replay_preferences','session_history','microphone_inputs','replay_display_capability','global_settings','check_for_updates','game_installation_statuses','game_poster','game_banner'];
 (async()=>{const responses={};for(const command of commands)responses[command]=await window.__TAURI_INTERNALS__.invoke(command,{});
 responses.clip_playback_path=MEDIA;responses.clip_metadata={duration_seconds:5,width:640,height:360,fps:30};
 responses.clip_thumbnail=Array.from(atob(JPEG),c=>c.charCodeAt(0));process.stdout.write(JSON.stringify(responses));})();
