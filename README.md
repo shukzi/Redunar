@@ -39,12 +39,18 @@ curl --proto '=https' --tlsv1.2 -fsSL https://redunar.com/install.sh | sh
 
 The installer selects your distribution’s package format, verifies the
 signed release manifest, and installs through your system package manager.
+If Redunar is already installed, the terminal menu offers **Update Redunar**
+and **Uninstall Redunar**.
 
 With Wget:
 
 ```sh
 wget --https-only -qO- https://redunar.com/install.sh | sh
 ```
+
+When uninstalling, choose whether to keep or delete Redunar's configuration.
+Deleting configuration also removes the game library and session history.
+Both choices keep saved replays and their folder.
 
 ## Getting started
 

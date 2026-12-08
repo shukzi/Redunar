@@ -162,7 +162,7 @@ openssl dgst -sha256 -verify "$test_public_key" \
   -signature "$installer_output/SHA256SUMS.sig" \
   "$installer_output/SHA256SUMS" >/dev/null
 tools/render-public-installer.sh example/redunar "$installer_output/install.sh" "$test_public_key"
-! grep -Eq '@REDUNAR_(GITHUB_REPOSITORY|RELEASE_PUBLIC_KEY_PEM)@' "$installer_output/install.sh"
+! grep -Eq '@REDUNAR_(GITHUB_REPOSITORY|RELEASE_PUBLIC_KEY_PEM|CONFIGURATION_HELPER)@' "$installer_output/install.sh"
 REDUNAR_GLIBC_VERSION=2.36 "$installer_output/install.sh" --check \
   | grep -Fq 'https://github.com/example/redunar/releases/latest/download/'
 
