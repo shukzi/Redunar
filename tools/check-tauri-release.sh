@@ -149,11 +149,16 @@ test -f "$installer_output/redunar-app-linux-x86_64.pkg.tar.zst"
 test -f "$installer_output/redunar-app-linux-opensuse-x86_64.rpm"
 deb_members=$(ar t "$installer_output/redunar-app-linux-amd64.deb")
 grep -Fxq debian-binary <<<"$deb_members"
+deb_metadata=$(ar p "$installer_output/redunar-app-linux-amd64.deb" control.tar.gz | tar -xzO ./control)
+grep '^Depends: ' <<<"$deb_metadata" | sed 's/^Depends: //' | tr ',' '\n' \
+  | grep -Ex '[[:blank:]]*gstreamer1\.0-plugins-good' >/dev/null
 portable_members=$(tar -tzf "$installer_output/redunar-app-linux-x86_64.tar.gz")
 grep -Fxq usr/bin/redunar-tauri <<<"$portable_members"
 arch_members=$(tar --zstd -tf "$installer_output/redunar-app-linux-x86_64.pkg.tar.zst")
 grep -Fxq .PKGINFO <<<"$arch_members"
 grep -Fxq usr/bin/redunar-tauri <<<"$arch_members"
+arch_metadata=$(tar --zstd -xOf "$installer_output/redunar-app-linux-x86_64.pkg.tar.zst" .PKGINFO)
+grep -Fxq 'depend = gst-plugins-good' <<<"$arch_metadata"
 tools/sign-release-assets.sh "$installer_output" "$test_private_key" "$test_public_key"
 test -s "$installer_output/SHA256SUMS"
 test -s "$installer_output/SHA256SUMS.sig"
@@ -182,6 +187,8 @@ if command -v rpmbuild >/dev/null 2>&1; then
   grep -Fxq '/usr/bin/ffprobe' <<<"$rpm_requirements"
   grep -Fxq 'libavcodec-freeworld(x86-64)' <<<"$rpm_requirements"
   grep -Fxq '/usr/lib64/gstreamer-1.0/libgstlibav.so' <<<"$rpm_requirements"
+  grep -Fxq '/usr/lib64/gstreamer-1.0/libgstautodetect.so' <<<"$rpm_requirements"
+  grep -Fxq '/usr/lib64/gstreamer-1.0/libgstpulseaudio.so' <<<"$rpm_requirements"
   ! grep -Eq '^ffmpeg(-free|-libs)?([[:space:]]|$)' <<<"$rpm_requirements"
   rpm_conflicts=$(query_rpm -qp --qf '[%{CONFLICTNAME}\n][%{OBSOLETENAME}\n]' "$rpm_path")
   ! grep -Eiq 'ffmpeg|libavcodec' <<<"$rpm_conflicts"

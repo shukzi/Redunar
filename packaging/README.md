@@ -119,6 +119,13 @@ missing codec packages. Explicit signed application updates use the separate
 update-helper boundary below. Provider/version synchronization remains the
 distribution's package-manager responsibility.
 
+The native packages require the GStreamer plugins for WebKit's `autoaudiosink`
+and `pulsesink`. Without `autoaudiosink`, WebKit can abort and leave a blank
+window. The Arch package requires `gst-plugins-good`, the DEB requires
+`gstreamer1.0-plugins-good`, and the RPMs require the plugin files. The package
+manager checks these requirements and installs missing dependencies during
+installation or update, including when started by the installer or in-app updater.
+
 ## One-command installer and release assets
 
 The source-root [`install.sh`](../install.sh) is a publication template. Render
@@ -219,6 +226,10 @@ The active RPM, DEB, Arch, and openSUSE package builders package the same staged
 glibc-baseline payload. The portable archive exercises the common staged layout
 but is not selected by the supported-family installer. A raw binary alone does
 not supply WebKit, codecs, shortcut access, or desktop integration.
+For a manual archive installation, install the runtime dependencies for your
+distribution first. If you have `gst-inspect-1.0`, run
+`gst-inspect-1.0 --exists autoaudiosink` and `gst-inspect-1.0 --exists pulsesink`
+to check that GStreamer can find both audio plugins.
 
 The app's capability checks stay independent of RPM or distribution names. Each
 future platform needs appropriate dependency metadata and validation. Preserve
