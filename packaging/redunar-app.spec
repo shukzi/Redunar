@@ -7,6 +7,10 @@ Source0:        redunar-app-package-root.tar.gz
 BuildArch:      x86_64
 Requires:       /usr/bin/pkexec
 Requires:       /usr/bin/openssl
+# WebKit loads these GStreamer audio plugins at runtime. The RPM's linked
+# library scan cannot pick up the automatic audio sink or its PulseAudio output.
+Requires:       %{_libdir}/gstreamer-1.0/libgstautodetect.so
+Requires:       %{_libdir}/gstreamer-1.0/libgstpulseaudio.so
 %if 0%{?suse_version}
 Requires:       gtk3
 Requires:       libwebkit2gtk-4_1-0

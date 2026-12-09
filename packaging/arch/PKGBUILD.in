@@ -8,6 +8,7 @@ license=('GPL-3.0-or-later')
 depends=(
   'ffmpeg'
   'gst-libav'
+  'gst-plugins-good'
   'gtk3'
   'libdrm'
   'libpulse'

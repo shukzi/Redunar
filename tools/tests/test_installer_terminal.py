@@ -52,11 +52,16 @@ class Terminal:
         deadline = time.monotonic() + 8
         while time.monotonic() < deadline and self.read(deadline - time.monotonic()):
             pass
-        pid, status = os.waitpid(self.pid, os.WNOHANG)
-        if not pid:
-            raise AssertionError(f"Installer did not exit: {self.output!r}")
-        self.pid = None
-        return os.waitstatus_to_exitcode(status)
+        # The PTY can close before the kernel makes the child waitable.
+        while True:
+            pid, status = os.waitpid(self.pid, os.WNOHANG)
+            if pid:
+                self.pid = None
+                return os.waitstatus_to_exitcode(status)
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise AssertionError(f"Installer did not exit: {self.output!r}")
+            time.sleep(min(0.01, remaining))
 
     def close(self):
         if self.pid is not None:
