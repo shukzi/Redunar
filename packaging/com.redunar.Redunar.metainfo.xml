@@ -27,6 +27,13 @@
     <category>Game</category>
   </categories>
   <releases>
+    <release version="0.1.10" date="2026-12-09">
+      <description>
+        <ul>
+          <li>Install the GStreamer audio plugins WebKit needs during native package installation or update.</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.1.9" date="2026-12-08">
       <description>
         <ul>
