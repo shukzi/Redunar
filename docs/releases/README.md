@@ -6,25 +6,13 @@ limitations, and migration/recovery information. The publish job requires the fi
 at the qualified commit. Do not fabricate acceptance evidence or copy old results.
 See [the release procedure](../RELEASING.md).
 
-Use these sections for the release changes, in this order:
+Use short bullets that describe what changed for the user. For a bug fix, name
+the problem the release resolves:
 
 ```md
-## New features
-
-- Added ...
-
-## Improvements
-
-- Improved ...
-
-## Maintenance
-
-- Updated ...
+- Fix blank windows caused by missing WebKit audio plugins.
 ```
 
-Use **New features** for new user-facing capabilities. Use **Improvements** for
-user-facing bug fixes, performance, reliability, capture, overlay, metrics, and
-interface changes. Use **Maintenance** for dependency, packaging, tooling, and
-internal changes that are relevant to the release. Omit empty sections. Add
-release-specific limitations or migration and recovery information when they
-apply.
+Start with a direct verb such as Fix, Add, or Improve. Explain the cause or
+affected systems when that helps users understand the change. Preserve support
+limits and any migration, recovery, or restart steps users need.
