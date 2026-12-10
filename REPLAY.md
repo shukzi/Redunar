@@ -104,10 +104,18 @@ fabricated samples.
 ## Playback, trim, and export
 
 Playback reads only validated Redunar clip paths. The original recording remains
-untouched during trimming and export. Export supports MKV/MP4, cancellation,
-bounded size limits, free-space checks, and atomic destination creation. If an
-export fails, the original clip remains intact. Redunar cleans up only its own
-temporary files.
+untouched during playback preparation, trimming, and export. Playback inspects
+bounded stream metadata before loading a saved clip. Indexed H.264 MP4 clips
+with aligned AAC or Opus audio open directly. Compatible MKV and fragmented MP4
+clips are remuxed into a private indexed MP4 without re-encoding audio. Delayed
+or uncertain audio timing retains the silence-padding conversion used to avoid
+skipping the beginning of the video. Preparation supports cancellation; its
+single cached copy is reused for the same unchanged source and removed on
+replacement or shutdown.
+
+Export supports MKV/MP4, cancellation, bounded size limits, free-space checks,
+and atomic destination creation. If an export fails, the original clip remains
+intact. Redunar cleans up only its own temporary files.
 
 History stores bounded session measurements and clip metadata. Filenames,
 favorites, and the recoverable clip trash ledger preserve inode and path checks.
