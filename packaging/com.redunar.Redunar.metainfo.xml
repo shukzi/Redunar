@@ -30,26 +30,26 @@
     <release version="0.1.10" date="2026-12-09">
       <description>
         <ul>
-          <li>Install the GStreamer audio plugins WebKit needs during native package installation or update.</li>
+          <li>Fix blank windows caused by missing WebKit audio plugins.</li>
         </ul>
       </description>
     </release>
     <release version="0.1.9" date="2026-12-08">
       <description>
         <ul>
-          <li>Offer update and uninstall choices in the installer when Redunar is installed.</li>
-          <li>Keep saved replays when uninstalling, with a choice to keep or delete configuration.</li>
-          <li>Remove the Diagnostics foldout from Settings and keep debug logging available.</li>
+          <li>Add Update and Uninstall choices to the installer when Redunar is already installed.</li>
+          <li>Choose whether to keep or delete configuration during uninstall. Saved replays are preserved.</li>
+          <li>Remove the Diagnostics foldout from Settings and keep Debug log available.</li>
         </ul>
       </description>
     </release>
     <release version="0.1.8" date="2026-11-15">
       <description>
         <ul>
-          <li>Mark the Overlay tab as unsaved when overlay spacing changes.</li>
-          <li>Move replay-player and preference/catalog code into focused modules.</li>
-          <li>Add grouped UI test runs with stricter command checks, bounded waits and cleanup.</li>
-          <li>Clarify application wording and documentation.</li>
+          <li>Fix missing unsaved-change indicators after adjusting overlay spacing.</li>
+          <li>Clarify app labels and documentation.</li>
+          <li>Simplify playback and settings code.</li>
+          <li>Improve UI test checks and cleanup.</li>
           <li>Fix release builds from exported source snapshots.</li>
         </ul>
       </description>
@@ -67,71 +67,81 @@
     <release version="0.1.6" date="2026-11-14">
       <description>
         <ul>
-          <li>Retry Replay startup after temporary failures during a running game.</li>
-          <li>Keep session cleanup failures visible until Redunar releases its resources safely.</li>
-          <li>Keep the selected game and unsaved edits when Library refresh fails.</li>
-          <li>Check saved update files before reading or replacing them.</li>
-          <li>Replace notification stacks with one outlined message that expires while Redunar is hidden.</li>
+          <li>Retry Replay startup after temporary failures during a game.</li>
+          <li>Keep session cleanup errors visible until resources are released safely.</li>
+          <li>Preserve the selected game and unsaved edits when Library refresh fails.</li>
+          <li>Validate saved update files before reading or replacing them.</li>
+          <li>Replace stacked notifications with one outlined message that expires while Redunar is hidden.</li>
         </ul>
       </description>
     </release>
     <release version="0.1.5" date="2026-11-12">
       <description>
         <ul>
-          <li>Add more overlay hardware metrics and a restricted CPU power reader.</li>
-          <li>Use eight metrics in Detailed and simplify the metric controls.</li>
-          <li>Reduce OpenGL overlay rendering work at 200% scale without changing visual quality.</li>
-          <li>Add permanent deletion and Clear bin actions for trashed recordings, with confirmation before deletion.</li>
-          <li>Improve completed-session FPS statistics.</li>
+          <li>Add CPU and GPU model names, power and clock readings, RAM, VRAM, and Graphics API to the overlay options.</li>
+          <li>Show FPS, frame time, GPU load, temperature and power, and CPU load, temperature and power in Detailed.</li>
+          <li>Add power readings for supported CPUs. Unavailable readings remain unavailable.</li>
+          <li>Arrange metric controls in two columns and label CPU load and GPU load consistently.</li>
+          <li>Reduce OpenGL overlay rendering work at 200% scale.</li>
+          <li>Add Delete permanently and Clear bin for trashed recordings, with confirmation.</li>
+          <li>Calculate completed-session FPS statistics from recorded frame intervals. Older or incomplete summaries remain unavailable.</li>
         </ul>
       </description>
     </release>
     <release version="0.1.4" date="2026-11-10">
       <description>
         <ul>
-          <li>Keep the Diagnostics panel steady when it opens or closes.</li>
-          <li>Keep the last Diagnostics results when a refresh fails. Clear the error when new results arrive.</li>
-          <li>Fix the flickering line below notifications.</li>
-          <li>Ignore invalid readings in live system metrics and in History.</li>
-          <li>Clear unfinished updates to saved replay game labels at startup. Keep the previous labels and recordings.</li>
+          <li>Fix the Diagnostics panel jumping when opened or closed.</li>
+          <li>Keep the last Diagnostics results visible after a failed refresh and clear the warning when new results arrive.</li>
+          <li>Fix notification flicker and countdown jumps during dismissal.</li>
+          <li>Reduce CPU usage sampling work and ignore invalid readings in live metrics and History.</li>
+          <li>Recover from interrupted Replay game-label writes while preserving saved labels and recordings.</li>
         </ul>
       </description>
     </release>
     <release version="0.1.3" date="2026-11-09">
       <description>
         <ul>
-          <li>Adjust the distance from the selected corner and apply it during a game by saving.</li>
-          <li>Show defaults on the Edge spacing, Scale, and Opacity sliders.</li>
-          <li>Move FPS only to Layout and open saved Grid layouts in Telemetry.</li>
+          <li>Adjust the overlay's distance from the selected corner, including during a game.</li>
+          <li>Show default values on the Edge spacing, Scale, and Opacity sliders.</li>
+          <li>Move FPS only to Layout.</li>
+          <li>Open saved Grid layouts in Telemetry while preserving their other settings.</li>
         </ul>
+        <p>Before returning to v0.1.2, set Edge spacing to 12 px and save. v0.1.2 cannot read game profiles saved with custom spacing.</p>
       </description>
     </release>
     <release version="0.1.2" date="2026-11-09">
       <description>
         <ul>
-          <li>Redesigned the desktop app and combined clip playback and trimming.</li>
-          <li>Improved tray icon support on desktops that use lowercase icon names.</li>
-          <li>Moved routine capture counts to Diagnostics.</li>
-          <li>Reduced idle work by loading saved sessions on demand and pausing hidden UI updates.</li>
+          <li>Refresh the desktop app with a darker look and consistent controls.</li>
+          <li>Combine recording playback and trimming in Instant Replay.</li>
+          <li>Fix tray icons on desktops that use lowercase icon names.</li>
+          <li>Move capture counters to Diagnostics and keep errors and cleanup warnings in Overview.</li>
+          <li>Reduce idle work by loading History on demand and pausing UI updates while the window is hidden.</li>
+          <li>Fix compatibility with Rust 1.97.</li>
+          <li>Add a Ko-fi link on GitHub.</li>
         </ul>
       </description>
     </release>
     <release version="0.1.1" date="2026-10-31">
       <description>
         <ul>
-          <li>Improved Replay recovery during tested storage stalls with bounded repair and queued-packet recovery.</li>
-          <li>Retired obsolete fixed frame-rate options while preserving migration of saved legacy values and resolution-aware Variable FPS.</li>
-          <li>Reduced repeated capability-discovery work through shared caching and serialized refresh.</li>
-          <li>Retired obsolete settings and compatibility surfaces while keeping older saved preferences readable during migration.</li>
+          <li>Improve Replay recovery during tested storage stalls to prevent interrupted sessions and gaps in recordings.</li>
+          <li>Remove the obsolete fixed 30 FPS and 120 FPS options.</li>
+          <li>Reduce repeated hardware capability checks.</li>
+          <li>Remove obsolete settings and compatibility code.</li>
         </ul>
+        <p>Recovery checks covered retention rollover, packet order, and a 15-minute endurance run.</p>
       </description>
     </release>
     <release version="0.1.0" date="2026-10-30">
       <description>
         <ul>
-          <li>Initial Redunar release with support for compatible AMD/RADV and NVIDIA graphics.</li>
-          <li>Hardware Instant Replay through Vulkan Video, in-game metrics, profiles and clip playback/export.</li>
-          <li>Existing settings, history and recordings remain compatible.</li>
+          <li>Save recent gameplay with Instant Replay.</li>
+          <li>Customize the overlay with FPS, frame times, and available system metrics.</li>
+          <li>Play, trim, compress, and export recordings in the app.</li>
+          <li>Set global defaults and profiles for individual games.</li>
+          <li>Review session history and performance measurements.</li>
         </ul>
       </description>
     </release>
