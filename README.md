@@ -20,6 +20,8 @@
   <a href="https://github.com/shukzi/Redunar/issues/new/choose">Report a bug</a>
 </p>
 
+[![Redunar Overview and Compact in-game overlay with sample readings](assets/branding/redunar-github-banner.png)](https://redunar.com/#install)
+
 ## Features
 
 - **Instant Replay** — save recent gameplay from a rolling buffer.
