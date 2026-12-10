@@ -29,6 +29,9 @@ const PLAYER_TEMP_PREFIX: &str = "redunar-player-";
 // instance that is mid-startup before the control socket exists.
 const STALE_PLAYER_COPY: Duration = Duration::from_secs(60 * 60);
 
+#[path = "playback_plan.rs"]
+mod plan;
+
 #[derive(Clone, Default)]
 pub struct Playback(Arc<Mutex<PlaybackState>>);
 
@@ -70,10 +73,12 @@ impl Playback {
             guard.active_preparation = Some(cancelled.clone());
             (guard.generation, cancelled)
         };
-        // Normalize every recording through the same MP4 path. Some captured MP4s
-        // contain an audio track that starts several seconds after video; passing
-        // those files directly to WebKit makes its media clock jump to that offset.
-        let prepared = prepare_playback_mp4(&file, identity, &cancelled);
+        let plan = plan::inspect(&file, &cancelled);
+        let prepared = if plan == plan::Plan::Direct {
+            Ok(None)
+        } else {
+            prepare_playback_mp4_with_plan(&file, identity, &cancelled, plan).map(Some)
+        };
         let mut guard = self.0.lock().map_err(|_| "Clip player unavailable")?;
         if guard
             .active_preparation
@@ -87,9 +92,15 @@ impl Playback {
         }
         let prepared =
             prepared.map_err(|e| format!("Clip could not be prepared for seeking: {e}"))?;
-        let selected = File::open(&prepared.temporary.path)
-            .map_err(|e| format!("Prepared clip could not be opened: {e}"))?;
-        guard.prepared = Some(prepared);
+        let selected = if let Some(prepared) = prepared {
+            let selected = File::open(&prepared.temporary.path)
+                .map_err(|e| format!("Prepared clip could not be opened: {e}"))?;
+            guard.prepared = Some(prepared);
+            selected
+        } else {
+            guard.prepared = None;
+            file
+        };
         select_stream(&mut guard, selected)
     }
 
@@ -174,11 +185,27 @@ impl Drop for TemporaryPlayback {
     }
 }
 
+#[cfg(test)]
 fn prepare_playback_mp4(
     file: &File,
     source: SourceIdentity,
     cancelled: &AtomicBool,
 ) -> io::Result<PreparedPlayback> {
+    prepare_playback_mp4_with_plan(file, source, cancelled, plan::Plan::Normalize)
+}
+
+fn prepare_playback_mp4_with_plan(
+    file: &File,
+    source: SourceIdentity,
+    cancelled: &AtomicBool,
+    plan: plan::Plan,
+) -> io::Result<PreparedPlayback> {
+    if cancelled.load(Ordering::Acquire) {
+        return Err(io::Error::new(
+            io::ErrorKind::Interrupted,
+            "Clip preparation was cancelled",
+        ));
+    }
     let directory = private_temporary_directory()?;
     let path = directory.join("clip.mp4");
     let temporary = TemporaryPlayback { directory, path };
@@ -188,26 +215,42 @@ fn prepare_playback_mp4(
         .ok_or_else(|| io::Error::other("Clip size is unsupported"))?;
     let input = file.try_clone()?;
     let mut command = crate::media_tools::ffmpeg(None).map_err(io::Error::other)?;
-    command
-        .args([
-            "-hide_banner",
-            "-loglevel",
-            "error",
-            "-nostdin",
-            "-i",
-            "pipe:0",
-            "-map",
-            "0:v:0",
-            "-map",
-            "0:a?",
-            "-c:v",
-            "copy",
+    command.args([
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-nostdin",
+        "-protocol_whitelist",
+        "file,pipe",
+        "-i",
+        "/proc/self/fd/0",
+        "-map",
+        "0:v:0",
+        "-map",
+        "0:a?",
+        "-c:v",
+        "copy",
+    ]);
+    if plan == plan::Plan::Remux {
+        command.args(["-c:a", "copy"]);
+    } else {
+        // Late audio must still receive leading silence: passing it directly
+        // to WebKit can make the media clock jump past the start of the video.
+        command.args([
             "-af",
             "aresample=async=1:first_pts=0",
             "-c:a",
             "aac",
+            // This disposable preview does not need AAC's slower two-loop
+            // search, which can also stall on padded mono audio.
+            "-aac_coder",
+            "fast",
             "-b:a",
             "192k",
+        ]);
+    }
+    command
+        .args([
             "-map_metadata",
             "-1",
             "-fs",
@@ -674,3 +717,7 @@ fn byte_range(header: Option<&str>, size: u64) -> Option<(u64, u64)> {
 #[cfg(test)]
 #[path = "playback_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "playback_startup_tests.rs"]
+mod startup_tests;
