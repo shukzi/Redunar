@@ -24,11 +24,13 @@
 
 ## Features
 
-- **Instant Replay** — save recent gameplay from a rolling buffer.
-- **In-game overlay** — view FPS, frame times, and system metrics. Customize colors, layout, and detail.
-- **In-app playback** — play back, trim, compress, and export clips.
-- **Session history** — compare frame pacing, temperatures, and load across each session.
-- **Game profiles** — use global defaults or customize settings for individual games.
+| Feature | Details |
+| --- | --- |
+| **Instant Replay** | save recent gameplay from a rolling buffer. |
+| **In-game overlay** | view FPS, frame times, and system metrics. Customize colors, layout, and detail. |
+| **In-app playback** | play back, trim, compress, and export clips. |
+| **Session history** | compare frame pacing, temperatures, and load across each session. |
+| **Game profiles** | use global defaults or customize settings for individual games. |
 
 ## Install
 
