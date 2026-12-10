@@ -117,6 +117,22 @@ Export supports MKV/MP4, cancellation, bounded size limits, free-space checks,
 and atomic destination creation. If an export fails, the original clip remains
 intact. Redunar cleans up only its own temporary files.
 
+Automatic recordings and exports use `redunar-replay-<game>-001`, followed by
+`.mp4` or `.mkv`. Game names become lowercase hyphenated filename segments;
+unknown games use `redunar-replay-001`. One counter in each Replay folder is
+shared across games and formats. Numbers have at least three digits and
+continue beyond 999. The counter is persisted before publication and never
+moves backwards when clips are renamed, moved to trash, or deleted, including
+the latest clip. Interrupted saves may leave gaps.
+
+The export dialog suggests the next name. If it is left unchanged, native code
+allocates the current next number when saving, so another save cannot make the
+suggestion fail with a filename collision. A custom filename remains explicit
+and cannot overwrite an existing file. Retries preserve this distinction.
+Existing clips keep their filenames; inode-bound metadata retains the legacy
+identity used by attribution, favorites, thumbnails, and trash. Unsafe or
+corrupt numbering state blocks new automatic names without changing recordings.
+
 History stores bounded session measurements and clip metadata. Filenames,
 favorites, and the recoverable clip trash ledger preserve inode and path checks.
 The trash bin offers Restore and Delete permanently for each clip, plus Clear

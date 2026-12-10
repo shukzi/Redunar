@@ -1234,12 +1234,12 @@ async function pollClipExport(generation) {
 }
 async function runClipExport(request,destination) {
  if(exporting||busy)return;
- const {fileName,start,end,outputName,options}=request;
+ const {fileName,start,end,outputName,automaticName,options}=request;
  exporting=true;exportCancellation={pending:false,sent:false,timer:null};busy=true;updatePlayerUi();showExportProgress(request);
  const generation=++exportGeneration;
  try {
   // Dispatch the native export before any poll or subsequent Cancel gesture.
-  const pendingExport=call('export_replay_clip',{fileName,startSeconds:start,endSeconds:end,outputName,options});
+  const pendingExport=call('export_replay_clip',{fileName,startSeconds:start,endSeconds:end,outputName,automaticName,options});
   pollClipExport(generation);
   const result=await pendingExport;
   await reloaders['reload-clips']();selectedClip=result.file_name;
@@ -1433,8 +1433,13 @@ document.addEventListener('click',event=>{
   player.pause();
   const options={outputFormat:selected.file_name.toLowerCase().endsWith('.mkv')?'mkv':'mp4',maxSizeMb:null,compression};
   const sourceDuration=videoReady?playerDuration:(selected.metadata?.duration_seconds||selected.duration);
-  modal(compression?'Compress clip':'Export clip',clipExportForm({fileName:selected.file_name,thumbnail:selected.thumbnail,sourceBytes:selected.bytes,sourceDuration,start,end,selectionStart:trimStart,selectionEnd:trimEnd,outputName:clipFilenameStem(selected.file_name)+'-copy',options}));
-  bindClipExportForm($('#trim-export-form'),updatePrecisionSlider);return;
+  const exportRoute=route();
+  perform(async()=>{
+   const outputName=await call('suggest_clip_export_name',{fileName:selected.file_name});
+   if(route()!==exportRoute||clip()?.id!==selected.id)return;
+   modal(compression?'Compress clip':'Export clip',clipExportForm({fileName:selected.file_name,thumbnail:selected.thumbnail,sourceBytes:selected.bytes,sourceDuration,start,end,selectionStart:trimStart,selectionEnd:trimEnd,outputName,suggestedOutputName:outputName,options}));
+   bindClipExportForm($('#trim-export-form'),updatePrecisionSlider);
+  });return;
  }
  perform(async()=>{
   if(reloaders[action]){await reloaders[action]();if(action==='reload-clips')presentClipInventory();else render();return;}

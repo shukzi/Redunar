@@ -398,6 +398,7 @@ fn main() {
             media::open_clip_external,
             clip_export::clip_export_status,
             clip_export::export_replay_clip,
+            clip_export::suggest_clip_export_name,
             clip_export::cancel_clip_export,
             hotkeys::shortcut_status,
             hotkeys::activate_shortcuts,

@@ -550,6 +550,7 @@ impl RedunarService {
         coordinator
             .replay_runtime()
             .set_output_format(output_format);
+        let naming_game = coordinator.status().game_name;
         let result = coordinator.start_replay_export_pump_for_generation(
             settings,
             readiness,
@@ -560,7 +561,8 @@ impl RedunarService {
                     pipeline_save_directory.clone(),
                     ReplayBudget::from_settings(pipeline_settings),
                 )
-                .map_err(|error| error.to_string())?;
+                .map_err(|error| error.to_string())?
+                .with_readable_names(naming_game.as_deref());
                 let spool = ReplaySegmentSpool::open(&pipeline_spool_directory, pipeline_settings)
                     .map_err(|error| error.to_string())?;
                 // Recovery validates crash-left segments, but a new game

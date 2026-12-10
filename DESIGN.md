@@ -114,7 +114,11 @@ reuse this shell. Clip copies use a 440px version
 with the same heading and action footer, a shared filename/format row, and a
 size field beside its label. A range switch appears only when both the entire
 clip and a selection are available. Compression retains its original bounds,
-validation, cancellation, and retry context.
+validation, cancellation, and retry context. The filename field starts with a
+native suggestion from the shared automatic clip sequence. Keeping that name
+uses automatic allocation at save time; editing it requests that exact custom
+name. Range and format changes, compression, and Retry preserve that choice.
+[REPLAY.md](REPLAY.md) owns the filename and counter rules.
 
 Notifications use one outlined graphite pill at the bottom center of the window.
 A new message replaces the current pill without a backlog or countdown bar.

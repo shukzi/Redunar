@@ -64,7 +64,7 @@ export function clipExportProgressView({fileName,thumbnail='',sourceBytes=null,s
 }
 
 export function clipExportForm(context) {
- const {fileName,thumbnail='',sourceBytes=null,outputName,options={},retry=false}=context;
+ const {fileName,thumbnail='',sourceBytes=null,outputName,suggestedOutputName='',options={},retry=false}=context;
  const snapshot=clipExportSnapshot(context),{sourceDuration,selectionStart,selectionEnd,copyRange}=snapshot;
  const value=normalizeExportOptions(options),limited=value.compression||value.maxSizeMb!==null,whole=copyRange==='entire';
  const start=whole?0:selectionStart,end=whole?sourceDuration:selectionEnd;
@@ -74,6 +74,7 @@ export function clipExportForm(context) {
  const size=compressionSizePlan({sourceBytes,sourceDuration,start,end,compression:whole,maxSizeMb:value.maxSizeMb}),limit=size.limitMb,maximum=size.available?size.maxMb:.1;
  const baseline=size.baselineBytes===null?'Size unavailable':whole?'0.1 MB':`Selection ≈ ${clipExportSize(size.baselineBytes)}`;
  return `<form id="trim-export-form" class="compact-clip-form clip-export-options" data-size-limited="${limited}" data-size-available="${size.available}" data-baseline-bytes="${size.baselineBytes??''}">
+ <input type="hidden" name="suggestedOutputName" value="${escape(suggestedOutputName)}">
  <input type="hidden" name="fileName" value="${escape(fileName)}"><input type="hidden" name="start" value="${escape(start??'')}"><input type="hidden" name="end" value="${escape(end??'')}"><input type="hidden" name="compression" value="${limited&&whole}"><input type="hidden" name="sourceBytes" value="${clipExportSize(sourceBytes)?sourceBytes:''}"><input type="hidden" name="sourceDuration" value="${sourceDuration??''}"><input type="hidden" name="selectionStart" value="${escape(selectionStart??'')}"><input type="hidden" name="selectionEnd" value="${escape(selectionEnd??'')}"><input type="hidden" name="thumbnail" value="${escape(thumbnail)}">
  ${clipExportSource({fileName,thumbnail,sourceBytes,start,end,copyRange})}
  ${rangeChoices.length>1?`<div class="clip-copy-range"><label for="export-range">Range</label><select data-choice-switcher id="export-range" name="copyRange" aria-label="Export range">${choices(rangeChoices,copyRange)}</select></div>`:`<input type="hidden" name="copyRange" value="${copyRange}">`}
@@ -142,7 +143,7 @@ export function bindClipExportForm(form,paintSlider=()=>{}) {
 
 // This is also the complete Retry context: pass it back to clipExportForm with
 // retry:true. Invoke with {fileName, startSeconds:start, endSeconds:end,
-// outputName, options}; the remaining fields are UI context only.
+// outputName, automaticName, options}; the remaining fields are UI context only.
 export function readClipExportRequest(form) {
  const snapshot=formSnapshot(form),fields=form.elements,copyRange=fields.copyRange.value;
  const {start,end}=exportRange(snapshot,copyRange),whole=copyRange==='entire',limited=fields.limitSize.checked;
@@ -158,7 +159,8 @@ export function readClipExportRequest(form) {
  const options=Object.freeze(normalizeExportOptions({outputFormat:fields.outputFormat.value,maxSizeMb,compression:whole&&limited}));
  const outputName=fields.outputName.value.trim();
  if(!outputName||new TextEncoder().encode(outputName).length>200)throw Error('Use an export filename of 1–200 bytes.');
- return Object.freeze({...snapshot,copyRange,start,end,outputName,options});
+ const suggestedOutputName=fields.suggestedOutputName.value;
+ return Object.freeze({...snapshot,copyRange,start,end,outputName,suggestedOutputName,automaticName:Boolean(suggestedOutputName)&&outputName===suggestedOutputName,options});
 }
 
 export function readClipExportOptions(form) {

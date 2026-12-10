@@ -127,48 +127,17 @@ impl ReplayClipStore {
                     "exported clip does not fit without removing an existing replay",
                 ));
             }
-            let now = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map_err(|_| ReplayStoreError::new("system clock is before the Unix epoch"))?;
-            let original = format!(
-                "{CLIP_PREFIX}{}-{:09}-{}.{extension}",
-                now.as_secs(),
-                now.subsec_nanos(),
-                NEXT_FILE.fetch_add(1, Ordering::Relaxed)
-            );
-            let metadata = temporary
-                .metadata()
-                .map_err(|e| io_error("could not inspect export", &e))?;
-            let mut registry = labels::load(&self.directory)
-                .map_err(|e| io_error("could not read export metadata", &e))?;
-            labels::prune(&self.directory, &mut registry);
-            // A collision must never replace existing label authorization either.
-            if fs::symlink_metadata(self.directory.join(&name)).is_ok() {
-                return Err(ReplayStoreError::new(
-                    "A clip with that filename already exists",
-                ));
-            }
-            registry.insert(name.clone(), Label::new(original, &metadata));
-            labels::save(&self.directory, &mut registry)
-                .map_err(|e| io_error("could not save export metadata", &e))?;
-            let destination = self.directory.join(&name);
-            nix::fcntl::renameat2(
-                None,
+            let original_file_name = legacy_identity(extension)?;
+            let destination = commit_named(
+                &self.directory,
                 &temporary_path,
-                None,
-                &destination,
-                nix::fcntl::RenameFlags::RENAME_NOREPLACE,
-            )
-            .map_err(|e| {
-                io_error(
-                    "could not commit named export",
-                    &io::Error::from_raw_os_error(e as i32),
-                )
-            })?;
-            sync_directory(&self.directory)
-                .map_err(|e| io_error("export committed but directory flush failed", &e))?;
+                &name,
+                &original_file_name,
+                &temporary,
+            )?;
             Ok(StoredReplayClip {
                 path: destination,
+                original_file_name,
                 bytes,
                 clips_removed_for_quota: 0,
                 bytes_removed_for_quota: 0,
@@ -179,6 +148,73 @@ impl ReplayClipStore {
         let _ = fs::remove_file(temporary_path);
         result
     }
+}
+
+// Keep timestamp identities in the existing label format so earlier readers,
+// attribution, favorites and trash continue to recognize readable filenames.
+pub(super) fn legacy_identity(extension: &str) -> Result<String, ReplayStoreError> {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|_| ReplayStoreError::new("system clock is before the Unix epoch"))?;
+    Ok(format!(
+        "{CLIP_PREFIX}{}-{:09}-{}.{extension}",
+        now.as_secs(),
+        now.subsec_nanos(),
+        NEXT_FILE.fetch_add(1, Ordering::Relaxed)
+    ))
+}
+
+pub(super) fn commit_named(
+    directory: &std::path::Path,
+    temporary: &std::path::Path,
+    name: &str,
+    original: &str,
+    file: &fs::File,
+) -> Result<std::path::PathBuf, ReplayStoreError> {
+    use std::os::unix::fs::MetadataExt;
+    let metadata = file
+        .metadata()
+        .map_err(|e| io_error("could not inspect export", &e))?;
+    let current = fs::symlink_metadata(temporary)
+        .map_err(|e| io_error("could not inspect export path", &e))?;
+    if !current.is_file()
+        || current.nlink() != 1
+        || !metadata.is_file()
+        || (current.dev(), current.ino(), current.len())
+            != (metadata.dev(), metadata.ino(), metadata.len())
+    {
+        return Err(ReplayStoreError::new(
+            "The temporary clip changed before saving",
+        ));
+    }
+    let mut registry =
+        labels::load(directory).map_err(|e| io_error("could not read export metadata", &e))?;
+    labels::prune(directory, &mut registry);
+    if fs::symlink_metadata(directory.join(name)).is_ok() {
+        return Err(ReplayStoreError::new(
+            "A clip with that filename already exists",
+        ));
+    }
+    registry.insert(name.to_owned(), Label::new(original.to_owned(), &metadata));
+    labels::save(directory, &mut registry)
+        .map_err(|e| io_error("could not save export metadata", &e))?;
+    let destination = directory.join(name);
+    nix::fcntl::renameat2(
+        None,
+        temporary,
+        None,
+        &destination,
+        nix::fcntl::RenameFlags::RENAME_NOREPLACE,
+    )
+    .map_err(|e| {
+        io_error(
+            "could not commit named clip",
+            &io::Error::from_raw_os_error(e as i32),
+        )
+    })?;
+    sync_directory(directory)
+        .map_err(|e| io_error("clip committed but directory flush failed", &e))?;
+    Ok(destination)
 }
 
 fn write_bounded_export(

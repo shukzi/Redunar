@@ -844,13 +844,13 @@ fn assemble_snapshot(
     // legacy duration retained in the recording profile. Re-open the owned
     // store with the requested interval's byte budget so long saves are not
     // capped by that stale profile value.
-    let requested_store =
-        ReplayClipStore::open_existing(store.directory(), ReplayBudget::from_settings(settings))
-            .map_err(|error| {
-                ReplaySpoolError::new(format!(
-                    "could not prepare Replay storage for the requested interval: {error}"
-                ))
-            })?;
+    let requested_store = store
+        .open_existing_with_budget(ReplayBudget::from_settings(settings))
+        .map_err(|error| {
+            ReplaySpoolError::new(format!(
+                "could not prepare Replay storage for the requested interval: {error}"
+            ))
+        })?;
     requested_store
         .ensure_free_space_for_clip()
         .map_err(|error| {
