@@ -61,7 +61,7 @@ with WebviewFixture(__file__) as harness:
         test('Changed clip identity requests a fresh preview only for that clip',"check(thumbnails()===reads+1,'one invalidated clip');check(qa('.thumbnail img').length===3,'fresh preview visible');check(bridge.errors.length===0,bridge.errors.join('; '));")
         overview_timing=json.loads(js('return JSON.stringify(bridge.previewEntry)'))
         view.load_uri(f'http://127.0.0.1:{server.server_port}/?replay-entry#library')
-        wait_for("window.q&&q('#library-list')&&qa('.library-game').length>0")
+        wait_for("window.q&&q('#choose-game')")
         js("location.hash='replay'")
         wait_for("bridge.previewEntry.firstRequest!==null")
         test('Entering Instant Replay starts cache reads without an idle delay',"bridge.previewEntry.requestDelayMs=bridge.previewEntry.firstRequest-bridge.previewEntry.mounted;check(bridge.previewEntry.requestDelayMs>=0&&bridge.previewEntry.requestDelayMs<400,'replay entry delay '+bridge.previewEntry.requestDelayMs+' ms');window.visibleCards=()=>{const bounds=q('.clip-list').getBoundingClientRect();return qa('[data-clip]').filter(card=>{const rect=card.getBoundingClientRect();return rect.bottom>=bounds.top&&rect.top<=bounds.bottom;});};check(visibleCards().length>=2,'visible cards present');")

@@ -32,7 +32,7 @@ fn default_branding_input() -> bool {
     true
 }
 
-fn replay_duration(seconds: u16) -> Result<redunar_core::ReplayDuration, String> {
+pub(crate) fn replay_duration(seconds: u16) -> Result<redunar_core::ReplayDuration, String> {
     Ok(match seconds {
         15 => redunar_core::ReplayDuration::Seconds15,
         30 => redunar_core::ReplayDuration::Seconds30,
@@ -46,7 +46,7 @@ fn replay_duration(seconds: u16) -> Result<redunar_core::ReplayDuration, String>
     })
 }
 
-fn global_profile_from_input(
+pub(crate) fn global_profile_from_input(
     input: &GlobalSettingsInput,
     current: redunar_core::GlobalGameProfile,
 ) -> Result<redunar_core::GlobalGameProfile, String> {
@@ -163,16 +163,14 @@ pub struct GlobalWorkspace {
     live_notice: Option<String>,
 }
 
-fn workspace(service: &RedunarService) -> Result<GlobalWorkspace, String> {
+pub(crate) fn profile_input(
+    profile: redunar_core::GlobalGameProfile,
+    preferences: redunar_daemon::ReplayPreferences,
+) -> GlobalSettingsInput {
     use redunar_core::{
         OverlayCorner as C, OverlayLayout as L, OverlayMetricSet as M, OverlayPalette as A,
         OverlayPreset as P, ReplayQuality as Q,
     };
-    let profile = service
-        .load_game_catalog()
-        .map_err(|e| e.to_string())?
-        .global_profile;
-    let preferences = service.replay_preferences().map_err(|e| e.to_string())?;
     let mut shortcuts = HashMap::from([("overlay".into(), preferences.overlay_shortcut.clone())]);
     for binding in &preferences.save_shortcuts {
         shortcuts.insert(
@@ -180,78 +178,87 @@ fn workspace(service: &RedunarService) -> Result<GlobalWorkspace, String> {
             binding.shortcut.clone(),
         );
     }
+    GlobalSettingsInput {
+        overlay: profile.overlay_visible,
+        preset: match profile.overlay_preset {
+            P::Compact => "Compact",
+            P::FpsOnly => "FPS only",
+            P::Detailed => "Detailed",
+            P::Custom => "Custom",
+        }
+        .into(),
+        layout: match profile.overlay_layout {
+            L::Ribbon => "Ribbon",
+            L::Telemetry => "Telemetry",
+        }
+        .into(),
+        palette: match profile.overlay_palette {
+            A::Redunar => "Redunar",
+            A::Glacier => "Glacier",
+            A::Ember => "Ember",
+            A::Mint => "Mint",
+            A::Mono => "Mono",
+            A::Amethyst => "Amethyst",
+            A::Solar => "Solar",
+            A::Rose => "Rose",
+        }
+        .into(),
+        branding: profile.overlay_branding,
+        position: match profile.overlay_corner {
+            C::TopLeft => "Top left",
+            C::TopRight => "Top right",
+            C::BottomLeft => "Bottom left",
+            C::BottomRight => "Bottom right",
+        }
+        .into(),
+        edge_spacing: profile.overlay_edge_spacing.pixels(),
+        scale: profile.overlay_scale.percent(),
+        opacity: profile.overlay_opacity.percent(),
+        metrics: [
+            ("FPS", M::FPS),
+            ("Frame time", M::FRAME_TIME),
+            ("1% low", M::ONE_PERCENT_LOW),
+            ("0.1% low", M::POINT_ONE_PERCENT_LOW),
+            ("GPU", M::GPU_LOAD),
+            ("CPU", M::CPU_LOAD),
+            ("GPU temperature", M::GPU_TEMPERATURE),
+            ("CPU temperature", M::CPU_TEMPERATURE),
+            ("GPU model", M::GPU_MODEL),
+            ("GPU power", M::GPU_POWER),
+            ("GPU clock", M::GPU_CLOCK),
+            ("VRAM", M::VRAM),
+            ("CPU model", M::CPU_MODEL),
+            ("CPU power", M::CPU_POWER),
+            ("CPU clock", M::CPU_CLOCK),
+            ("RAM", M::RAM),
+            ("Graphics API", M::GRAPHICS_API),
+        ]
+        .into_iter()
+        .filter(|(_, bit)| profile.overlay_metrics.contains(*bit))
+        .map(|(label, _)| label.into())
+        .collect(),
+        capture_metrics: profile.capture_metrics,
+        fps: replay_frame_rate_input(profile.replay.frame_rate),
+        quality: match profile.replay.quality {
+            Q::Efficient => "Efficient",
+            Q::Balanced => "Balanced",
+            Q::High => "High",
+        }
+        .into(),
+        format: preferences.output_format.extension().to_uppercase(),
+        shortcuts,
+    }
+}
+
+fn workspace(service: &RedunarService) -> Result<GlobalWorkspace, String> {
+    let profile = service
+        .load_game_catalog()
+        .map_err(|e| e.to_string())?
+        .global_profile;
+    let preferences = service.replay_preferences().map_err(|e| e.to_string())?;
     Ok(GlobalWorkspace {
         revision: format!("{profile:?}/{:?}", preferences.output_format),
-        values: GlobalSettingsInput {
-            overlay: profile.overlay_visible,
-            preset: match profile.overlay_preset {
-                P::Compact => "Compact",
-                P::FpsOnly => "FPS only",
-                P::Detailed => "Detailed",
-                P::Custom => "Custom",
-            }
-            .into(),
-            layout: match profile.overlay_layout {
-                L::Ribbon => "Ribbon",
-                L::Telemetry => "Telemetry",
-            }
-            .into(),
-            palette: match profile.overlay_palette {
-                A::Redunar => "Redunar",
-                A::Glacier => "Glacier",
-                A::Ember => "Ember",
-                A::Mint => "Mint",
-                A::Mono => "Mono",
-                A::Amethyst => "Amethyst",
-                A::Solar => "Solar",
-                A::Rose => "Rose",
-            }
-            .into(),
-            branding: profile.overlay_branding,
-            position: match profile.overlay_corner {
-                C::TopLeft => "Top left",
-                C::TopRight => "Top right",
-                C::BottomLeft => "Bottom left",
-                C::BottomRight => "Bottom right",
-            }
-            .into(),
-            edge_spacing: profile.overlay_edge_spacing.pixels(),
-            scale: profile.overlay_scale.percent(),
-            opacity: profile.overlay_opacity.percent(),
-            metrics: [
-                ("FPS", M::FPS),
-                ("Frame time", M::FRAME_TIME),
-                ("1% low", M::ONE_PERCENT_LOW),
-                ("0.1% low", M::POINT_ONE_PERCENT_LOW),
-                ("GPU", M::GPU_LOAD),
-                ("CPU", M::CPU_LOAD),
-                ("GPU temperature", M::GPU_TEMPERATURE),
-                ("CPU temperature", M::CPU_TEMPERATURE),
-                ("GPU model", M::GPU_MODEL),
-                ("GPU power", M::GPU_POWER),
-                ("GPU clock", M::GPU_CLOCK),
-                ("VRAM", M::VRAM),
-                ("CPU model", M::CPU_MODEL),
-                ("CPU power", M::CPU_POWER),
-                ("CPU clock", M::CPU_CLOCK),
-                ("RAM", M::RAM),
-                ("Graphics API", M::GRAPHICS_API),
-            ]
-            .into_iter()
-            .filter(|(_, bit)| profile.overlay_metrics.contains(*bit))
-            .map(|(label, _)| label.into())
-            .collect(),
-            capture_metrics: profile.capture_metrics,
-            fps: replay_frame_rate_input(profile.replay.frame_rate),
-            quality: match profile.replay.quality {
-                Q::Efficient => "Efficient",
-                Q::Balanced => "Balanced",
-                Q::High => "High",
-            }
-            .into(),
-            format: preferences.output_format.extension().to_uppercase(),
-            shortcuts,
-        },
+        values: profile_input(profile, preferences),
         live_notice: None,
     })
 }

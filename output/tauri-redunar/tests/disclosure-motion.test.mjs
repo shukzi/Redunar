@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {setDisclosureOpen} from '../ui/disclosure-motion.mjs';
 
-function fixture({open=false,floating=false,reduced=false}={}) {
+function fixture({open=false,floating=false,reduced=false,steam=false}={}) {
  const animations=[];
  const animate=(frames,options)=>{
   const animation={frames,options,cancelled:false,onfinish:null,cancel(){this.cancelled=true;}};
@@ -10,7 +10,7 @@ function fixture({open=false,floating=false,reduced=false}={}) {
  };
  const content={inert:false,style:{transformOrigin:''},animate};
  const summary={nextElementSibling:content,getBoundingClientRect:()=>({height:40})};
- const details={open,dataset:{},style:{height:'',overflow:'',boxSizing:''},animate,
+ const details={open,classList:{contains:name=>steam&&name==='steam-configured-details'},dataset:{},style:{height:'',overflow:'',boxSizing:''},animate,
   querySelector:()=>summary,
   getBoundingClientRect(){return {height:this.paintedHeight??(this.open?200:40)};},
   ownerDocument:{defaultView:{addEventListener(){},matchMedia:()=>({matches:reduced,addEventListener(){}}),getComputedStyle:element=>element===content?{position:floating?'absolute':'static',opacity:'0.5',clipPath:'inset(0 0 30% 0)',transform:'none'}:{paddingTop:'0',paddingBottom:'0',borderTopWidth:'0',borderBottomWidth:'0'}}}
@@ -69,4 +69,18 @@ test('floating menus animate their content without changing the header height',(
  animations[1].onfinish();
  assert.equal(details.open,false);
  assert.equal(content.inert,false);
+});
+
+test('Steam launch options keep the last frame until the fold settles',()=>{
+ const {details,animations}=fixture({steam:true});
+ setDisclosureOpen(details,true);
+ assert.equal(animations[0].options.duration,220);
+ assert.equal(animations[0].options.fill,'both');
+ details.paintedHeight=130;
+ setDisclosureOpen(details,false);
+ assert.equal(animations[1].frames[0].height,'130px');
+ assert.equal(animations[1].options,animations[0].options);
+ animations[1].onfinish();
+ assert.equal(details.open,false);
+ assert.equal(details.style.height,'');
 });

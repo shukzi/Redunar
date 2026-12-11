@@ -465,11 +465,60 @@ impl Default for GlobalGameProfile {
     }
 }
 
+/// A bounded printable shortcut, including an explicit cleared binding.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ProfileShortcut {
+    bytes: [u8; 64],
+    length: u8,
+}
+
+impl ProfileShortcut {
+    /// # Errors
+    /// Rejects control characters, non-ASCII text and values longer than 64 bytes.
+    pub fn new(value: &str) -> Result<Self, &'static str> {
+        if value.len() > 64
+            || !value.is_ascii()
+            || value.bytes().any(|byte| byte.is_ascii_control())
+        {
+            return Err("Shortcuts must contain at most 64 printable ASCII characters");
+        }
+        let mut bytes = [0; 64];
+        bytes[..value.len()].copy_from_slice(value.as_bytes());
+        Ok(Self {
+            bytes,
+            length: u8::try_from(value.len()).map_err(|_| "Shortcut is too long")?,
+        })
+    }
+
+    /// # Panics
+    /// Only if the private bounded ASCII invariant is violated.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        std::str::from_utf8(&self.bytes[..usize::from(self.length)])
+            .expect("validated ASCII shortcut")
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct PerGameProfile {
     pub capture_metrics: Inheritable<bool>,
     pub overlay_visible: Inheritable<bool>,
     pub instant_replay: Inheritable<bool>,
+    pub overlay_preset: Inheritable<OverlayPreset>,
+    pub overlay_layout: Inheritable<OverlayLayout>,
+    pub overlay_palette: Inheritable<OverlayPalette>,
+    pub overlay_branding: Inheritable<bool>,
+    pub overlay_metrics: Inheritable<OverlayMetricSet>,
+    pub overlay_corner: Inheritable<OverlayCorner>,
+    pub overlay_edge_spacing: Inheritable<OverlayEdgeSpacing>,
+    pub overlay_opacity: Inheritable<OverlayOpacity>,
+    pub overlay_scale: Inheritable<OverlayScale>,
+    pub replay_frame_rate: Inheritable<ReplayFrameRate>,
+    pub replay_quality: Inheritable<ReplayQuality>,
+    pub replay_initial_duration: Inheritable<ReplayDuration>,
+    pub microphone_enabled: Inheritable<bool>,
+    pub microphone_gain_db: Inheritable<i16>,
+    pub save_shortcuts: [Inheritable<ProfileShortcut>; 8],
 }
 
 impl Default for PerGameProfile {
@@ -478,37 +527,83 @@ impl Default for PerGameProfile {
             capture_metrics: Inheritable::InheritGlobal,
             overlay_visible: Inheritable::InheritGlobal,
             instant_replay: Inheritable::InheritGlobal,
+            overlay_preset: Inheritable::InheritGlobal,
+            overlay_layout: Inheritable::InheritGlobal,
+            overlay_palette: Inheritable::InheritGlobal,
+            overlay_branding: Inheritable::InheritGlobal,
+            overlay_metrics: Inheritable::InheritGlobal,
+            overlay_corner: Inheritable::InheritGlobal,
+            overlay_edge_spacing: Inheritable::InheritGlobal,
+            overlay_opacity: Inheritable::InheritGlobal,
+            overlay_scale: Inheritable::InheritGlobal,
+            replay_frame_rate: Inheritable::InheritGlobal,
+            replay_quality: Inheritable::InheritGlobal,
+            replay_initial_duration: Inheritable::InheritGlobal,
+            microphone_enabled: Inheritable::InheritGlobal,
+            microphone_gain_db: Inheritable::InheritGlobal,
+            save_shortcuts: [Inheritable::InheritGlobal; 8],
         }
     }
 }
 
 impl PerGameProfile {
     #[must_use]
-    pub const fn resolve(self, global: GlobalGameProfile) -> EffectiveGameProfile {
+    pub const fn resolve(&self, global: GlobalGameProfile) -> EffectiveGameProfile {
         EffectiveGameProfile {
             capture_metrics: self.capture_metrics.resolve(global.capture_metrics),
             overlay_visible: self.overlay_visible.resolve(global.overlay_visible),
-            overlay_preset: global.overlay_preset,
-            overlay_layout: global.overlay_layout,
-            overlay_palette: global.overlay_palette,
-            overlay_branding: global.overlay_branding,
-            overlay_metrics: global.overlay_metrics,
-            overlay_corner: global.overlay_corner,
-            overlay_edge_spacing: global.overlay_edge_spacing,
-            overlay_opacity: global.overlay_opacity,
-            overlay_scale: global.overlay_scale,
+            overlay_preset: self.overlay_preset.resolve(global.overlay_preset),
+            overlay_layout: self.overlay_layout.resolve(global.overlay_layout),
+            overlay_palette: self.overlay_palette.resolve(global.overlay_palette),
+            overlay_branding: self.overlay_branding.resolve(global.overlay_branding),
+            overlay_metrics: self.overlay_metrics.resolve(global.overlay_metrics),
+            overlay_corner: self.overlay_corner.resolve(global.overlay_corner),
+            overlay_edge_spacing: self
+                .overlay_edge_spacing
+                .resolve(global.overlay_edge_spacing),
+            overlay_opacity: self.overlay_opacity.resolve(global.overlay_opacity),
+            overlay_scale: self.overlay_scale.resolve(global.overlay_scale),
             gamescope_enabled: global.gamescope_enabled,
             gamemode_enabled: global.gamemode_enabled,
-            replay: global.replay,
+            replay: ReplaySettings {
+                frame_rate: self.replay_frame_rate.resolve(global.replay.frame_rate),
+                quality: self.replay_quality.resolve(global.replay.quality),
+                ..global.replay
+            },
             instant_replay: self.instant_replay.resolve(global.instant_replay),
         }
     }
 
     #[must_use]
-    pub const fn inherits_everything(self) -> bool {
+    pub fn inherits_everything(&self) -> bool {
         matches!(self.capture_metrics, Inheritable::InheritGlobal)
             && matches!(self.overlay_visible, Inheritable::InheritGlobal)
             && matches!(self.instant_replay, Inheritable::InheritGlobal)
+            && !self.has_extended_overrides()
+    }
+}
+
+impl PerGameProfile {
+    #[must_use]
+    pub fn has_extended_overrides(&self) -> bool {
+        !matches!(self.overlay_preset, Inheritable::InheritGlobal)
+            || !matches!(self.overlay_layout, Inheritable::InheritGlobal)
+            || !matches!(self.overlay_palette, Inheritable::InheritGlobal)
+            || !matches!(self.overlay_branding, Inheritable::InheritGlobal)
+            || !matches!(self.overlay_metrics, Inheritable::InheritGlobal)
+            || !matches!(self.overlay_corner, Inheritable::InheritGlobal)
+            || !matches!(self.overlay_edge_spacing, Inheritable::InheritGlobal)
+            || !matches!(self.overlay_opacity, Inheritable::InheritGlobal)
+            || !matches!(self.overlay_scale, Inheritable::InheritGlobal)
+            || !matches!(self.replay_frame_rate, Inheritable::InheritGlobal)
+            || !matches!(self.replay_quality, Inheritable::InheritGlobal)
+            || !matches!(self.replay_initial_duration, Inheritable::InheritGlobal)
+            || !matches!(self.microphone_enabled, Inheritable::InheritGlobal)
+            || !matches!(self.microphone_gain_db, Inheritable::InheritGlobal)
+            || self
+                .save_shortcuts
+                .iter()
+                .any(|value| !matches!(value, Inheritable::InheritGlobal))
     }
 }
 
@@ -628,6 +723,28 @@ impl std::fmt::Display for GameIdentityError {
 }
 
 impl std::error::Error for GameIdentityError {}
+
+impl From<EffectiveGameProfile> for GlobalGameProfile {
+    fn from(profile: EffectiveGameProfile) -> Self {
+        Self {
+            capture_metrics: profile.capture_metrics,
+            overlay_visible: profile.overlay_visible,
+            overlay_preset: profile.overlay_preset,
+            overlay_layout: profile.overlay_layout,
+            overlay_palette: profile.overlay_palette,
+            overlay_branding: profile.overlay_branding,
+            overlay_metrics: profile.overlay_metrics,
+            overlay_corner: profile.overlay_corner,
+            overlay_edge_spacing: profile.overlay_edge_spacing,
+            overlay_opacity: profile.overlay_opacity,
+            overlay_scale: profile.overlay_scale,
+            gamescope_enabled: profile.gamescope_enabled,
+            gamemode_enabled: profile.gamemode_enabled,
+            replay: profile.replay,
+            instant_replay: profile.instant_replay,
+        }
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -792,6 +909,7 @@ mod tests {
             capture_metrics: Inheritable::Custom(false),
             overlay_visible: Inheritable::Custom(false),
             instant_replay: Inheritable::InheritGlobal,
+            ..PerGameProfile::default()
         };
         assert!(!custom.inherits_everything());
         assert_eq!(

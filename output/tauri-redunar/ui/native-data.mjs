@@ -21,7 +21,7 @@ export const profileDraftGroups = Object.freeze(Object.fromEntries(Object.entrie
   replay: ['replay','fps','quality','format'],
 }).map(([scope,keys])=>[scope,Object.freeze(keys)])));
 const profileDraftKeys = Object.values(profileDraftGroups).flat();
-export const overrideDraftKeys = Object.freeze([...profileDraftGroups.visibility,...profileDraftGroups.session]);
+export const overrideDraftKeys = Object.freeze([...profileDraftGroups.visibility,...profileDraftGroups.session,...profileDraftGroups.appearance,...profileDraftGroups.metrics,'fps','quality','initialDuration','microphone','microphoneGain',...[15,30,60,120,180,300,600,900].map(seconds=>`save${seconds}`)]);
 const normalizedMetrics = value => [...(Array.isArray(value)?value:[])].sort();
 export function draftFieldChanged(current,saved,key) {
   return key==='metrics'
@@ -35,8 +35,8 @@ export function shortcutDraftChanged(current,saved) {
   return JSON.stringify(Array.isArray(current)?current:[])!==JSON.stringify(Array.isArray(saved)?saved:[]);
 }
 export function overrideDraftChanged(current,saved) {
-  return overrideDraftKeys.some(key=>
-    (Object.hasOwn(current||{},key)?current[key]:null)!==(Object.hasOwn(saved||{},key)?saved[key]:null));
+  return overrideDraftKeys.some(key=>Object.hasOwn(current||{},key)!==Object.hasOwn(saved||{},key)
+    || (Object.hasOwn(current||{},key)&&draftFieldChanged(current,saved,key)));
 }
 
 export function mapGames(records) {

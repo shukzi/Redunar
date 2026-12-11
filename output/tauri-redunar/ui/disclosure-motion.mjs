@@ -3,6 +3,8 @@ import {setPopupExpanded,cancelPopupMotion} from './popup-motion.mjs';
 const active=new WeakMap();
 const installed=new WeakSet();
 const timing={duration:220,easing:'cubic-bezier(.2,0,0,1)'};
+// The Steam panel moves the whole editor. Spread that movement across the fold.
+const steamTiming={...timing,easing:'cubic-bezier(.33,0,.42,1)',fill:'both'};
 
 function cancel(details,state) {
  if(!state)return;
@@ -47,7 +49,8 @@ export function setDisclosureOpen(details,expanded,{immediate=false}={}) {
   details.style.height=`${start}px`;details.style.overflow='hidden';
   frames=[{height:`${start}px`},{height:`${end}px`}];
  }
- state.animation=(floating?content:details).animate(frames,timing);
+ const options=details.classList.contains('steam-configured-details')?steamTiming:timing;
+ state.animation=details.animate(frames,options);
  state.animation.onfinish=finish;
 }
 

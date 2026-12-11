@@ -62,7 +62,7 @@ export function microphoneControlsMarkup(gain=0, icon=()=> '') {
   </section>`;
 }
 
-export function microphoneControls({call, saved, locked, enabled, live, updateSlider, icon=()=> '', errorText=String}) {
+export function microphoneControls({call, saved, locked, enabled, live, updateSlider, icon=()=> '', errorText=String, saveMessage='Recording level saved for your next game session.'}) {
   let root=null, saving=false, testing=false, starting=false, objectUrl=null, liveTimer=null, expiryTimer=null, view=0, suspended=false, confirmed=0;
   function status(text,error=false) { if(!root)return;const element=root.querySelector('.microphone-test-status');if(element.textContent!==text)element.textContent=text;if(element.dataset.error!==String(error))element.dataset.error=String(error); }
   function meter(levels) {
@@ -144,7 +144,7 @@ export function microphoneControls({call, saved, locked, enabled, live, updateSl
         try{
           const preferences=await call('set_microphone_gain',{gainDb});saved(preferences);confirmed=preferences.microphone_gain_db;
           if(root?.isConnected){const visible=root.querySelector('#microphone-gain');visible.value=confirmed;updateSlider(visible,{forceValue:true});}
-          if(current===view)status('Recording level saved for your next game session.');
+          if(current===view)status(saveMessage);
         }
         catch(error){if(current===view){input.value=confirmed;updateSlider(input,{forceValue:true});status(errorText(error),true);}}
         finally{saving=false;update();}

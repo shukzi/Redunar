@@ -176,6 +176,10 @@ with WebviewFixture(__file__) as harness:
         point = json.loads(js('const r=q('+json.dumps(selector)+').getBoundingClientRect();'
                              'check(r.width>0&&r.height>0,"pointer target visible");'
                              'return JSON.stringify([r.left+r.width/2,r.top+r.height/2]);'))
+        move_pointer(point)
+
+
+    def move_pointer(point):
         # WebKit is a windowless GTK child: its parent Gdk.Window origin omits
         # GTK's client-side titlebar/allocation offset. Translate through Gtk.Window
         # before injecting root-screen coordinates, as a real pointer would use.
@@ -192,7 +196,11 @@ with WebviewFixture(__file__) as harness:
 
     def native_click(selector):
         native_motion(selector)
-        for pressed in (1, 0):
+        press_pointer(1, 0)
+
+
+    def press_pointer(*states):
+        for pressed in states:
             if not xtest.XTestFakeButtonEvent(display, 1, pressed, 0):
                 raise RuntimeError('Private pointer click failed')
         x11.XFlush(display)
@@ -511,14 +519,59 @@ with WebviewFixture(__file__) as harness:
         """)
 
         route('library')
-        wait_for("qa('#library-list [data-game]').length===30&&q('.game-detail')")
+        wait_for("q('#choose-game')")
+        native_click('#choose-game')
+        wait_for("qa('#library-list [data-pick-game]').length===30&&q('.game-detail')")
         pump(400)
+        test('Search has one focus indicator around the whole field', """
+            const input=q('#game-search');
+            check(document.activeElement===input,'search focused');
+            check(getComputedStyle(input).outlineStyle==='none','no second ring inside search');
+            check(getComputedStyle(input.closest('.search')).boxShadow!=='none','field focus visible');
+        """)
+        x, y, height = json.loads(js("""
+            const list=q('#library-list'), r=list.getBoundingClientRect();
+            const gutter=list.offsetWidth-list.clientWidth;
+            return JSON.stringify([r.right-(gutter/2||5), r.top, r.height]);
+        """))
+        move_pointer((x, y+height-12))
+        press_pointer(1, 0)
+        test('Scrollbar clicks keep the picker open', """
+            check(!q('#game-picker').hidden&&q('#library-list').scrollTop>0,'track scrolls');
+            q('#library-list').scrollTop=0;
+        """)
+        move_pointer((x, y+14))
+        press_pointer(1)
+        try:
+            for delta in (10, 25, 50):
+                move_pointer((x, y+14+delta))
+        finally:
+            press_pointer(0)
+        test('Scrollbar drags keep the picker open', """
+            check(!q('#game-picker').hidden&&q('#library-list').scrollTop>0,'thumb scrolls');
+        """)
+        test('A single search result aligns with the full search field', r"""
+            polish.set('#game-search','Second local game');
+            const list=q('#library-list'),search=q('#game-picker .search').getBoundingClientRect();
+            check(list.childElementCount===1&&list.scrollHeight<=list.clientHeight,'one result fits');
+            const row=list.querySelector('.library-game').getBoundingClientRect();
+            polish.near(row.left,search.left,'left edges align');
+            polish.near(row.right,search.right,'no unused scrollbar gap');
+        """)
+        snap('library-single-result')
+        test('Clearing the filter restores scrollbar clearance', r"""
+            polish.set('#game-search','');
+            const list=q('#library-list'),row=list.querySelector('.library-game');
+            check(list.scrollHeight>list.clientHeight,'results scroll again');
+            check(list.getBoundingClientRect().right-row.getBoundingClientRect().right>=22,'rows clear scrollbar');
+            check(q('#game-picker').getBoundingClientRect().right-list.getBoundingClientRect().right>=16,'inset restored');
+        """)
         test('Thirty fixture games scroll independently within the detail height', r"""
             const list=q('#library-list'),detail=q('.game-detail'),r=detail.getBoundingClientRect();
             check(list.scrollHeight>list.clientHeight&&list.clientHeight>0,'catalog really overflows');
             check(['auto','scroll'].includes(getComputedStyle(list).overflowY),'catalog owns vertical scroll');
             check(list.getBoundingClientRect().bottom<=r.bottom+2,'list bounded by detail');
-            check(q('.game-catalog').getBoundingClientRect().bottom<=r.bottom+2,'catalog does not inflate detail');
+            check(q('#game-picker').getBoundingClientRect().bottom<=innerHeight,'picker fits viewport');
             window.polishOuterScroll=q('.window-content').scrollTop;window.polishDetailTop=r.top;
             list.scrollTop=list.scrollHeight;
         """)
@@ -527,41 +580,46 @@ with WebviewFixture(__file__) as harness:
             check(q('#library-list').scrollTop>0,'catalog moved');
             polish.near(q('.window-content').scrollTop,polishOuterScroll,'page scroll unchanged');
             polish.near(q('.game-detail').getBoundingClientRect().top,polishDetailTop,'detail stationary');
-            const list=q('#library-list').getBoundingClientRect(),last=q('[data-game="30"]').getBoundingClientRect();
+            const list=q('#library-list').getBoundingClientRect(),last=q('[data-pick-game="30"]').getBoundingClientRect();
             check(last.top>=list.top-2&&last.bottom<=list.bottom+2,'last game reachable inside list');
             q('#library-list').scrollTop=0;
         """)
         test('Default local rows are quiet and saved custom rows stay identifiable', r"""
-            const row=q('[data-game="3"]'),status=row.querySelector('[data-profile-status]');
+            const row=q('[data-pick-game="3"]'),status=row.querySelector('[data-profile-status]');
             check(status.hidden&&!status.textContent.trim(),'no default-profile badge');
-            check([...row.querySelectorAll('small')].filter(polish.visible).length===0,'no repeated local launcher label');
-            const custom=q('[data-game="2"] [data-profile-status]');
+            check(row.querySelector('small').textContent.includes('Local game'),'launcher shown');
+            const custom=q('[data-pick-game="2"] [data-profile-status]');
             check(polish.visible(custom)&&/custom/i.test(custom.textContent),'saved custom profile is visible');
-            click('[data-game="3"]');polish.set('[data-override=overlay]','Off','change');
-            const pending=q('[data-game="3"] [data-profile-status]');
+            click('[data-pick-game="3"]');
+            check(!q('[data-game-field=overlay]').disabled&&q('.game-save-bar').hidden,'ready to edit without a draft');
+        """)
+        test('Editing a default game marks its draft in the picker', r"""
+            setGameField('overlay','Off');
+            click('#choose-game');const pending=q('[data-pick-game="3"] [data-profile-status]');
             check(polish.visible(pending)&&/unsaved|draft/i.test(pending.textContent),'draft status visible');
-            bridge.failGameProfile=true;click('[data-action=save-game]');
+            click('#choose-game');bridge.failGameProfile=true;click('[data-action=save-game]');
         """)
         wait_for("bridge.calls.some(c=>c.command==='save_game_profile')&&!q('[data-action=save-game]').disabled&&!q('#toast').hidden")
         test('Failed game save preserves the draft indicator and retry', r"""
-            check(q('[data-override=overlay]').value==='Off'&&!q('.game-save-bar').hidden,'failed game draft retained');
-            check(/unsaved|draft/i.test(q('[data-game="3"] [data-profile-status]').textContent),'failure remains marked');
-            bridge.failGameProfile=false;click('[data-action=save-game]');
+            check(q('[data-game-field=overlay]').checked===false&&!q('.game-save-bar').hidden,'failed game draft retained');
+            click('#choose-game');check(/unsaved|draft/i.test(q('[data-pick-game="3"] [data-profile-status]').textContent),'failure remains marked');
+            click('#choose-game');bridge.failGameProfile=false;click('[data-action=save-game]');
         """)
         wait_for("q('.game-save-bar').hidden")
         test('Saved custom indicator survives Discard and does not spread to default games', r"""
-            const status=q('[data-game="3"] [data-profile-status]');
+            click('#choose-game');const status=q('[data-pick-game="3"] [data-profile-status]');
             check(polish.visible(status)&&/custom/i.test(status.textContent)&&!/unsaved|draft/i.test(status.textContent),'saved custom without draft');
-            polish.set('[data-override=overlay]','On','change');click('[data-action=discard-game]');
-            check(q('[data-override=overlay]').value==='Off','Discard returns to saved override');
-            check(q('[data-game="4"] [data-profile-status]').hidden,'unrelated default row remains quiet');
-            polish.set('#game-search','no-such-polish-fixture');check(qa('#library-list [data-game]').length===0,'empty search is honest');
-            polish.set('#game-search','');check(qa('#library-list [data-game]').length===30,'clearing search restores all fixtures');
+            click('#choose-game');setGameField('overlay','On');click('[data-action=discard-game]');click('#choose-game');
+            check(q('[data-game-field=overlay]').checked===false,'Discard returns to saved override');
+            check(q('[data-pick-game="4"] [data-profile-status]').hidden,'unrelated default row remains quiet');
+            polish.set('#game-search','no-such-polish-fixture');check(qa('#library-list [data-pick-game]').length===0,'empty search is honest');
+            polish.set('#game-search','');check(qa('#library-list [data-pick-game]').length===30,'clearing search restores all fixtures');
         """)
         snap('library-many-games-wide')
+        js("click('#choose-game')")
         window.resize(640, 800);pump(400)
         test('Narrow Library retains usable independent browsing', r"""
-            polish.fit();check(q('#library-list').scrollHeight>q('#library-list').clientHeight,'narrow list bounded');
+            q('#choose-game').scrollIntoView({block:'center'});click('#choose-game');polish.fit();check(q('#library-list').scrollHeight>q('#library-list').clientHeight,'narrow list bounded');
             check(q('.game-detail').getBoundingClientRect().right<=innerWidth+1,'detail fits');
             check(q('#library-list').scrollWidth<=q('#library-list').clientWidth+1,'long catalog titles fit');
         """)
@@ -654,7 +712,10 @@ with WebviewFixture(__file__) as harness:
         test('Whole-clip compression remains directly reachable', r"""
             const action=q('.clip-edit-actions [data-action=compress-selected-clip]');
             check(polish.visible(action)&&action.getAttribute('aria-label')==='Compress clip','whole-clip action visible');
-            action.click();check(q('#trim-export-form'),'compression options open');
+            action.click();
+        """)
+        wait_for("q('#trim-export-form')")
+        test('Whole-clip compression retains its options and cancellation', r"""
             check(q('[name=compression]').value==='true','whole-clip semantics retained');
             click('#dialog [data-close]');check(!bridge.calls.some(c=>c.command==='export_replay_clip'),'cancel does not submit');
         """)

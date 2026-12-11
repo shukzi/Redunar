@@ -76,8 +76,10 @@ thumbs retain their neutral appearance. Scrolling remains engine-owned.
 
 The square workspace shell adds no page-sized clipping or stacking layer.
 Selection feedback measures groups before painting, skips unchanged styles,
-and uses two-dimensional translation without a persistent layer hint. Its
-spring runs only while a selection or its geometry changes.
+and paints absolute position without a persistent layer hint. Its
+spring runs only while a selection or its geometry changes. The selection
+plate paints position and changing bounds together, without a separate transform
+layer, to avoid outline trails during resizing in WebKit.
 
 Motion is short and functional. Dialogs, dropdowns, draft bars, thumbnail
 arrival, and selection feedback use bounded opacity/transform transitions;

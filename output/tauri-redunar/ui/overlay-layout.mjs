@@ -8,7 +8,8 @@ export function selectedOverlayLayout({layout, preset}) {
 }
 
 export function panelPreset({preset}, fallback='Compact') {
- return panelPresets.includes(preset) ? preset : fallback;
+ if(panelPresets.includes(preset))return preset;
+ return panelPresets.includes(fallback) ? fallback : 'Compact';
 }
 
 export function selectOverlayLayout(draft, layout, previousPanelPreset) {

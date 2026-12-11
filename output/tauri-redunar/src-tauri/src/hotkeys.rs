@@ -89,9 +89,7 @@ impl ShortcutMonitor {
         state.state = "Starting".into();
         state.message = None;
         state.last_action = None;
-        let preferences = crate::backend::service()
-            .replay_preferences()
-            .map_err(|error| error.to_string())?;
+        let preferences = crate::backend::service().session_replay_preferences();
         if preferences.overlay_shortcut.is_empty() && preferences.save_shortcuts.is_empty() {
             state.state = "Inactive".into();
             state.message = Some("No shortcuts assigned. Save replays from the app.".into());
@@ -177,9 +175,7 @@ fn start_helper_locked(
     app: Option<tauri::AppHandle>,
     pending: Arc<AtomicBool>,
 ) -> Result<(), String> {
-    let preferences = crate::backend::service()
-        .replay_preferences()
-        .map_err(|error| error.to_string())?;
+    let preferences = crate::backend::service().session_replay_preferences();
     let helper = helper_path().ok_or_else(|| {
         "Replay shortcuts are unavailable because the native helper is not installed".to_owned()
     })?;

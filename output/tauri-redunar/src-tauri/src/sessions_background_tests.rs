@@ -59,6 +59,10 @@ fn end_keeps_a_live_game_owned_until_natural_exit() {
     let mut plan = f.plan("/bin/cat", &[]);
     plan.command.stdin(Stdio::piped());
     f.engine.start(plan).unwrap();
+    assert_eq!(
+        f.engine.lifecycle.pending.take().unwrap().outcome,
+        Outcome::Started
+    );
     f.engine.finish().unwrap();
     f.engine.tick(&MonitorSnapshot::default());
     assert!(f.engine.launch_locked());

@@ -2,12 +2,14 @@
 import {springMotion} from './spring-motion.mjs';
 const root=document.documentElement;
 const reducedPreference=matchMedia('(prefers-reduced-motion: reduce)');
-const indicators=new Map(),observed=new Map();
+const indicators=new Map(),observed=new Map(),plateStates=new WeakMap();
 const paintedPlates=new WeakMap();
 let pending=false,snapNext=false;
 function schedule(){if(pending)return;pending=true;requestAnimationFrame(()=>{pending=false;refreshWorkspacePresentation();});}
+// Keep changing bounds and rounded edges in one paint operation. Mixing a
+// composited translation with width repaints can leave outline trails in WebKit.
 function setPlateGeometry(plate,geometry){
- const styles={width:`${Math.max(0,geometry.w)}px`,height:`${Math.max(0,geometry.h)}px`,transform:`translate(${geometry.x}px,${geometry.y}px)`,borderRadius:`${geometry.radius}px`};
+ const styles={width:`${Math.max(0,geometry.w)}px`,height:`${Math.max(0,geometry.h)}px`,left:`${geometry.x}px`,top:`${geometry.y}px`,transform:'none',borderRadius:`${geometry.radius}px`};
  const previous=paintedPlates.get(plate)||{};
  for(const [name,value] of Object.entries(styles))if(previous[name]!==value)plate.style[name]=value;
  paintedPlates.set(plate,styles);
@@ -23,6 +25,7 @@ function measureIndicator(group,kind,active,key){
 function indicator({group,kind,id,geometry},seen){
  seen.add(id);
  let state=indicators.get(id),plate=state?.plate||group.querySelector(':scope>.selection-indicator');
+ if(!state&&plate)state=plateStates.get(plate);
  if(!plate){
   plate=document.createElement('i');plate.className=`selection-indicator selection-indicator-${kind}`;plate.setAttribute('aria-hidden','true');
   if(kind==='segment'||kind==='tabs'){plate.style.background='#242424';plate.style.borderColor='#444';}
@@ -31,8 +34,9 @@ function indicator({group,kind,id,geometry},seen){
  if(group.dataset.selectionIndicator!==kind)group.dataset.selectionIndicator=kind;
  const paint=geometry=>{if(!plate.isConnected){state?.motion.stop();return;}setPlateGeometry(plate,geometry);};
  if(!state){
-  state={plate,group,motion:springMotion(geometry,paint,{onRest:()=>plate.removeAttribute('data-moving')})};indicators.set(id,state);
+  state={plate,group,motion:springMotion(geometry,paint,{onRest:()=>plate.removeAttribute('data-moving')})};
  } else {state.group=group;state.motion.bind(paint);state.motion.to(geometry,{immediate:reducedPreference.matches||snapNext});}
+ indicators.set(id,state);plateStates.set(plate,state);
  if(state.motion.running&&!plate.hasAttribute('data-moving'))plate.dataset.moving='true';
  if(!observed.has(group)){
   const observer=new ResizeObserver(schedule);observer.observe(group);
@@ -49,16 +53,19 @@ export function refreshWorkspacePresentation(){
  if(nav)measure(nav,'nav',nav.querySelector('.nav-link.active'),'navigation');
  document.querySelectorAll('.tabbar,.history-view-toggle,.overview-view-toggle').forEach(group=>{
   const buttons=[...group.querySelectorAll(':scope>button')];
-  measure(group,'tabs',buttons.find(button=>button.classList.contains('active')),'tabs:'+buttons.map(button=>button.dataset.globalTab||button.dataset.libraryTab||button.dataset.overlayEditorTab||button.dataset.historyView||button.dataset.overviewView||button.textContent.trim()).join('|'));
+  measure(group,'tabs',buttons.find(button=>button.classList.contains('active')),'tabs:'+buttons.map(button=>button.dataset.globalTab||button.dataset.libraryTab||button.dataset.gameSettingsTab||button.dataset.overlayEditorTab||button.dataset.historyView||button.dataset.overviewView||button.textContent.trim()).join('|'));
  });
  const clips=document.querySelector('.clip-collection');if(clips)measure(clips,'segment',clips.querySelector('[aria-pressed=true]'),'clip-collection');
  document.querySelectorAll('.choice-switcher').forEach(group=>measure(group,'segment',group.querySelector('button[aria-pressed=true]'),'choice:'+(group.dataset.choiceGroup||group.getAttribute('aria-label'))));
  for(const measurement of measurements)indicator(measurement,seen);
- for(const [id,state] of indicators)if(!seen.has(id)){state.motion.stop();state.plate.remove();indicators.delete(id);}
+ // A label change can rekey a retained control. Its new state may reuse the
+ // mounted plate; retiring the old state must not detach that live surface.
+ const liveStates=new Set([...seen].map(id=>indicators.get(id)));
+ for(const [id,state] of indicators)if(!seen.has(id)){if(!liveStates.has(state)){state.motion.stop();state.plate.remove();}indicators.delete(id);}
  snapNext=false;
 }
 const retainedSelector='.tabbar,.history-view-toggle,.overview-view-toggle,.clip-collection';
-const controlKey=group=>[...group.querySelectorAll(':scope>button')].map(button=>button.dataset.globalTab||button.dataset.libraryTab||button.dataset.overlayEditorTab||button.dataset.historyView||button.dataset.overviewView||button.dataset.clipScope||button.textContent.trim()).join('|');
+const controlKey=group=>[...group.querySelectorAll(':scope>button')].map(button=>button.dataset.globalTab||button.dataset.libraryTab||button.dataset.gameSettingsTab||button.dataset.overlayEditorTab||button.dataset.historyView||button.dataset.overviewView||button.dataset.clipScope||button.textContent.trim()).join('|');
 export function retainControlGroups(workspace,enabled){
  const saved=new Map(enabled?[...workspace.querySelectorAll(retainedSelector)].map(group=>[controlKey(group),group]):[]),focused=document.activeElement;
  return ()=>{

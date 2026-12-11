@@ -42,13 +42,17 @@ Motion is short and functional:
   most 2 px toward their anchor. Closing releases input immediately; reversing
   keeps the painted frame. Scroll, resize, navigation, and dialog teardown
   remove the surface immediately;
+- Steam launch options expand and collapse over 220 ms with a gradual start
+  and stop. Reversing the motion starts from the current height.
 - save bars fade and rise 4 px over 140 ms;
 - sidebar and workspace offsets transition over 220 ms;
 - new recordings and cards settle over 180–220 ms;
 - thumbnails fade in over 160 ms;
 - tab and option selection plates use a damped spring, preserving position
   and velocity when retargeted. Tab controls stay mounted during same-page
-  renders, and nested panels do not replay entrance fades;
+  renders. Dirty markers and changing labels retain the mounted highlight;
+  retiring an old animation state cannot remove a reused highlight. Nested
+  panels do not replay entrance fades;
 - Lucide control icons use stroke drawing or individual part motion over
   500–1000 ms on hover and keyboard focus. Overview uses Group, whose corner
   frame draws inward with the two blocks; Library Big tips its slanted book
@@ -176,7 +180,7 @@ empty space; restart instructions, active status, and failures remain visible.
 - Page headers expose relevant actions without a page title or description.
   Keep supporting explanations beside the controls they explain, and keep page
   names available through navigation and the document title.
-- Library and History catalog footers share full-width separators, 16px space
+- History catalog footers use full-width separators, 16px space
   above the note, 12px text with 20px line height, and a first-line information
   icon.
 - Tab groups use a rounded frame with an inset graphite selection and a red
@@ -200,23 +204,28 @@ successful empty catalog load; loading and failed reads do not look empty.
 
 ## Library and Steam
 
-Keep the searchable game catalog beside selected-game details. The catalog has
-the same quiet border, 16px corners, and inset spacing as History. It has its
-own bounded scroll area and never extends below the details panel on
-desktop. Narrow layouts place the catalog above the details. Preserve game,
-profile, and cached artwork after uninstall; use neutral fallbacks for missing
-artwork.
+Give the selected game the full width of the Library. Place Switch game to the
+right of Game settings and Game detection. Open a searchable list with its own
+scrollbar. Keep the list open while scrolling or dragging the scrollbar. Escape
+returns focus to Switch game. Show saved custom settings and unsaved changes in
+the list. Start each search with all games and scroll to the selected game.
 
-Game settings and Game detection are separate tabs. Show inherited values,
-custom values, Use global settings, and independent drafts. Preserve the
-selected game, artwork, search, Steam setup, and drafts while switching tabs.
+Show the launcher in Switch game and Game detection. Omit the launcher badge
+from the game banner. Place the three profile tabs below the game selector.
+Show a warning beside a setting when the computer lacks the required capability.
+Keep separate drafts for each game. Switching tabs preserves the selected game,
+artwork, Steam setup and drafts. Preserve the game, profile and cached artwork
+after uninstall. Use neutral fallbacks for missing artwork.
 A failed Library refresh keeps the last catalog, selected game and drafts. Show
 the error beside the retained content and keep Refresh library available.
 
-Every selected Steam game has a Play from Steam panel with one paste
-instruction, the exact launch option, Copy, and a short startup explanation.
-Setup confirmation does not imply capture readiness. Ambiguous and failed
-setup states retain an explanation and Check again.
+For Steam games, show whether Redunar found the launch option. Keep the found
+and missing banners the same height. Explain that adding the missing option
+lets the player show in-game metrics. Expand Launch options to see the exact
+command and copy it. When Steam is running and the saved option does not
+confirm setup, prompt the player to check it. Other ambiguous and failed
+checks retain an explanation and Check again. Setup confirmation does not
+imply capture readiness.
 
 Automatic startup may keep Redunar hidden in the tray. Opening Redunar removes
 the temporary icon without changing Close to tray. If Close to tray is off, an
@@ -242,7 +251,29 @@ browser above the detail cards.
 
 Global settings own frame metrics, overlay visibility and appearance, recording
 configuration, replay folder and menu preferences, and optional shortcuts.
-Per-game settings override the supported subset with explicit inheritance.
+Game settings use an outer Game settings/Game detection selector and three inner
+tabs: Overlay & metrics, Instant replay, and Keyboard shortcuts. The inner tabs
+use an underline; the outer selector keeps the shared pill design. Per-game
+controls reuse the Global controls and options.
+
+Players can edit inherited values directly on all three tabs. Changing a
+setting creates a draft for that game. Save applies the changes. Discard
+restores the saved profile. Untouched settings continue to follow Global settings.
+Keep both pages free of availability bars and per-setting inheritance labels.
+More → Reset to Global settings asks for confirmation, then resets all three
+tabs for the selected game. Save applies the reset. Discard restores the saved
+profile. Launch settings stay unchanged. Disable reset during a session if it
+would clear saved recording or shortcut overrides.
+Inherited values follow later Global changes,
+including cleared shortcuts. Manually returning a setting to its saved value
+restores its saved inheritance or override and clears that pending change.
+Save/Discard preserves unrelated game drafts.
+
+Per-game settings include overlay visibility and appearance, displayed metrics,
+session metrics collection, recording FPS and quality, initial save duration,
+microphone capture and level, and the eight duration-specific save shortcuts.
+The replay-menu shortcut, output format, replay folder, microphone device, and
+outside-click dismissal remain Global.
 Show overlay uses the settings draft and Save/Discard both when idle and
 during a session. Changing a setting updates the draft. Save applies visibility,
 appearance, and displayed metrics to a supported running overlay. Per-game
@@ -273,8 +304,9 @@ Telemetry is the default layout. Ribbon places the same metrics in a horizontal
 strip. FPS only shows the frame rate without a panel. It keeps the layout
 switcher available and disables the information presets, metric toggles and
 branding. Switching back to Ribbon or Telemetry restores the previous
-information preset during the current app session. A fresh app session uses
-Compact when leaving a saved FPS-only layout. The metric selection and branding
+information preset during the current app session. A fresh Global settings
+session uses Compact when leaving a saved FPS-only layout; a game profile uses
+its inherited panel preset unless it has a custom preset. The metric selection and branding
 remain saved. Existing Grid settings open in Telemetry with the same metric
 selection and appearance settings.
 

@@ -867,7 +867,7 @@ fn configure_overlay(
     })?;
     service.update_game_profile(
         game_id,
-        PerGameProfile {
+        &PerGameProfile {
             overlay_visible: Inheritable::Custom(true),
             ..PerGameProfile::default()
         },

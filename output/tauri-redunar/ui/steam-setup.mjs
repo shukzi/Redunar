@@ -4,7 +4,11 @@ const escape = value => String(value).replace(/[&<>"']/g, c => ({'&':'&amp;','<'
 const requests = new WeakMap();
 
 export function steamSetupPanel() {
-  return `<section class="steam-setup-card" aria-labelledby="steam-setup-title"><h3 id="steam-setup-title">Play from Steam</h3><div data-steam-setup-content><p>Checking Steam setup…</p></div></section>`;
+  return `<section class="steam-setup-card" aria-labelledby="steam-setup-title"><h3 id="steam-setup-title">Play from Steam</h3>
+    <div data-steam-setup-content><div class="steam-configured-row" role="status">
+      <div class="steam-checking"><span class="steam-configured-check" aria-hidden="true">${icon('pending')}</span>
+      <span class="steam-configured-copy"><strong>Checking Steam setup…</strong><span aria-hidden="true">&nbsp;</span></span></div>
+    </div></div></section>`;
 }
 
 const retry = '<button class="button steam-setup-retry" type="button" data-action="check-steam-setup">Check again</button>';
@@ -12,12 +16,37 @@ const retry = '<button class="button steam-setup-retry" type="button" data-actio
 function setupContent(setup) {
   if (!setup.available) return `<p class="steam-setup-status">Steam setup is unavailable</p><p>${escape(setup.status)}</p>${retry}`;
   const configured = setup.configured === true;
-  const needsAttention = !configured && !['not-configured', 'steam-running'].includes(setup.configuration_state);
-  const options = setup.launch_options || '';
-  if (configured) return `<div class="steam-configured-row" data-steam-configured><details class="steam-configured-details"><summary aria-label="Steam launch options"><span class="steam-configured-check" aria-hidden="true">${icon('success')}</span><span class="steam-configured-copy"><strong>Steam launch option found</strong><span>Start this game in Steam or Redunar.</span></span><span class="steam-configured-toggle">Launch options${icon('chevron-down')}</span></summary><div class="steam-configured-options"><label for="steam-launch-options">Saved launch option</label><div class="steam-options-field"><textarea id="steam-launch-options" aria-label="Steam Launch Options" rows="2" readonly spellcheck="false">${escape(options)}</textarea><button class="button" type="button" aria-label="Copy" data-copy-steam-options="${escape(options)}">${copyButtonContent(false)}</button></div></div></details></div>`;
-  return `<p>Paste this into the Launch Options for this game in Steam. Then press Play.</p>
-    ${options ? `<div class="steam-options-field"><textarea id="steam-launch-options" aria-label="Steam Launch Options" rows="2" readonly spellcheck="false">${escape(options)}</textarea><button class="button primary" type="button" aria-label="Copy" data-copy-steam-options="${escape(options)}">${copyButtonContent(false)}</button></div>` : ''}
-    ${needsAttention ? `<div class="steam-setup-notice"><p class="steam-setup-status">Steam setup needs attention</p><p>${escape(setup.status)}</p>${retry}</div>` : ''}`;
+  const missing = setup.configuration_state === 'not-configured';
+  const running = setup.configuration_state === 'steam-running';
+  const options = escape(setup.launch_options || '');
+  const instruction = '<p>Paste this into the Launch Options for this game in Steam. Then press Play.</p>';
+  const field = options ? `<div class="steam-options-field">
+    <textarea id="steam-launch-options" aria-label="Steam Launch Options" rows="2" readonly spellcheck="false">${options}</textarea>
+    <button class="button${configured?'':' primary'}" type="button" aria-label="Copy" data-copy-steam-options="${options}">${copyButtonContent(false)}</button>
+  </div>` : '';
+  if (field && (configured || missing || running)) {
+    // While Steam runs, the option on disk can differ from the one in use.
+    const [state, title, hint] = configured
+      ? ['configured', 'Steam launch option found', 'Start this game in Steam or Redunar.']
+      : missing
+        ? ['missing', 'Steam launch option missing', 'Add it to show in-game metrics.']
+        : ['running', 'Check Steam launch options', 'Use this option to show in-game metrics.'];
+    return `<div class="steam-configured-row" data-steam-${state}>
+      <details class="steam-configured-details">
+        <summary aria-label="${title}. Launch options">
+          <span class="steam-configured-check" aria-hidden="true">${icon(configured?'success':'info')}</span>
+          <span class="steam-configured-copy"><strong>${title}</strong><span>${hint}</span></span>
+          <span class="steam-configured-toggle"><span>Launch options</span>${icon('chevron-down')}</span>
+        </summary>
+        <div class="steam-configured-options">
+          ${configured?'<label for="steam-launch-options">Saved launch option</label>':instruction}
+          ${field}
+        </div>
+      </details>
+    </div>`;
+  }
+  if (!field) return `<p class="steam-setup-status">Steam launch option is unavailable</p>${retry}`;
+  return `${instruction}${field}<div class="steam-setup-notice"><p class="steam-setup-status">Steam setup needs attention</p><p>${escape(setup.status)}</p>${retry}</div>`;
 }
 
 // Keep late checks scoped to the panel that requested them. Never replace the

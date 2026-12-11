@@ -3,6 +3,7 @@ use tauri::Manager;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum Outcome {
+    Started,
     Finished,
     NeedsAttention(String),
 }
@@ -24,7 +25,10 @@ impl Lifecycle {
     pub fn started(&mut self) {
         self.generation = self.generation.saturating_add(1);
         self.finished = false;
-        self.pending = None;
+        self.pending = Some(Event {
+            generation: self.generation,
+            outcome: Outcome::Started,
+        });
     }
 
     pub fn finished(&mut self) {
@@ -74,6 +78,20 @@ pub(crate) fn install(app: &tauri::AppHandle) {
 
 fn handle_event(app: &tauri::AppHandle, event: Event) {
     if !app
+        .state::<crate::sessions::Sessions>()
+        .read(|engine| engine.lifecycle.is_current(event.generation))
+    {
+        return;
+    }
+    if matches!(event.outcome, Outcome::Started | Outcome::Finished) {
+        if let Err(error) = app.state::<crate::hotkeys::ShortcutMonitor>().activate() {
+            redunar_daemon::log_op!("Session shortcuts unavailable: {error}");
+        }
+    }
+    if matches!(event.outcome, Outcome::Started) {
+        return;
+    }
+    if !app
         .state::<crate::background_start::State>()
         .may_auto_exit()
         || !app
@@ -83,6 +101,7 @@ fn handle_event(app: &tauri::AppHandle, event: Event) {
         return;
     }
     match event.outcome {
+        Outcome::Started => {}
         Outcome::NeedsAttention(message) => {
             if app
                 .state::<crate::sessions::Sessions>()

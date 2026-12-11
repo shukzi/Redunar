@@ -78,7 +78,7 @@ with WebviewFixture(__file__) as harness:
                 test(f'{page} keeps shared shell and page bounds at {width}px', 'layoutBounds();')
                 if width==1280:capture(page+'-populated')
         window.resize(1440,1000);pump(400);route('library')
-        test('Library reserves the same scrollbar clearance for game cards', "const list=q('#library-list'),row=list.querySelector('.library-game');check(list.scrollHeight>list.clientHeight,'populated game rail');check(list.getBoundingClientRect().right-row.getBoundingClientRect().right>=21.9,'game card clear of overlay scrollbar');")
+        test('Library reserves the same scrollbar clearance for game cards', "click('#choose-game');const list=q('#library-list'),row=list.querySelector('.library-game');check(list.scrollHeight>list.clientHeight,'populated game rail');check(list.getBoundingClientRect().right-row.getBoundingClientRect().right>=21.9,'game card clear of overlay scrollbar');check(q('#game-picker').getBoundingClientRect().right-list.getBoundingClientRect().right>=16,'inset scrollbar');click('#choose-game');")
         route('replay')
         test('The video meets the rounded editor header with square top corners', "const stage=getComputedStyle(q('.native-video-stage'));check(stage.borderTopLeftRadius==='0px'&&stage.borderTopRightRadius==='0px','square video corners');check(parseFloat(getComputedStyle(q('.editor')).borderTopLeftRadius)>0,'editor shell stays rounded');const list=q('.clip-list'),row=list.querySelector('.clip-card');check(list.scrollHeight>list.clientHeight,'populated clip rail');check(list.getBoundingClientRect().right-row.getBoundingClientRect().right>=21.9,'clip card clear of overlay scrollbar');")
         capture('replay-square-video')

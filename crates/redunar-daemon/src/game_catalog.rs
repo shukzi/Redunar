@@ -2,8 +2,8 @@ use redunar_core::{
     EffectiveGameProfile, GameCatalog, GameId, GameLaunchConfig, GameMatchRule, GameProcess,
     GameRecord, GameResolution, GlobalGameProfile, Inheritable, OverlayCorner, OverlayEdgeSpacing,
     OverlayLayout, OverlayMetricSet, OverlayOpacity, OverlayPalette, OverlayPreset, OverlayScale,
-    PerGameProfile, ReplayDuration, ReplayFrameRate, ReplayQuality, ReplaySettings,
-    ReplayStorageLimit, resolve_game,
+    PerGameProfile, ProfileShortcut, ReplayDuration, ReplayFrameRate, ReplayQuality,
+    ReplaySettings, ReplayStorageLimit, resolve_game,
 };
 use std::collections::{BTreeSet, HashSet};
 use std::error::Error;
@@ -31,6 +31,7 @@ const CATALOG_HEADER_V9: &str = "redunar-games-v9";
 const CATALOG_HEADER_V10: &str = "redunar-games-v10";
 const CATALOG_HEADER_V11: &str = "redunar-games-v11";
 const CATALOG_HEADER_V12: &str = "redunar-games-v12";
+const CATALOG_HEADER_V14: &str = "redunar-games-v14";
 const CATALOG_HEADER_V13: &str = "redunar-games-v13";
 const MAX_CATALOG_BYTES: u64 = 1024 * 1024;
 const MAX_GAMES: usize = 256;
@@ -409,7 +410,16 @@ pub(crate) fn refresh_discovered_launches(
 pub(crate) fn update_profile(
     state_directory: &Path,
     id: GameId,
-    profile: PerGameProfile,
+    profile: &PerGameProfile,
+) -> Result<GameRecord, GameCatalogError> {
+    update_profile_if_current(state_directory, id, None, profile)
+}
+
+pub(crate) fn update_profile_if_current(
+    state_directory: &Path,
+    id: GameId,
+    expected: Option<&PerGameProfile>,
+    profile: &PerGameProfile,
 ) -> Result<GameRecord, GameCatalogError> {
     let _operation = catalog_operation();
     let mut stored = load_stored(state_directory)?;
@@ -419,7 +429,12 @@ pub(crate) fn update_profile(
         .iter_mut()
         .find(|game| game.id == id)
         .ok_or_else(|| GameCatalogError::new("the selected game no longer exists"))?;
-    game.profile = profile;
+    if expected.is_some_and(|expected| *expected != game.profile) {
+        return Err(GameCatalogError::new(
+            "Game settings changed elsewhere. Reload the library before saving.",
+        ));
+    }
+    game.profile = *profile;
     let updated = game.clone();
     save(state_directory, &stored)?;
     Ok(updated)
@@ -701,6 +716,11 @@ fn validate_stored(stored: &StoredCatalog) -> Result<(), GameCatalogError> {
                 "the local game catalog contains duplicate identities",
             ));
         }
+        if let Inheritable::Custom(gain) = game.profile.microphone_gain_db
+            && !(-12..=24).contains(&gain)
+        {
+            return Err(invalid_profile_override());
+        }
         validate_display_name(&game.display_name)?;
         validate_path("game executable", &game.launch.executable)?;
         validate_arguments(&game.launch.arguments)?;
@@ -724,8 +744,14 @@ fn validate_stored(stored: &StoredCatalog) -> Result<(), GameCatalogError> {
 fn serialize(stored: &StoredCatalog) -> String {
     let catalog = &stored.catalog;
     let spacing = catalog.global_profile.overlay_edge_spacing;
-    let custom_spacing = spacing != OverlayEdgeSpacing::default();
-    let mut output = String::from(if custom_spacing {
+    let extended = catalog
+        .games
+        .iter()
+        .any(|game| game.profile.has_extended_overrides());
+    let custom_spacing = spacing != OverlayEdgeSpacing::default() || extended;
+    let mut output = String::from(if extended {
+        CATALOG_HEADER_V14
+    } else if custom_spacing {
         CATALOG_HEADER_V13
     } else {
         CATALOG_HEADER_V12
@@ -777,7 +803,7 @@ fn serialize(stored: &StoredCatalog) -> String {
         let match_rules = serialize_match_rules(&game.match_rules);
         writeln!(
             output,
-            "game\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+            "game\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}{}",
             game.id.get(),
             hex(game.display_name.as_bytes()),
             hex(game.launch.executable.as_os_str().as_bytes()),
@@ -786,7 +812,12 @@ fn serialize(stored: &StoredCatalog) -> String {
             inheritable_token(game.profile.capture_metrics),
             inheritable_token(game.profile.overlay_visible),
             inheritable_token(game.profile.instant_replay),
-            match_rules
+            match_rules,
+            if extended {
+                format!("\t{}", serialize_profile_overrides(&game.profile))
+            } else {
+                String::new()
+            }
         )
         .expect("write to string");
     }
@@ -809,6 +840,7 @@ fn parse(contents: &str) -> Result<StoredCatalog, GameCatalogError> {
         Some(CATALOG_HEADER_V11) => 11,
         Some(CATALOG_HEADER_V12) => 12,
         Some(CATALOG_HEADER_V13) => 13,
+        Some(CATALOG_HEADER_V14) => 14,
         _ => {
             return Err(GameCatalogError::new(
                 "catalog header or version is invalid",
@@ -1007,12 +1039,142 @@ fn parse_global_profile(line: &str, version: u8) -> Result<GlobalGameProfile, Ga
     })
 }
 
+fn serialize_override<T>(value: Inheritable<T>, encode: impl FnOnce(T) -> String) -> String {
+    match value {
+        Inheritable::InheritGlobal => "-".to_owned(),
+        Inheritable::Custom(value) => encode(value),
+    }
+}
+
+fn parse_override<T>(
+    value: &str,
+    decode: impl FnOnce(&str) -> Result<T, GameCatalogError>,
+) -> Result<Inheritable<T>, GameCatalogError> {
+    if value == "-" {
+        Ok(Inheritable::InheritGlobal)
+    } else {
+        decode(value).map(Inheritable::Custom)
+    }
+}
+
+fn invalid_profile_override() -> GameCatalogError {
+    GameCatalogError::new("Invalid game profile override")
+}
+
+fn serialize_profile_overrides(profile: &PerGameProfile) -> String {
+    let mut fields = vec![
+        serialize_override(profile.overlay_preset, |value| {
+            overlay_preset_token(value).to_owned()
+        }),
+        serialize_override(profile.overlay_layout, |value| {
+            overlay_layout_token(value).to_owned()
+        }),
+        serialize_override(profile.overlay_palette, |value| {
+            overlay_palette_token(value).to_owned()
+        }),
+        serialize_override(profile.overlay_branding, |value| {
+            bool_token(value).to_owned()
+        }),
+        serialize_override(profile.overlay_metrics, |value| value.bits().to_string()),
+        serialize_override(profile.overlay_corner, |value| {
+            overlay_corner_token(value).to_owned()
+        }),
+        serialize_override(profile.overlay_edge_spacing, |value| {
+            value.pixels().to_string()
+        }),
+        serialize_override(profile.overlay_opacity, |value| value.percent().to_string()),
+        serialize_override(profile.overlay_scale, |value| value.percent().to_string()),
+        serialize_override(profile.replay_frame_rate, |value| {
+            replay_frame_rate_token(value).to_owned()
+        }),
+        serialize_override(profile.replay_quality, |value| {
+            replay_quality_token(value).to_owned()
+        }),
+        serialize_override(profile.replay_initial_duration, |value| {
+            replay_duration_token(value).to_owned()
+        }),
+        serialize_override(profile.microphone_enabled, |value| {
+            bool_token(value).to_owned()
+        }),
+        serialize_override(profile.microphone_gain_db, |value| value.to_string()),
+    ];
+    fields.extend(
+        profile
+            .save_shortcuts
+            .map(|value| serialize_override(value, |shortcut| hex(shortcut.as_str().as_bytes()))),
+    );
+    fields.join(",")
+}
+
+fn parse_profile_overrides(
+    value: &str,
+    profile: &mut PerGameProfile,
+) -> Result<(), GameCatalogError> {
+    let fields = value.split(',').collect::<Vec<_>>();
+    if fields.len() != 22 {
+        return Err(invalid_profile_override());
+    }
+    profile.overlay_preset = parse_override(fields[0], parse_overlay_preset)?;
+    profile.overlay_layout = parse_override(fields[1], parse_overlay_layout)?;
+    profile.overlay_palette = parse_override(fields[2], parse_overlay_palette)?;
+    profile.overlay_branding = parse_override(fields[3], parse_bool)?;
+    profile.overlay_metrics = parse_override(fields[4], |value| {
+        value
+            .parse::<u32>()
+            .ok()
+            .and_then(|bits| OverlayMetricSet::from_bits(bits).ok())
+            .ok_or_else(invalid_profile_override)
+    })?;
+    profile.overlay_corner = parse_override(fields[5], parse_overlay_corner)?;
+    profile.overlay_edge_spacing = parse_override(fields[6], |value| {
+        value
+            .parse::<u8>()
+            .ok()
+            .and_then(OverlayEdgeSpacing::new)
+            .ok_or_else(invalid_profile_override)
+    })?;
+    profile.overlay_opacity = parse_override(fields[7], |value| {
+        value
+            .parse::<u8>()
+            .ok()
+            .and_then(|value| OverlayOpacity::new(value).ok())
+            .ok_or_else(invalid_profile_override)
+    })?;
+    profile.overlay_scale = parse_override(fields[8], |value| {
+        value
+            .parse::<u8>()
+            .ok()
+            .and_then(OverlayScale::new)
+            .ok_or_else(invalid_profile_override)
+    })?;
+    profile.replay_frame_rate = parse_override(fields[9], parse_replay_frame_rate)?;
+    profile.replay_quality = parse_override(fields[10], parse_replay_quality)?;
+    profile.replay_initial_duration = parse_override(fields[11], parse_replay_duration)?;
+    profile.microphone_enabled = parse_override(fields[12], parse_bool)?;
+    profile.microphone_gain_db = parse_override(fields[13], |value| {
+        value
+            .parse::<i16>()
+            .ok()
+            .filter(|value| (-12..=24).contains(value))
+            .ok_or_else(invalid_profile_override)
+    })?;
+
+    for (index, shortcut) in profile.save_shortcuts.iter_mut().enumerate() {
+        *shortcut = parse_override(fields[14 + index], |value| {
+            let bytes = unhex(value)?;
+            let text = std::str::from_utf8(&bytes).map_err(|_| invalid_profile_override())?;
+            ProfileShortcut::new(text).map_err(|_| invalid_profile_override())
+        })?;
+    }
+    Ok(())
+}
+
 fn parse_game(line: &str, version: u8) -> Result<GameRecord, GameCatalogError> {
     let fields = line.split('\t').collect::<Vec<_>>();
     let overlay_offset = usize::from(version >= 3);
     let expected_fields = match version {
         1 => 9,
-        3..=9 => 11,
+        14 | 3..=9 => 11,
         _ => 10,
     };
     if fields.len() != expected_fields || fields[0] != "game" {
@@ -1040,7 +1202,7 @@ fn parse_game(line: &str, version: u8) -> Result<GameRecord, GameCatalogError> {
             .map(|value| value.map(OsString::from_vec))
             .collect::<Result<Vec<_>, _>>()?
     };
-    let profile = PerGameProfile {
+    let mut profile = PerGameProfile {
         capture_metrics: parse_inheritable(fields[6])?,
         overlay_visible: if version < 3 {
             Inheritable::InheritGlobal
@@ -1048,7 +1210,11 @@ fn parse_game(line: &str, version: u8) -> Result<GameRecord, GameCatalogError> {
             parse_inheritable(fields[7])?
         },
         instant_replay: parse_inheritable(fields[7 + overlay_offset])?,
+        ..PerGameProfile::default()
     };
+    if version >= 14 {
+        parse_profile_overrides(fields[10], &mut profile)?;
+    }
     let match_rules = if version == 1 {
         match_rules_for(&executable)
     } else {
@@ -1419,6 +1585,42 @@ mod tests {
     use super::*;
 
     #[test]
+    fn extended_profiles_round_trip_and_stale_writes_are_rejected() {
+        let fixture = Fixture::new();
+        let game = add(&fixture.root, fixture.request("Fixture")).unwrap();
+        let mut profile = PerGameProfile {
+            overlay_scale: Inheritable::Custom(OverlayScale::new(125).unwrap()),
+            replay_quality: Inheritable::Custom(ReplayQuality::High),
+            microphone_enabled: Inheritable::Custom(false),
+            ..Default::default()
+        };
+        profile.save_shortcuts[0] = Inheritable::Custom(ProfileShortcut::new("").unwrap());
+        profile.save_shortcuts[1] = Inheritable::Custom(ProfileShortcut::new("Ctrl+J").unwrap());
+        update_profile_if_current(&fixture.root, game.id, Some(&game.profile), &profile).unwrap();
+        assert_eq!(load(&fixture.root).unwrap().games[0].profile, profile);
+        assert!(
+            fs::read_to_string(fixture.root.join(CATALOG_FILE))
+                .unwrap()
+                .starts_with(CATALOG_HEADER_V14)
+        );
+        assert!(
+            update_profile_if_current(
+                &fixture.root,
+                game.id,
+                Some(&game.profile),
+                &PerGameProfile::default()
+            )
+            .is_err()
+        );
+        update_profile(&fixture.root, game.id, &PerGameProfile::default()).unwrap();
+        assert!(
+            load(&fixture.root).unwrap().games[0]
+                .profile
+                .inherits_everything()
+        );
+    }
+
+    #[test]
     fn legacy_replay_frame_rates_migrate_to_current_fixed_mode() {
         assert_eq!(parse_replay_frame_rate("60"), Ok(ReplayFrameRate::Fps60));
         assert_eq!(
@@ -1580,7 +1782,7 @@ mod tests {
             capture_metrics: Inheritable::Custom(false),
             ..PerGameProfile::default()
         };
-        update_profile(&fixture.root, saved.id, profile).expect("save profile override");
+        update_profile(&fixture.root, saved.id, &profile).expect("save profile override");
 
         let refreshed = refresh_discovered_launches(
             &fixture.root,
@@ -1677,8 +1879,9 @@ mod tests {
             capture_metrics: Inheritable::Custom(false),
             overlay_visible: Inheritable::Custom(true),
             instant_replay: Inheritable::InheritGlobal,
+            ..Default::default()
         };
-        update_profile(&fixture.root, game.id, profile).expect("profile update");
+        update_profile(&fixture.root, game.id, &profile).expect("profile update");
 
         let loaded = load(&fixture.root).expect("load catalog");
         assert_eq!(loaded.games[0].launch.arguments[0], OsStr::new(""));
@@ -1771,8 +1974,12 @@ mod tests {
             match_rules_for(&fixture.executable)
         );
 
-        update_profile(&fixture.root, loaded.games[0].id, PerGameProfile::default())
-            .expect("migrate legacy catalog on mutation");
+        update_profile(
+            &fixture.root,
+            loaded.games[0].id,
+            &PerGameProfile::default(),
+        )
+        .expect("migrate legacy catalog on mutation");
         let migrated =
             fs::read_to_string(fixture.root.join(CATALOG_FILE)).expect("read migrated catalog");
         assert_eq!(migrated.lines().next(), Some(CATALOG_HEADER_V12));
@@ -1813,7 +2020,7 @@ mod tests {
                 .overlay_visible
         );
 
-        update_profile(&fixture.root, loaded.games[0].id, loaded.games[0].profile)
+        update_profile(&fixture.root, loaded.games[0].id, &loaded.games[0].profile)
             .expect("migrate v2 catalog on mutation");
         let migrated =
             fs::read_to_string(fixture.root.join(CATALOG_FILE)).expect("read migrated catalog");
@@ -1955,7 +2162,7 @@ mod tests {
             Inheritable::Custom(true)
         );
 
-        update_profile(&fixture.root, loaded.games[0].id, loaded.games[0].profile)
+        update_profile(&fixture.root, loaded.games[0].id, &loaded.games[0].profile)
             .expect("migrate v9 catalog");
         let migrated =
             fs::read_to_string(fixture.root.join(CATALOG_FILE)).expect("read migrated catalog");
@@ -2138,7 +2345,7 @@ mod tests {
             overlay_visible: Inheritable::Custom(false),
             ..PerGameProfile::default()
         };
-        update_profile(&fixture.root, game.id, override_profile).expect("save game profile");
+        update_profile(&fixture.root, game.id, &override_profile).expect("save game profile");
         let expected = GlobalGameProfile {
             overlay_visible: true,
             overlay_preset: OverlayPreset::Custom,

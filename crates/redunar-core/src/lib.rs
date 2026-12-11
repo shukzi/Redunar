@@ -9,8 +9,8 @@ pub use game::{
     GameProcess, GameRecord, GameResolution, GlobalGameProfile, Inheritable, OverlayCorner,
     OverlayEdgeSpacing, OverlayLayout, OverlayMetricSet, OverlayMetricSetError, OverlayOpacity,
     OverlayOpacityError, OverlayPalette, OverlayPreset, OverlayScale, PerGameProfile,
-    ReplayDuration, ReplayFrameRate, ReplayQuality, ReplaySettings, ReplayStorageLimit,
-    resolve_game,
+    ProfileShortcut, ReplayDuration, ReplayFrameRate, ReplayQuality, ReplaySettings,
+    ReplayStorageLimit, resolve_game,
 };
 
 use std::error::Error;

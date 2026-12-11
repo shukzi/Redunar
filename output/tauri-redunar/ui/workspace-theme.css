@@ -910,8 +910,7 @@ html:not([data-page="replay-menu"]) .capture-summary[data-state=error] .summary-
   color: #f0a0a6;
 }
 html:not([data-page="replay-menu"]) .summary-dot,
-html:not([data-page="replay-menu"]) .capture-summary[data-state=ready] .summary-dot,
-html:not([data-page="replay-menu"]) .readiness-strip b[data-ready=true]:before {
+html:not([data-page="replay-menu"]) .capture-summary[data-state=ready] .summary-dot {
   background: #bdbdbd;
 }
 html:not([data-page="replay-menu"]) #workspace .recording-audio[data-audio-state=active]::before { background: #bdbdbd; }

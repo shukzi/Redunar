@@ -127,7 +127,7 @@ impl CaptureModuleGates {
 
     fn resolve_profile(
         self,
-        profile: redunar_core::PerGameProfile,
+        profile: &redunar_core::PerGameProfile,
         mut global: GlobalGameProfile,
     ) -> EffectiveGameProfile {
         global.capture_metrics = self.frame_metrics;
@@ -707,7 +707,7 @@ impl CaptureSessionHandle {
         global_profile: GlobalGameProfile,
         inherited_environment: &BTreeMap<OsString, OsString>,
     ) -> Result<CaptureLaunchPlan, redunar_platform::CaptureLaunchError> {
-        let effective = self.resolve_profile(game.profile, global_profile);
+        let effective = self.resolve_profile(&game.profile, global_profile);
         let plan = self
             .game_launch_plan(&game.launch, inherited_environment)?
             .with_overlay_config(
@@ -791,7 +791,7 @@ impl CaptureSessionHandle {
                     ));
                 }
             };
-        let effective = self.resolve_profile(game.profile, global_profile);
+        let effective = self.resolve_profile(&game.profile, global_profile);
         let replay = replay_override.unwrap_or_else(|| {
             ReplayTransferLaunchConfig::new(effective.instant_replay, effective.replay.frame_rate)
         });
@@ -832,7 +832,7 @@ impl CaptureSessionHandle {
 
     fn resolve_profile(
         &self,
-        profile: redunar_core::PerGameProfile,
+        profile: &redunar_core::PerGameProfile,
         global: GlobalGameProfile,
     ) -> EffectiveGameProfile {
         self.module_gates.resolve_profile(profile, global)
@@ -2651,7 +2651,7 @@ mod tests {
             instant_replay: false,
         };
         let effective = gates.resolve_profile(
-            PerGameProfile {
+            &PerGameProfile {
                 overlay_visible: Inheritable::Custom(true),
                 ..PerGameProfile::default()
             },
@@ -2679,7 +2679,7 @@ mod tests {
                 ..GlobalGameProfile::default()
             };
             let effective =
-                CaptureModuleGates::default().resolve_profile(PerGameProfile::default(), global);
+                CaptureModuleGates::default().resolve_profile(&PerGameProfile::default(), global);
 
             assert!(effective.overlay_visible);
             assert_eq!(effective.overlay_preset, global.overlay_preset);

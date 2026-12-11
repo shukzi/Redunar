@@ -88,7 +88,8 @@ html:not([data-page="replay-menu"]) #workspace .overlay-settings-editor .preset-
 /* One continuously moving surface owns selection feedback. Hover changes text
    without flashing a second plate at the destination. */
 html:not([data-page="replay-menu"]) .selection-indicator { transition: none; animation: none; will-change: auto; }
-html:not([data-page="replay-menu"]) .selection-indicator[data-moving] { will-change: transform; }
+/* The moving plate paints its position and changing bounds together. */
+html:not([data-page="replay-menu"]) .selection-indicator[data-moving] { will-change: auto; }
 html:not([data-page="replay-menu"]) #workspace :is(.tabbar,.history-view-toggle,.overview-view-toggle,.clip-collection)[data-selection-indicator] > button,
 html:not([data-page="replay-menu"]) :is(#workspace,#dialog) .choice-switcher:not(.palette-switcher)[data-selection-indicator] > button {
   transition: color 160ms ease;

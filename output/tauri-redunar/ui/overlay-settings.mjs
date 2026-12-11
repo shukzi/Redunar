@@ -30,7 +30,7 @@ export function overlaySettings({preview,draft,shown,metricNames,swatches,visibi
  return `<div class="global-grid overlay-settings-page"><section class="panel controls-panel overlay-settings-panel"><section class="overlay-runtime-section"><div class="section-heading"><h2>Session behavior</h2></div><div class="overlay-preview-features">${liveCard}${sessionCard}</div></section><section class="overlay-preview-panel" aria-label="Overlay preview">${preview}</section></section>
  <section class="panel controls-panel overlay-settings-editor"><div class="tabbar overlay-editor-tabs" role="tablist" aria-label="Overlay editor"><button type="button" ${tabAttributes('appearance')}>Appearance</button><button type="button" ${tabAttributes('metrics')}>Metrics</button></div><div class="overlay-editor-panels">
  <section class="panel overlay-style overlay-editor-panel" ${panelAttributes('appearance')}>${palette}${layout}<section class="overlay-appearance-controls" aria-label="Overlay appearance"><div class="overlay-appearance-fields">${appearance}</div></section></section>
- <section class="panel overlay-information overlay-editor-panel" ${panelAttributes('metrics')}><div class="overlay-setting-row overlay-preset-row"><div class="overlay-setting-copy"><h3>Information preset</h3><span class="overlay-metric-count">${shown.length} metrics shown</span></div><div class="preset-switcher choice-switcher" data-choice-group="Information preset" role="group" aria-label="Information preset" aria-describedby="overlay-metric-hint">${panelPresets.map(name=>`<button type="button" data-preset="${name}" aria-pressed="${draft.preset===name}" tabindex="${draft.preset===name?0:-1}" ${fpsOnly?'disabled':''}>${name}</button>`).join('')}</div></div><div class="overlay-metric-header"><h2 class="metrics-title">Displayed metrics</h2></div><p class="metric-hint" id="overlay-metric-hint">Information presets apply to Ribbon and Telemetry. Use Custom to choose individual metrics.</p><p class="metric-validation" id="metric-validation" role="status"></p><div class="metric-groups">${groups}</div></section>
+ <section class="panel overlay-information overlay-editor-panel" ${panelAttributes('metrics')}><div class="overlay-setting-row overlay-preset-row"><div class="overlay-setting-copy"><h3>Information preset</h3><span class="overlay-metric-count">${shown.length} metrics enabled</span></div><div class="preset-switcher choice-switcher" data-choice-group="Information preset" role="group" aria-label="Information preset" aria-describedby="overlay-metric-hint">${panelPresets.map(name=>`<button type="button" data-preset="${name}" aria-pressed="${draft.preset===name}" tabindex="${draft.preset===name?0:-1}" ${fpsOnly?'disabled':''}>${name}</button>`).join('')}</div></div><div class="overlay-metric-header"><h2 class="metrics-title">Displayed metrics</h2></div><p class="metric-hint" id="overlay-metric-hint">Information presets apply to Ribbon and Telemetry. Use Custom to choose individual metrics.</p><p class="metric-validation" id="metric-validation" role="status"></p><div class="metric-groups">${groups}</div></section>
  </div></section></div>`;
 }
 
@@ -38,7 +38,7 @@ export function overlaySettings({preview,draft,shown,metricNames,swatches,visibi
 // require Save both while idle and during a game.
 export function updateOverlaySessionState(live,root=document) {
  const panel=root.querySelector('.live-overlay-panel');if(!panel)return;
- const description=panel.querySelector('.overlay-visibility-description'),text=overlayVisibilityDescription(live);
+ const description=panel.querySelector('.overlay-visibility-description'),text=panel.closest('#game-profile-editor')?'Save changes to show or hide the overlay for this game.':overlayVisibilityDescription(live);
  if(description&&description.textContent!==text)description.textContent=text;
 }
 
@@ -80,5 +80,5 @@ export function updateOverlayEditor(root=document) {
  if(scene!==previewScene){previewObserver.disconnect();previewScene=scene;if(scene)previewObserver.observe(scene);}
  fitOverlayPreview();
  const summary=root.querySelector('.overlay-metric-count');
- if(summary){const n=root.querySelectorAll('input[data-metric]:checked').length,text=`${n} metric${n===1?'':'s'} shown`;if(summary.textContent!==text)summary.textContent=text;}
+ if(summary){const n=root.querySelectorAll('input[data-metric]:checked').length,text=`${n} metric${n===1?'':'s'} enabled`;if(summary.textContent!==text)summary.textContent=text;}
 }
