@@ -22,7 +22,7 @@ GROUPS = {
     'generic': ('capture-diagnostics', 'clip-rail-layout', 'clip-scrolling', 'history-motion', 'interactions',
                 'layout', 'library-tabs', 'motion', 'overlay-metrics', 'overview-scroll', 'performance',
                 'refinements', 'replay-inventory', 'startup-inventory', 'thumbnail', 'toasts', 'trash-bin', 'workspace'),
-    'media': ('audio-controls', 'player-updates', 'replay'),
+    'media': ('audio-controls', 'clip-naming', 'player-updates', 'replay'),
     'pointer': ('overview-wheel', 'regular-usage', 'ui-polish'),
 }
 PROBES = ('tools/run-tauri-vulkan-session-acceptance.sh', 'tools/run-tauri-vulkan-replay-acceptance.sh',

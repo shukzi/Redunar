@@ -111,6 +111,7 @@ with tempfile.TemporaryDirectory(prefix="redunar-replay-ui-") as temporary:
         if(bridge.hold)return new Promise((resolve,reject)=>bridge.pending.push({resolve,reject}));
         return (bridge.mediaPath||bridge.exportClips.find(clip=>clip.file_name===args.fileName)?.media_path||'/fixture.mp4')+'?clip='+args.fileName;
       }
+      if(command==='suggest_clip_export_name')return 'redunar-replay-fixture-game-001';
       if(command==='clip_metadata')return {duration_seconds:bridge.exportClips.find(clip=>clip.file_name===args.fileName)?.duration_seconds||3,width:640,height:360,fps:30};
       if(command==='clip_thumbnail'){
         bridge.thumbnailCalls++;
@@ -227,7 +228,14 @@ with tempfile.TemporaryDirectory(prefix="redunar-replay-ui-") as temporary:
          check(buttons.length===5&&!document.querySelector('.clip-action-menu'),'clip actions are inline');
          const compress=actions.querySelector('[data-action=compress-selected-clip]');
          compress.focus();check(document.activeElement===compress,'compression is keyboard reachable');
-         compress.click();check(document.querySelector('#trim-export-form'),'direct action opens compression');
+         compress.click();
+        })();
+        """)
+        pump(250)
+        js("""
+        (()=>{
+         const compress=document.querySelector('[data-action=compress-selected-clip]');
+         check(document.querySelector('#trim-export-form'),'direct action opens compression');
          document.querySelector('#dialog [data-close]').click();
          check(document.activeElement===compress,'cancel restores focus to the direct action');
         })();
@@ -325,6 +333,9 @@ with tempfile.TemporaryDirectory(prefix="redunar-replay-ui-") as temporary:
         check(!document.querySelector('#export-clip-button').hidden&&!document.querySelector('#export-clip-button').disabled,'adjusted decoded trim shows Export');
         check(document.querySelector('#export-clip-button').textContent.trim()==='Export','quiet footer label');
         document.querySelector('#export-clip-button').click();
+        """)
+        pump(250)
+        js("""
         const form=document.querySelector('#trim-export-form');
         check(form.elements.start.value==='0.25'&&form.elements.end.value==='2.75','exact export boundaries');
         check(form.querySelector('.clip-export-original').textContent==='Original · 80.00 MB','measured source size');
@@ -400,6 +411,9 @@ with tempfile.TemporaryDirectory(prefix="redunar-replay-ui-") as temporary:
         screenshot("replay-load-failure.png")
         js("""
         document.querySelector('[data-action=compress-selected-clip]').click();
+        """)
+        pump(250)
+        js("""
         check(document.querySelector('#dialog-title').textContent==='Compress clip','legacy compression works from selected source metadata without decoded readiness');
         check(document.querySelector('[name=start]').value==='0'&&document.querySelector('[name=end]').value==='3','unready whole-source compression uses its own duration');
         check(document.querySelector('[name=compression]').value==='true'&&!document.querySelector('[name=maxSizeMb]').disabled,'legacy compression starts checked and ready');
@@ -468,7 +482,9 @@ with tempfile.TemporaryDirectory(prefix="redunar-replay-ui-") as temporary:
         js("const resetStartHandle=document.querySelector('#trim-start-bar');resetStartHandle.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));check(!document.querySelector('[data-action=reset-trim]').disabled,'trim reset available');document.querySelector('[data-action=reset-trim]').click();check(document.querySelector('#trim-start-value').textContent==='00:00.0','trim starts at zero after reset');check(document.querySelector('#clip-selected-duration').textContent==='00:03.0','reset retains entire recording');check(document.querySelector('#export-clip-button').hidden,'reset to full recording hides Export again');check(!document.querySelector('#center-play').hidden,'center play visible while paused');document.querySelector('#center-play').click();")
         pump(300)
         js("check(!document.querySelector('#clip-video').paused,'center play starts video');check(document.querySelector('#center-play').hidden,'center control leaves playing picture clear');document.querySelector('#clip-play-toggle').click();")
-        js("(()=>{check(document.querySelector('#export-clip-button').hidden,'whole-source compression does not need footer Export');const compress=document.querySelector('.clip-edit-actions [data-action=compress-selected-clip]');check(compress.getAttribute('aria-label')==='Compress clip','direct compression action labeled');compress.click();check(document.querySelector('#trim-export-form'),'whole clip form opens');})()")
+        js("(()=>{check(document.querySelector('#export-clip-button').hidden,'whole-source compression does not need footer Export');const compress=document.querySelector('.clip-edit-actions [data-action=compress-selected-clip]');check(compress.getAttribute('aria-label')==='Compress clip','direct compression action labeled');compress.click();})()")
+        pump(250)
+        js("check(document.querySelector('#trim-export-form'),'whole clip form opens')")
         pump(250)
         js("check(document.querySelector('#dialog-title').textContent==='Compress clip','whole-clip compression heading');check(document.querySelector('[name=start]').value==='0'&&document.querySelector('[name=end]').value==='3','whole recording ignores trim');check(document.querySelector('[name=copyRange]').value==='entire'&&document.querySelector('[name=limitSize]').checked,'entire clip with Compress copy selected');check(document.querySelector('[name=compression]').value==='true','whole-source size limiting requests native inspected duration');check(!document.querySelector('[name=maxSizeMb]').disabled,'maximum size enabled');check(document.querySelector('[name=outputFormat]').value==='mp4','source container default')")
         js("(()=>{const form=document.querySelector('#trim-export-form'),field=form.elements.maxSizeMb,slider=form.querySelector('[data-export-size-slider]');check(field.max==='80'&&field.value==='40','whole clip starts at half its measured size');check(slider.max==='80','slider stops at original size');slider.value='80';slider.dispatchEvent(new Event('input',{bubbles:true}));check(form.querySelector('[type=submit]').disabled&&form.querySelector('#export-size-status').textContent.includes('Already under this limit'),'no-op compression explains that it already fits');field.value='100';field.dispatchEvent(new Event('change',{bubbles:true}));check(field.value==='80','typed size above source clamps on commit');slider.value='40';slider.dispatchEvent(new Event('input',{bubbles:true}));check(!form.querySelector('[type=submit]').disabled&&field.value==='40','smaller size restores compression');})()")

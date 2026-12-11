@@ -242,3 +242,22 @@ test('a selected limited request round-trips through Retry with identical native
  assert.equal(readClipExportOptions(retry).compression,false);
  assert.equal(readClipExportOptions(retry).maxSizeMb,null);
 });
+
+test('automatic export names survive retries and format changes while custom edits stay explicit',()=>{
+ const suggestedOutputName='redunar-replay-arc-raiders-004';
+ const form=mountedForm({...context,outputName:suggestedOutputName,suggestedOutputName});
+ let request=readClipExportRequest(form);
+ assert.equal(request.automaticName,true);
+ change(form,'outputFormat','mp4');
+ assert.equal(readClipExportRequest(form).automaticName,true);
+ const retry=mountedForm({...request,retry:true});
+ assert.equal(readClipExportRequest(retry).suggestedOutputName,suggestedOutputName);
+ assert.equal(readClipExportRequest(retry).automaticName,true);
+ change(retry,'outputName','my-highlight');
+ request=readClipExportRequest(retry);
+ assert.equal(request.automaticName,false);
+ assert.equal(readClipExportRequest(mountedForm({...request,retry:true})).automaticName,false);
+ change(retry,'outputName',suggestedOutputName);
+ assert.equal(readClipExportRequest(retry).automaticName,true);
+ assert.equal(readClipExportRequest(mountedForm(context)).automaticName,false);
+});

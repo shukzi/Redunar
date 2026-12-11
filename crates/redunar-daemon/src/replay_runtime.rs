@@ -484,16 +484,14 @@ impl ProductionReplayRuntime {
                 match result {
                     Ok(stored) if state.status.phase == ReplayPhase::Saving => {
                         crate::diagnostic_log::log("Replay event=save_committed");
-                        // Remember the committed file name beside the revision
-                        // bump so the game-session coordinator can attribute
-                        // the clip to the game that recorded it. Only the name
-                        // is kept; the clip itself is already durable.
-                        if let Some(name) = stored.path.file_name().and_then(|name| name.to_str()) {
-                            if state.committed_clips.len() >= MAX_COMMITTED_CLIP_NAMES {
-                                state.committed_clips.pop_front();
-                            }
-                            state.committed_clips.push_back(name.to_owned());
+                        // Attribution uses the stable identity, even when the
+                        // visible filename contains a game name and counter.
+                        if state.committed_clips.len() >= MAX_COMMITTED_CLIP_NAMES {
+                            state.committed_clips.pop_front();
                         }
+                        state
+                            .committed_clips
+                            .push_back(stored.original_file_name.clone());
                         state.status.phase = ReplayPhase::Buffering;
                         state.status.last_failure = None;
                         state.status.completed_save_revision =

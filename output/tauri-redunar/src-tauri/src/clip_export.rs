@@ -172,11 +172,27 @@ pub fn cancel_clip_export(exports: tauri::State<'_, ClipExports>) -> Result<(), 
 }
 
 #[tauri::command]
+pub async fn suggest_clip_export_name(file_name: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let source = crate::media::open_inventory_clip(&file_name)?;
+        crate::backend::service()
+            .prepare_replay_store()
+            .map_err(|error| error.to_string())?
+            .with_readable_names(source.game_name.as_deref())
+            .suggested_clip_name()
+            .map_err(|error| error.to_string())
+    })
+    .await
+    .map_err(|_| "Clip naming worker stopped".to_owned())?
+}
+
+#[tauri::command]
 pub async fn export_replay_clip(
     file_name: String,
     start_seconds: f64,
     end_seconds: f64,
     output_name: Option<String>,
+    automatic_name: Option<bool>,
     options: Option<ExportOptions>,
     exports: tauri::State<'_, ClipExports>,
 ) -> Result<ExportedClip, String> {
@@ -201,7 +217,11 @@ pub async fn export_replay_clip(
             ExportRequest {
                 start_seconds,
                 duration_seconds: duration,
-                output_name,
+                output_name: if automatic_name.unwrap_or(false) {
+                    None
+                } else {
+                    output_name
+                },
                 options,
             },
             &job,
@@ -308,7 +328,8 @@ fn export_clip(
     }
     let store = crate::backend::service()
         .prepare_replay_store()
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| error.to_string())?
+        .with_readable_names(source_game_name.as_deref());
     job.set_output(ExportPhase::Saving, Some(bytes));
     store
         .ensure_free_space_for_export(bytes)

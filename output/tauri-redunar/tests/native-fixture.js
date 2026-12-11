@@ -212,6 +212,9 @@ const nativeHandlers={
 'delete_trashed_replay_clips':async(args)=>{
  throw Error('Trash deletion requires a dedicated fixture');
 },
+'suggest_clip_export_name':async(args)=>{
+ return 'redunar-replay-fixture-game-001';
+},
 'export_replay_clip':async(args)=>{
  throw Error('Export requires a dedicated fixture');
 },
@@ -234,7 +237,7 @@ const nativeHandlers={
 
 const requiredArguments={
  game_banner:{gameId:'string'},game_poster:{gameId:'string'},steam_setup_status:{gameId:'string'},
- clip_metadata:{fileName:'string'},clip_thumbnail:{fileName:'string'},
+ clip_metadata:{fileName:'string'},clip_thumbnail:{fileName:'string'},suggest_clip_export_name:{fileName:'string'},
  save_global_settings:{input:'object'},save_game_profile:{gameId:'string',values:'object'},
  update_game_launch:{gameId:'string'},save_shortcuts:{shortcuts:'object'},
  set_close_to_tray:{enabled:'boolean'},set_automatic_updates:{enabled:'boolean'},set_diagnostic_log:{enabled:'boolean'},

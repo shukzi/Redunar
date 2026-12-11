@@ -1,4 +1,4 @@
-//! Store-local, inode-bound labels authorize only explicitly renamed recordings.
+//! Store-local, inode-bound labels authorize renamed and readable automatic clips.
 //! Persist destination authorization before renaming: either filename remains
 //! discoverable after a crash, without broadening inventory to arbitrary videos.
 use std::collections::BTreeMap;

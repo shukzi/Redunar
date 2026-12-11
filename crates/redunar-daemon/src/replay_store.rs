@@ -1,4 +1,5 @@
 mod named_export;
+mod naming;
 mod thumbnails;
 mod trash;
 pub use trash::{TrashDeletionPlan, TrashDeletionResult};
@@ -37,6 +38,7 @@ static STORE_OPERATIONS: Mutex<()> = Mutex::new(());
 #[derive(Clone, Debug)]
 pub struct ReplayClipStore {
     directory: PathBuf,
+    name_prefix: Option<String>,
     maximum_clip_bytes: u64,
     storage_limit_bytes: u64,
     #[cfg(test)]
@@ -46,6 +48,8 @@ pub struct ReplayClipStore {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct StoredReplayClip {
     pub path: PathBuf,
+    /// Legacy generated identity retained independently of the visible name.
+    pub original_file_name: String,
     pub bytes: u64,
     pub clips_removed_for_quota: u32,
     pub bytes_removed_for_quota: u64,
@@ -217,8 +221,8 @@ impl ReplayClipStore {
     /// Inspect one replay directory without initializing or modifying it.
     ///
     /// Existing state must have Redunar's exact ownership marker before any
-    /// generated clip names are counted. The scan uses the same fixed entry
-    /// bound as quota enforcement.
+    /// owned clip names or valid inode-bound labels are counted. The scan uses
+    /// the same fixed entry bound as quota enforcement.
     ///
     /// # Errors
     ///
@@ -280,6 +284,7 @@ impl ReplayClipStore {
         validate_store(&directory)?;
         Ok(Self {
             directory,
+            name_prefix: None,
             maximum_clip_bytes: budget.maximum_ring_bytes,
             storage_limit_bytes: budget.storage_limit_bytes,
             #[cfg(test)]
@@ -291,7 +296,8 @@ impl ReplayClipStore {
         &self,
         budget: ReplayBudget,
     ) -> Result<Self, ReplayStoreError> {
-        let store = Self::open_existing(self.directory.clone(), budget)?;
+        let mut store = Self::open_existing(self.directory.clone(), budget)?;
+        store.name_prefix.clone_from(&self.name_prefix);
         #[cfg(test)]
         let store = {
             let mut store = store;
@@ -905,16 +911,15 @@ impl ReplayClipStore {
             let _ = fs::remove_file(&temporary_path);
             return Err(io_error("could not flush replay temporary file", &error));
         }
-        drop(temporary);
-
-        let destination =
-            match commit_temporary(&self.directory, &temporary_path, output_format.extension()) {
+        let (destination, original_file_name) =
+            match self.commit_generated(&temporary_path, output_format.extension(), &temporary) {
                 Ok(destination) => destination,
                 Err(error) => {
                     let _ = fs::remove_file(&temporary_path);
                     return Err(error);
                 }
             };
+        drop(temporary);
         sync_directory(&self.directory).map_err(|error| {
             ReplayStoreError::owned(format!(
                 "replay clip committed but directory flush failed: kind={:?} errno={:?} detail={error}; clip={}",
@@ -949,14 +954,15 @@ impl ReplayClipStore {
 
         Ok(StoredReplayClip {
             path: destination,
+            original_file_name,
             bytes,
             clips_removed_for_quota,
             bytes_removed_for_quota,
         })
     }
 
-    /// Re-apply the quota only to regular files with Redunar's generated clip
-    /// names. Unknown files and symlinks are ignored.
+    /// Re-apply the quota only to owned regular clips, including readable
+    /// names authorized by inode-bound labels. Unknown files and symlinks are ignored.
     ///
     /// # Errors
     ///
@@ -979,6 +985,7 @@ impl ReplayClipStore {
         initialize_store(&directory)?;
         Ok(Self {
             directory,
+            name_prefix: None,
             maximum_clip_bytes,
             storage_limit_bytes,
             #[cfg(test)]
