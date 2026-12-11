@@ -118,9 +118,12 @@ test('Overview uses ended language after a completed game session',()=>{
  assert.match(source,/Game session ended\./);
  assert.doesNotMatch(source,/Game session completed\./);
 });
-test('inheritance is explicit and omits unsupported profile fields',()=>{
- assert.deepEqual(overridePayload({overlay:false,removedFeature:true,captureMetrics:true}),{overlay:false,captureMetrics:true});
- assert.deepEqual(overridePayload({}),{overlay:null,captureMetrics:null});
+test('game overrides retain explicit values, clear inheritance, and omit app-wide settings',()=>{
+ const payload=overridePayload({overlay:false,captureMetrics:true,quality:'High',save30:'',removedFeature:true,format:'MP4'});
+ assert.equal(payload.overlay,false);assert.equal(payload.quality,'High');assert.equal(payload.save30,'');
+ assert.equal(payload.save60,null);assert.equal(payload.microphone,null);
+ assert.ok(!('format' in payload));assert.ok(!('removedFeature' in payload));
+ assert.ok(Object.values(overridePayload({})).every(value=>value===null));
 });
 test('catalog identifiers retain precision and edits do not mutate backend response',()=>{
  const source=[{id:'18446744073709551615',name:'Game',executable:'/game',overrides:{overlay:false}}];

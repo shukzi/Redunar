@@ -161,6 +161,8 @@ struct CoordinatorInner {
 
 #[derive(Default)]
 struct CoordinatorState {
+    active_profile: Option<redunar_core::PerGameProfile>,
+    ended_at: Option<Instant>,
     completed_statistics: Option<crate::SessionFrameSummary>,
     replay_startup: startup::ReplayStartup,
     status: GameSessionStatus,
@@ -475,6 +477,17 @@ impl ProductionGameSessionCoordinator {
     }
 
     pub(crate) fn start_microphone_test(&self) -> Result<crate::MicrophoneTestStatus, String> {
+        self.start_microphone_test_with_settings(None, None)
+    }
+
+    pub(crate) fn start_microphone_test_with_settings(
+        &self,
+        gain_db: Option<i16>,
+        enabled: Option<bool>,
+    ) -> Result<crate::MicrophoneTestStatus, String> {
+        if gain_db.is_some_and(|gain| !(-12..=24).contains(&gain)) {
+            return Err("Microphone recording level must be between -12 and 24 dB".into());
+        }
         let mut state = lock_unpoisoned(&self.inner.state);
         if !matches!(
             state.status.phase,
@@ -486,12 +499,19 @@ impl ProductionGameSessionCoordinator {
             return Err("A microphone test is already open".into());
         }
         let preferences = lock_unpoisoned(&self.inner.replay_preferences);
-        if preferences.microphone == MicrophoneMode::Off {
+        let mode = match enabled {
+            Some(false) => MicrophoneMode::Off,
+            Some(true) if preferences.microphone == MicrophoneMode::Off => {
+                MicrophoneMode::DefaultInput
+            }
+            _ => preferences.microphone.clone(),
+        };
+        if mode == MicrophoneMode::Off {
             return Err("Enable microphone recording before testing".into());
         }
         let test = crate::microphone_test::MicrophoneTest::start(
-            preferences.microphone.clone(),
-            preferences.microphone_gain_db,
+            mode,
+            gain_db.unwrap_or(preferences.microphone_gain_db),
         )?;
         let status = test.status();
         state.microphone_test = Some(test);
@@ -541,6 +561,13 @@ impl ProductionGameSessionCoordinator {
     }
 
     pub(crate) fn update_replay_preferences(&self, mut preferences: ReplayPreferences) {
+        let active = lock_unpoisoned(&self.inner.state).active_profile;
+        if let Some(profile) = active {
+            let Ok(resolved) = crate::profile_preferences::resolve(&profile, preferences) else {
+                return;
+            };
+            preferences = resolved;
+        }
         lock_unpoisoned(&self.inner.replay_menu)
             .set_initial_duration(preferences.initial_save_duration);
         {
@@ -548,8 +575,10 @@ impl ProductionGameSessionCoordinator {
             // Other preference writers can publish an older snapshot after a
             // microphone write. Only the session-serialized microphone setters
             // own these fields; unrelated publication must not roll them back.
-            preferences.microphone.clone_from(&current.microphone);
-            preferences.microphone_gain_db = current.microphone_gain_db;
+            if active.is_none() {
+                preferences.microphone.clone_from(&current.microphone);
+                preferences.microphone_gain_db = current.microphone_gain_db;
+            }
             *current = preferences;
         }
         self.publish_replay_menu();
@@ -848,6 +877,21 @@ impl ProductionGameSessionCoordinator {
                 "another daemon-owned game session is already active",
             ));
         }
+        let catalog = crate::game_catalog::load(&self.inner.clip_games_state)
+            .map_err(|error| GameSessionError::new(error.to_string()))?;
+        let profile = request
+            .game_id
+            .and_then(|id| {
+                catalog
+                    .games
+                    .iter()
+                    .find(|game| game.id == id)
+                    .map(|game| game.profile)
+            })
+            .unwrap_or_default();
+        let preferences = crate::replay_preferences::load(&self.inner.clip_games_state)
+            .and_then(|global| crate::profile_preferences::resolve(&profile, global))
+            .map_err(|error| GameSessionError::new(error.to_string()))?;
         // Flush any clip that committed after the end-of-session attribution
         // pass (a save finishing during shutdown) while the previous game
         // name is still published, so it cannot be re-attributed to the
@@ -874,6 +918,11 @@ impl ProductionGameSessionCoordinator {
         self.inner.microphone_test_id.store(0, Ordering::Release);
         drop(state.microphone_test.take());
         let capture_attached = capture.is_some();
+        state.active_profile = Some(profile);
+        state.ended_at = None;
+        lock_unpoisoned(&self.inner.replay_menu)
+            .set_initial_duration(preferences.initial_save_duration);
+        *lock_unpoisoned(&self.inner.replay_preferences) = preferences;
         state.request = Some(request.clone());
         state.completed_statistics = None;
         state.replay_startup.reset();
@@ -1062,7 +1111,14 @@ impl ProductionGameSessionCoordinator {
                 .drain_and_release()
                 .map_err(|error| ReplayRuntimeError::new(error.to_string()))
         });
-        let result = cleanup.and(releases).and(queued);
+        let result = cleanup.and(releases).and(queued).and_then(|()| {
+            if ending {
+                let preferences = replay_preferences::load(&self.inner.clip_games_state)
+                    .map_err(|error| ReplayRuntimeError::new(error.to_string()))?;
+                *lock_unpoisoned(&self.inner.replay_preferences) = preferences;
+            }
+            Ok(())
+        });
         state.status.metrics = stop_optional(state.status.metrics);
         state.status.overlay = stop_optional(state.status.overlay);
         state.status.replay = stop_optional(state.status.replay);
@@ -1072,6 +1128,8 @@ impl ProductionGameSessionCoordinator {
                 state.status.failure = None;
                 if ending {
                     state.status.phase = GameSessionPhase::Ended;
+                    state.ended_at = Some(Instant::now());
+                    state.active_profile = None;
                 }
             }
             Err(error) => {
@@ -1083,6 +1141,63 @@ impl ProductionGameSessionCoordinator {
         }
         bump(&mut state.status);
         result.map_err(|error| GameSessionError::new(error.to_string()))
+    }
+
+    /// Cached preferences for native shortcut and recording owners.
+    #[must_use]
+    pub fn effective_replay_preferences(&self) -> ReplayPreferences {
+        lock_unpoisoned(&self.inner.replay_preferences).clone()
+    }
+
+    #[must_use]
+    pub fn completed_status_reset_delay(&self, now: Instant) -> Option<Duration> {
+        let state = lock_unpoisoned(&self.inner.state);
+        if state.status.phase != GameSessionPhase::Ended || state.status.failure.is_some() {
+            return None;
+        }
+        state.ended_at.map(|ended| {
+            Duration::from_secs(30).saturating_sub(now.saturating_duration_since(ended))
+        })
+    }
+
+    /// Reset only a successfully completed, idle session after its notice period.
+    #[must_use]
+    pub fn reset_completed_status(&self, now: Instant) -> bool {
+        if self
+            .completed_status_reset_delay(now)
+            .is_none_or(|delay| !delay.is_zero())
+        {
+            return false;
+        }
+        self.flush_completed_clip_attribution();
+        let mut state = lock_unpoisoned(&self.inner.state);
+        if state.status.phase != GameSessionPhase::Ended
+            || state.status.failure.is_some()
+            || state
+                .ended_at
+                .is_none_or(|ended| now.saturating_duration_since(ended) < Duration::from_secs(30))
+            || self.inner.replay.teardown_incomplete()
+        {
+            return false;
+        }
+        let current = self.inner.replay.status();
+        if current.phase == crate::ReplayPhase::Saving {
+            return false;
+        }
+        if current.backend_readiness.validation_allowed() {
+            self.inner
+                .replay
+                .configure_validation_candidate(current.settings);
+        } else {
+            self.inner.replay.configure_unavailable(current.settings);
+        }
+        state.status = GameSessionStatus {
+            revision: state.status.revision.saturating_add(1),
+            ..GameSessionStatus::default()
+        };
+        state.ended_at = None;
+        state.request = None;
+        true
     }
 
     pub(crate) fn configure_idle_replay(&self, settings: ReplaySettings, available: bool) {
@@ -2305,5 +2420,85 @@ mod tests {
         };
         pump.stop_and_join().unwrap();
         assert!(lock_unpoisoned(&acknowledgements).is_empty());
+    }
+}
+
+#[cfg(test)]
+mod completed_status_tests {
+    use super::*;
+    fn coordinator() -> ProductionGameSessionCoordinator {
+        ProductionGameSessionCoordinator::new(std::env::temp_dir().join(format!(
+                "redunar-completed-status-{}-{}",
+                std::process::id(),
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap()
+                    .as_nanos()
+            )))
+    }
+
+    #[test]
+    fn completed_source_failure_expires_after_thirty_seconds() {
+        let coordinator = coordinator();
+        coordinator
+            .begin(
+                GameSessionRequest {
+                    game_id: None,
+                    game_name: "Fixture".into(),
+                    metrics: false.into(),
+                    overlay: false.into(),
+                    replay: false.into(),
+                },
+                None,
+                ReplayRuntimeStatus::unavailable(ReplaySettings::default()),
+            )
+            .unwrap();
+        coordinator.end().unwrap();
+        coordinator
+            .replay_runtime()
+            .fail(crate::ReplayFailure::FrameSourceLost);
+        let ended = Instant::now();
+        assert!(!coordinator.reset_completed_status(ended + Duration::from_secs(29)));
+        assert!(coordinator.reset_completed_status(ended + Duration::from_secs(31)));
+        assert_eq!(coordinator.status().phase, GameSessionPhase::Idle);
+        assert!(coordinator.replay_runtime().status().last_failure.is_none());
+    }
+
+    #[test]
+    fn cleanup_failure_and_a_new_session_cannot_be_cleared() {
+        let coordinator = coordinator();
+        let request = GameSessionRequest {
+            game_id: None,
+            game_name: "Fixture".into(),
+            metrics: false.into(),
+            overlay: false.into(),
+            replay: false.into(),
+        };
+        coordinator
+            .begin(
+                request.clone(),
+                None,
+                ReplayRuntimeStatus::unavailable(ReplaySettings::default()),
+            )
+            .unwrap();
+        coordinator.end().unwrap();
+        let now = Instant::now() + Duration::from_secs(31);
+        lock_unpoisoned(&coordinator.inner.state).status.failure =
+            Some("Cleanup requires attention".into());
+        assert!(!coordinator.reset_completed_status(now));
+        lock_unpoisoned(&coordinator.inner.state).status.failure = None;
+        coordinator
+            .begin(
+                request,
+                None,
+                ReplayRuntimeStatus::unavailable(ReplaySettings::default()),
+            )
+            .unwrap();
+        coordinator
+            .replay_runtime()
+            .fail(crate::ReplayFailure::FrameSourceLost);
+        assert!(!coordinator.reset_completed_status(now));
+        assert!(coordinator.replay_runtime().status().last_failure.is_some());
+        coordinator.end().unwrap();
     }
 }

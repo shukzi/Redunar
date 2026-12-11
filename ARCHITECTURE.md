@@ -103,7 +103,11 @@ entries. It is read-only until a user imports a candidate. Running helper
 processes are not import entries. Ambiguous identity remains unresolved.
 
 Global defaults resolve through inherited or custom per-game values. Saves retain
-inheritance, reject stale drafts, and preserve unrelated pending edits. Missing
+inheritance per setting, reject stale drafts, and preserve unrelated pending edits.
+The catalog reads older formats and writes extended overrides in version 14 only
+when needed. Session preparation resolves effective recording preferences and
+save shortcuts; native lifecycle events update the shortcut helper without
+webview polling. Missing
 executables remain in the catalog and are rejected before launch preparation.
 
 The native Steam bridge verifies the same-user wrapper, imported game identity,

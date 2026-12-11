@@ -27,6 +27,11 @@ test('routine setup has one paste instruction, an accessible exact value and Cop
   const view=panel();
   await refreshSteamSetup(view,'1',async()=>setup);
   const markup=view.content.innerHTML;
+  assert.match(markup,/data-steam-missing/);
+  assert.match(markup,/Steam launch option missing/);
+  assert.match(markup,/Add it to show in-game metrics\./);
+  assert.match(markup,/<details class="steam-configured-details">/);
+  assert.doesNotMatch(markup,/data-steam-configured/);
   assert.match(markup,/Paste this into the Launch Options for this game in Steam\. Then press Play\./);
   assert.match(markup,/aria-label="Steam Launch Options"/);
   assert.match(markup,/readonly spellcheck="false">\/usr\/bin\/redunar-steam-launch --app-id 42 -- %command%</);
@@ -79,6 +84,8 @@ test('running Steam gives a launch step without turning ambiguity into success',
   await refreshSteamSetup(view,'1',async()=>({...setup,configuration_state:'steam-running',status:'Needs attention: Steam is running, so its in-memory Launch Options may differ from the saved file'}));
   assert.match(view.content.innerHTML,/Paste this into the Launch Options for this game in Steam\. Then press Play\./);
   assert.match(view.content.innerHTML,/data-copy-steam-options/);
+  assert.match(view.content.innerHTML,/Check Steam launch options/);
+  assert.doesNotMatch(view.content.innerHTML,/data-steam-missing|data-steam-configured/);
   assert.doesNotMatch(view.content.innerHTML,/Needs attention|in-memory|saved file|before it is saved|Steam launch option found|steam-setup-status|check-steam-setup/);
 });
 

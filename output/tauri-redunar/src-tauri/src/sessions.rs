@@ -343,6 +343,14 @@ fn start_worker(
                 }
                 if engine.active.is_some() {
                     engine.tick(&monitor());
+                } else if engine
+                    .service
+                    .game_session_coordinator()
+                    .reset_completed_status(Instant::now())
+                {
+                    engine.capture = None;
+                    engine.message = None;
+                    let _ = engine.service.replay_runtime_status();
                 }
                 let handler = lock(&work.lifecycle_handler).clone();
                 if let Some(handler) = handler {
@@ -355,9 +363,17 @@ fn start_worker(
                         continue;
                     }
                 }
-                engine = if engine.active.is_some() {
+                let timeout = if engine.active.is_some() {
+                    Some(POLL_INTERVAL)
+                } else {
+                    engine
+                        .service
+                        .game_session_coordinator()
+                        .completed_status_reset_delay(Instant::now())
+                };
+                engine = if let Some(timeout) = timeout {
                     work.wake
-                        .wait_timeout(engine, POLL_INTERVAL)
+                        .wait_timeout(engine, timeout.max(POLL_INTERVAL))
                         .unwrap_or_else(std::sync::PoisonError::into_inner)
                         .0
                 } else {
@@ -484,6 +500,7 @@ impl Engine {
         let game_id = plan.request.game_id;
         // Accept ownership before spawning. A failed begin must never leave a
         // running child that neither shell nor coordinator supervises.
+        plan.replay.settings = plan.profile.replay;
         session
             .begin(plan.request, plan.capture, plan.replay)
             .map_err(|e| e.to_string())?;
@@ -574,7 +591,7 @@ impl Engine {
         }
         // Resolve visibility from the saved catalog so Global changes respect
         // this game's override. Other running feature switches are unchanged.
-        let mut profile = active.profile;
+        let mut resolved = redunar_core::PerGameProfile::default().resolve(*global);
         if let Some(id) = active.game_id {
             let catalog = self
                 .service
@@ -585,17 +602,22 @@ impl Engine {
                 .iter()
                 .find(|game| game.id == id)
                 .ok_or("The running game is no longer in the library.")?;
-            profile.overlay_visible = game.profile.resolve(*global).overlay_visible;
+            resolved = game.profile.resolve(*global);
         }
-        profile.overlay_preset = global.overlay_preset;
-        profile.overlay_layout = global.overlay_layout;
-        profile.overlay_palette = global.overlay_palette;
-        profile.overlay_branding = global.overlay_branding;
-        profile.overlay_metrics = global.overlay_metrics;
-        profile.overlay_corner = global.overlay_corner;
-        profile.overlay_edge_spacing = global.overlay_edge_spacing;
-        profile.overlay_opacity = global.overlay_opacity;
-        profile.overlay_scale = global.overlay_scale;
+        // Presentation can change live; collection and recording retain their launch snapshot.
+        let mut profile = active.profile;
+        if active.game_id.is_some() {
+            profile.overlay_visible = resolved.overlay_visible;
+        }
+        profile.overlay_preset = resolved.overlay_preset;
+        profile.overlay_layout = resolved.overlay_layout;
+        profile.overlay_palette = resolved.overlay_palette;
+        profile.overlay_branding = resolved.overlay_branding;
+        profile.overlay_metrics = resolved.overlay_metrics;
+        profile.overlay_corner = resolved.overlay_corner;
+        profile.overlay_edge_spacing = resolved.overlay_edge_spacing;
+        profile.overlay_opacity = resolved.overlay_opacity;
+        profile.overlay_scale = resolved.overlay_scale;
         self.service
             .game_session_coordinator()
             .update_overlay_config(&profile)

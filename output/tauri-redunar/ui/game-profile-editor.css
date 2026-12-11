@@ -1,0 +1,98 @@
+/* Keep per-game controls inside the Library content inset. The shared tab styles own
+   the control padding; the surrounding content owns spacing between groups. */
+html[data-page="library"] #workspace .game-detail { overflow: clip; }
+html[data-page="library"] #workspace #game-profile-editor {
+  container: profile-editor / inline-size;
+  padding: 24px;
+}
+.profile-tabs button { white-space: nowrap; }
+.profile-shared-controls { border: 0; margin: 0; padding: 0; min-width: 0; }
+html[data-page="library"] #workspace #game-profile-editor .global-grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+.profile-shared-controls .panel { min-width: 0; }
+.profile-dirty-dot { color: #e7474f; font-size: 10px; margin-left: 5px; }
+.profile-shared-controls .shortcuts-panel .section-heading { flex-wrap: wrap; }
+.profile-shared-controls .microphone-fields { min-width: 0; }
+.profile-shared-controls select { max-width: 100%; }
+@container profile-editor (max-width: 700px) {
+  html[data-page="library"] #workspace #game-profile-editor .overlay-settings-panel {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  html[data-page="library"] #workspace #game-profile-editor .overlay-preview-panel {
+    order: -1;
+    width: 100%;
+    max-width: none;
+  }
+  html[data-page="library"] #workspace #game-profile-editor :is(.overlay-setting-row,.overlay-appearance-fields > .field,.controls-panel > .field) {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  html[data-page="library"] #workspace #game-profile-editor .overlay-appearance-fields > .field:has(input[type="range"]) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  html[data-page="library"] #workspace #game-profile-editor .field:has(.switch) {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  html[data-page="library"] #workspace #game-profile-editor .overlay-appearance-fields > .field > :last-child {
+    justify-self: start;
+  }
+  html[data-page="library"] #workspace #game-profile-editor .overlay-appearance-fields > .field:has(.switch) > :last-child {
+    justify-self: end;
+  }
+  html[data-page="library"] #workspace #game-profile-editor .shortcut-rows { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* The inner settings tabs are subordinate to the game-level selector. */
+html[data-page="library"] #workspace #game-profile-editor .profile-tabs {
+  width: 100%;
+  max-width: 100%;
+  margin: 0 0 24px;
+  flex-wrap: nowrap;
+  gap: 24px;
+  padding: 0;
+  border: 0;
+  border-bottom: 1px solid #303030;
+  border-radius: 0;
+  background: transparent;
+  overflow-x: auto;
+}
+html[data-page="library"] #workspace #game-profile-editor .profile-tabs > button {
+  flex: 0 0 auto;
+  min-height: 44px;
+  padding: 10px 0 14px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+html[data-page="library"] #workspace #game-profile-editor .profile-tabs > button.active,
+html[data-page="library"] #workspace #game-profile-editor .profile-tabs > button:hover {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+html[data-page="library"] #workspace #game-profile-editor .profile-tabs > .selection-indicator {
+  display: none;
+}
+html[data-page="library"] #workspace #game-profile-editor .profile-tabs > button::after {
+  content: none;
+}
+html[data-page="library"] #workspace #game-profile-editor .profile-tabs > button.active::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: var(--red);
+}
+
+#game-profile-editor .feature-warning:not([hidden]) {
+  display: block;
+  margin-top: 6px;
+  color: #f3a5a9;
+  font-size: 12px;
+  line-height: 1.55;
+}
+#game-profile-editor p:has(+ .feature-warning:not([hidden])),
+#game-profile-editor .field:has(.feature-warning:not([hidden])) > [data-replay-mode] { display: none; }

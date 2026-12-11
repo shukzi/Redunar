@@ -71,11 +71,12 @@ html[data-sidebar=collapsed] .sidebar .settings-link .sidebar-update-badge { dis
  .settings-page .update-status-card { grid-template-columns:42px minmax(0,1fr); }
  .update-card-actions { grid-column:2; grid-row:auto; flex-direction:row; align-items:center; flex-wrap:wrap; gap:8px; }
 }
-/* Confirmed setup stays compact; disclosure expands below the stable header. */
-.game-detail>.steam-setup-card:has([data-steam-configured]) { padding:16px 24px; background:#101010; }
-.steam-setup-card:has([data-steam-configured])>h3 { display:none; }
-.steam-configured-row { border:1px solid #343434; border-radius:9px; background:#181818; }
-.steam-configured-details>summary { display:flex; align-items:center; gap:14px; padding:16px; cursor:pointer; list-style:none; border-radius:9px; }
+/* Reserve the same row while checking Steam and after either result. */
+.game-detail>.steam-setup-card:has(.steam-configured-row) { padding:16px 24px; background:#101010; }
+.steam-setup-card:has(.steam-configured-row)>h3 { display:none; }
+.steam-configured-row { container:steam-row / inline-size; border:1px solid #343434; border-radius:9px; background:#181818; }
+.steam-checking,.steam-configured-details>summary { display:flex; align-items:center; gap:14px; padding:16px; cursor:pointer; list-style:none; border-radius:9px; }
+.steam-checking { cursor:default; }
 .steam-configured-details>summary::-webkit-details-marker { display:none; }
 .steam-configured-details>summary:hover { background:#ffffff04; }
 .steam-configured-details>summary:focus-visible { outline:2px solid var(--red); outline-offset:3px; }
@@ -85,6 +86,9 @@ html[data-sidebar=collapsed] .sidebar .settings-link .sidebar-update-badge { dis
 .steam-configured-copy strong { font-size:13px; font-weight:500; color:var(--text); }
 .steam-configured-copy>span { font-size:12px; line-height:1.5; color:var(--muted); }
 .steam-configured-toggle { margin-left:auto; display:inline-flex; align-items:center; gap:10px; white-space:nowrap; color:#c9c9c9; font-size:12px; }
+@container steam-row (max-width:415px) {
+  .steam-configured-toggle > span { display:none; }
+}
 .steam-configured-toggle svg { width:16px; height:16px; transition:transform .15s; }
 .steam-configured-details[open] .steam-configured-toggle svg { transform:rotate(180deg); }
 .steam-configured-options { border-top:1px solid #343434; margin:0 16px; padding:16px 0; }
@@ -119,9 +123,9 @@ html[data-sidebar=collapsed] .sidebar .settings-link .sidebar-update-badge { dis
 .export-complete>p { margin-top:8px; overflow-wrap:anywhere; font-size:12px; }
 .export-complete>small { display:block; margin-top:8px; font-size:12px; }
 @media(max-width:900px) {
- .steam-configured-details>summary { gap:12px; flex-wrap:wrap; }
+ .steam-checking,.steam-configured-details>summary { gap:12px; flex-wrap:wrap; }
  .steam-configured-copy { flex:1; }
- .steam-configured-toggle { margin-left:48px; }
+ .steam-configured-toggle { margin-left:auto; }
 
  .history-filter-fields { grid-template-columns:1fr 1fr; }
 }

@@ -22,8 +22,9 @@ path. Replay does not capture the complete desktop or compositor scanout. A
 prepared runtime can show or hide metrics without dismantling capture.
 
 The output container is MKV or MP4. Changing it applies to future saves. The
-replay folder, initial duration, menu dismissal, and shortcuts are saved in
-profiles. Changing the folder does not move existing recordings. Saves respect
+replay folder, output format, microphone device, menu shortcut, and menu dismissal
+are Global preferences. Recording FPS and quality, initial duration, microphone
+capture and level, and duration-specific save shortcuts can be overridden per game. Changing the folder does not move existing recordings. Saves respect
 filesystem reserve and never delete unrelated recordings to make room.
 
 ## Shortcuts and menu
@@ -31,6 +32,17 @@ filesystem reserve and never delete unrelated recordings to make room.
 The default menu shortcut is Alt+Shift+Z; save bindings start empty. Existing
 bindings, including cleared bindings, remain readable through migration. Menu,
 save-only, and empty configurations are valid and do not restore defaults.
+
+Untouched per-game bindings inherit current Global bindings, including empty
+bindings. A custom binding replaces only that save action while the game is
+active; an explicitly empty binding disables that action for the game. The menu
+binding remains Global. Effective menu and save bindings must be unique. Native
+session transitions activate the game's effective bindings and restore Global
+bindings after successful completion, including while the window is hidden.
+
+After a successful game completion, the previous Replay status remains visible
+for 30 seconds, then returns to the idle status used at startup. Active sessions,
+pending saves, and cleanup failures are not cleared by this timer.
 
 The in-game menu is rendered by the active Vulkan or OpenGL capture backend.
 There is no desktop menu window. The helper uses bounded same-user input and

@@ -74,7 +74,10 @@ pub async fn set_microphone_gain(
 }
 
 #[tauri::command]
-pub async fn start_microphone_test() -> Result<TestDto, String> {
+pub async fn start_microphone_test(
+    gain_db: Option<i16>,
+    enabled: Option<bool>,
+) -> Result<TestDto, String> {
     crate::backend::ensure_write_access()?;
     let epoch = TEST_EPOCH.load(Ordering::Acquire);
     tauri::async_runtime::spawn_blocking(move || {
@@ -82,7 +85,7 @@ pub async fn start_microphone_test() -> Result<TestDto, String> {
             return Err("Keep Redunar focused while testing the microphone".to_owned());
         }
         let service = crate::backend::service();
-        let status = service.start_microphone_test()?;
+        let status = service.start_microphone_test_with_settings(gain_db, enabled)?;
         // A queued start can race focus/close before the test identity exists.
         // Reject that old request even if the user has since focused us again.
         if !test_is_current(epoch) {

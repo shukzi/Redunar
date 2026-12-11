@@ -69,7 +69,7 @@ with WebviewFixture(__file__) as harness:
           <script type="module">
           import {enhancePrecisionSelects} from "''' + module_url('precision-selects.js') + '''";
           import {refreshWorkspacePresentation} from "''' + module_url('workspace-presentation.mjs') + '''";
-          enhancePrecisionSelects();refreshWorkspacePresentation();window.sourceControlsReady=true;
+          enhancePrecisionSelects();refreshWorkspacePresentation();window.refreshSourcePresentation=refreshWorkspacePresentation;window.sourceControlsReady=true;
           document.addEventListener('click',event=>{
            const tab=event.target.closest('.tabbar>button');
            if(tab)for(const button of document.querySelectorAll('.tabbar>button'))button.classList.toggle('active',button===tab);
@@ -79,6 +79,12 @@ with WebviewFixture(__file__) as harness:
         # Using / here lets WebKit treat it as a fragment change and retain this DOM.
         view.load_html(html, f'http://127.0.0.1:{server.server_port}/__source-controls')
         wait_for('window.sourceControlsReady')
+        test('Retained highlights stay mounted when a fallback group label changes', "const group=document.createElement('div');group.className='tabbar';group.innerHTML='<button class=active>First</button><button>Second</button>';document.body.append(group);refreshSourcePresentation();const plate=group.querySelector('.selection-indicator');group.lastElementChild.previousElementSibling.textContent='Second changed';refreshSourcePresentation();check(plate.isConnected&&plate.parentElement===group,'rekey retains the visible plate');check(group.querySelectorAll('.selection-indicator').length===1,'one mounted highlight');group.remove();refreshSourcePresentation();")
+        js("window.movingGroup=document.createElement('div');movingGroup.className='tabbar';movingGroup.innerHTML='<button class=active>First</button><button>Second</button>';document.body.append(movingGroup);refreshSourcePresentation();movingGroup.children[0].classList.remove('active');movingGroup.children[1].classList.add('active');refreshSourcePresentation();movingGroup.children[1].textContent='Second changed';refreshSourcePresentation();")
+        pump(1100)
+        test('Moving highlights keep position and bounds in the same paint path', "const plate=movingGroup.querySelector('.selection-indicator');check(plate.style.transform==='none','position does not use a separately composited transform');check(plate.style.left.endsWith('px')&&plate.style.top.endsWith('px'),'position has explicit paint bounds');check(getComputedStyle(plate).willChange==='auto','no transform-only moving layer');")
+        test('Rekeyed highlights finish their animation and release the moving layer', "const plate=movingGroup.querySelector('.selection-indicator');check(plate&&!plate.hasAttribute('data-moving'),'motion reaches rest after label change');const active=movingGroup.querySelector('button.active');check(Math.abs(plate.getBoundingClientRect().x-active.getBoundingClientRect().x)<1,'highlight settles on active tab');movingGroup.remove();refreshSourcePresentation();")
+        test('Game tab dirty markers do not replace their mounted highlight', "const group=document.createElement('div');group.className='tabbar';group.innerHTML='<button data-game-settings-tab=overlay class=active>Overlay</button><button data-game-settings-tab=replay>Replay</button>';document.body.append(group);refreshSourcePresentation();const plate=group.querySelector('.selection-indicator');group.firstElementChild.insertAdjacentHTML('beforeend',' <span>●</span>');refreshSourcePresentation();check(plate.isConnected&&group.querySelector('.selection-indicator')===plate,'stable profile tab identity');group.remove();refreshSourcePresentation();")
         pump(300)
         js("window.initialFrames=presentationFrames;click('#unrelated');click('#source-select+.precision-select-trigger');")
         pump(250)
@@ -126,7 +132,7 @@ with WebviewFixture(__file__) as harness:
         test('Failed save retains immediately usable retry without entry', "check(!q('.settings-save-bar').hidden,'draft retained');check(!q('[data-action=save-global]').disabled,'retry enabled');check(!motion(q('.settings-save-bar'),'save-bar-enter'),'failure did not restart');bridge.conflict=false;click('[data-action=discard-global]');")
         test('Discard hides actions without a closing delay', "check(q('.settings-save-bar').hidden,'immediate hide');check(document.body.dataset.unsaved==='false','clearance restored');check(!q('.settings-save-bar').getAnimations().length,'no hidden animation');click('[data-global-tab=overlay]');editScale('105');check(motion(q('.settings-save-bar'),'save-bar-enter'),'new draft animates');click('[data-action=discard-global]');check(q('.settings-save-bar').hidden&&!q('.settings-save-bar').getAnimations().length,'interrupted entry removed');")
         route('library')
-        test('Inherited game drafts get their own entry and immediate discard', "const s=q('[data-override=overlay]');s.value='Off';s.dispatchEvent(new Event('change',{bubbles:true}));const b=q('.game-save-bar');check(motion(b,'save-bar-enter'),'game entry');check(!q('[data-action=save-game]').disabled,'save ready');click('[data-action=discard-game]');check(q('[data-override=overlay]').value==='inherit','inheritance restored');check(q('.game-save-bar').hidden,'immediate game hide');")
+        test('Inherited game drafts get their own entry and immediate discard', "setGameField('overlay','Off');const b=q('.game-save-bar');check(motion(b,'save-bar-enter'),'game entry');check(!q('[data-action=save-game]').disabled,'save ready');click('[data-action=discard-game]');check(q('[data-action=reset-game]').disabled,'inheritance restored');check(q('.game-save-bar').hidden,'immediate game hide');")
         test('Dialogs fade without moving their positioning context', "q('[data-action=add-game]').focus();click('[data-action=add-game]');const d=q('#dialog'),a=motion(d,'dialog-enter');check(a,'dialog entry');check(a.effect.getTiming().duration<=140,'bounded dialog');check(document.activeElement===q('#dialog-title'),'neutral focus');check(getComputedStyle(d).transform==='none','fixed-menu context stable');q('#dialog [name=name]').value='Retained fixture draft';a.pause();a.currentTime=70;")
         snap('motion-dialog-entry')
         test('Dialog entry can be cancelled immediately with focus restored', "click('#dialog [data-close]');check(!q('#dialog').open,'closed now');check(!q('#dialog').getAnimations().length,'animation cancelled');check(document.activeElement===q('[data-action=add-game]'),'invoker focus restored');click('[data-action=add-game]');check(motion(q('#dialog'),'dialog-enter'),'reopen animates');")
@@ -147,10 +153,32 @@ with WebviewFixture(__file__) as harness:
         test('External close cannot be undone by a stale unfolding completion', "filters.querySelector('summary').click();filters.open=false;")
         pump(300)
         test('Externally closed Filters remain closed', "check(!filters.open&&!filters.getAnimations().length,'no late reopening');")
-        test('Direct compression opens without a menu or editor reflow', "const header=q('.clip-title-tools'),height=header.getBoundingClientRect().height;check(!q('.clip-action-menu'),'no clip overflow menu');click('.clip-edit-actions [data-action=compress-selected-clip]');check(q('#trim-export-form'),'whole clip form opens');check(header.getBoundingClientRect().height===height,'header stays fixed');click('#dialog [data-close]');bridge.steamSetup={available:true,configured:true,launch_options:'/usr/bin/redunar-steam-launch --app-id 42 -- %command%'};")
+        js("window.compressionHeader=q('.clip-title-tools');window.compressionHeight=compressionHeader.getBoundingClientRect().height;check(!q('.clip-action-menu'),'no clip overflow menu');click('.clip-edit-actions [data-action=compress-selected-clip]')")
+        wait_for("q('#trim-export-form')")
+        test('Direct compression opens without a menu or editor reflow', "check(compressionHeader.getBoundingClientRect().height===compressionHeight,'header stays fixed');click('#dialog [data-close]');bridge.steamSetup={available:true,configured:true,launch_options:'/usr/bin/redunar-steam-launch --app-id 42 -- %command%'};")
         route('library')
         wait_for("q('.steam-configured-details')")
-        test('Detected Steam launch options share the smooth disclosure', "window.steamDetails=q('.steam-configured-details');steamDetails.querySelector('summary').click();const a=steamDetails.getAnimations()[0];check(a&&a.effect.getTiming().duration===220,'shared Steam duration');a.finish();")
+        test('Steam options ease into the fold and reverse from the current height', """
+            window.steamDetails=q('.steam-configured-details');
+            const summary=steamDetails.querySelector('summary');
+            const height=()=>steamDetails.getBoundingClientRect().height;
+            const start=height();
+            summary.click();
+            const animation=steamDetails.getAnimations()[0];
+            check(animation.effect.getTiming().duration===220,'shared Steam duration');
+            animation.pause();animation.currentTime=55;
+            const end=parseFloat(animation.effect.getKeyframes().at(-1).height);
+            const first=(height()-start)/(end-start);
+            check(first>0.1&&first<0.4,'gradual first quarter');
+            animation.currentTime=110;
+            const middle=height();
+            summary.click();
+            const closing=steamDetails.getAnimations()[0];
+            closing.pause();closing.currentTime=0;
+            check(Math.abs(middle-height())<1,'reversal holds current height');
+            check(q('.steam-configured-options').inert,'folded controls cannot take focus');
+            summary.click();steamDetails.getAnimations()[0].finish();
+        """)
         pump(80)
         test('Expanded Steam controls remain intact and do not claim a launch', "check(steamDetails.open&&q('#steam-launch-options').readOnly,'read-only launch option');check(q('[data-copy-steam-options]'),'Copy stays available');check(!bridge.calls.some(c=>c.command==='launch_game'),'no game launched');")
         snap('motion-steam-open')
@@ -169,6 +197,11 @@ with WebviewFixture(__file__) as harness:
         route('overview')
         test('Reduced motion dropdowns release immediately', "const trigger=q('#save-duration').nextElementSibling;trigger.click();check(!q('.precision-select-menu').getAnimations().length,'no dropdown motion');key(trigger,'Escape');check(!q('[data-select-surface]'),'no retained surface');")
         route('library')
+        test('Reduced motion Steam options settle immediately', """
+            const details=q('.steam-configured-details'),summary=details.querySelector('summary');
+            summary.click();check(details.open&&!details.getAnimations().length,'opened');
+            summary.click();check(!details.open&&!details.getAnimations().length,'closed');
+        """)
         test('Reduced motion dialogs retain opening focus and cancellation', "q('[data-action=add-game]').focus();click('[data-action=add-game]');check(q('#dialog').open&&!q('#dialog').getAnimations().length,'no dialog motion');check(document.activeElement===q('#dialog-title'),'neutral focus');click('#dialog [data-close]');check(document.activeElement===q('[data-action=add-game]'),'focus restored');check(bridge.errors.length===0,bridge.errors.join('; '));")
         route('replay')
         test('Reduced motion Filters open and close without delayed state', "const details=q('.clip-filter-panel');details.querySelector('summary').click();check(details.open&&!details.getAnimations().length,'immediate open');details.querySelector('summary').click();check(!details.open&&!details.getAnimations().length,'immediate close');")

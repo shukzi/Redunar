@@ -1,3 +1,7 @@
+import {libraryPicker} from './library-picker.mjs';
+import './library-picker.css';
+import {createGameProfileEditor} from './game-profile-editor.mjs';
+import './game-profile-editor.css';
 import {replayPlayer} from './replay-player.mjs';
 import {metricNames,presetMetrics,effectiveMetrics,overlayMetrics,metricWidth,telemetryWidth} from './overlay-metrics.mjs';
 import { trashBinMarkup, trashDeletionMarkup, trashDeletionResultMarkup } from './trash-bin.mjs';
@@ -86,6 +90,7 @@ const native = Boolean(window.__TAURI_INTERNALS__);
 const appWindow = native ? getCurrentWindow() : null;
 const loaded = {catalog:false,clips:false,history:false,global:false,preferences:false,replayPreferences:false};
 const errors = {};
+let sessionStatusKnown=false;
 let hardware = null, runtime = null, modules = null, displayCapability = null, activeSession = null, replayPreferences = null, storageStatus = null, globalRevision = null, savedShortcutMap = {}, busy = false;
 let observedHistoryRevision = null, lastLoadedHistoryRevision = null, historyRead = null;
 const refreshFeedback=createRefreshFeedback({changed:()=>updateObservedElements()});
@@ -101,8 +106,42 @@ let replaySavePending=false,replaySavedUntil=0,replaySavedTimer=null;
 window.addEventListener('pagehide',()=>clearTimeout(replaySavedTimer));
 const call = (command,args={}) => native ? invoke(command,args) : Promise.reject(new Error('Open the Redunar desktop app to use this feature.'));
 const microphonePanel=microphoneControls({call,icon,saved:preferences=>{replayPreferences=preferences;},locked:()=>!native||!replayPreferences||busy||Boolean(activeSession?.launch_locked)||Boolean(active()),enabled:()=>Boolean(replayPreferences)&&replayPreferences.microphone_mode!=='off',live:()=>Boolean(active())&&runtime?.microphone_state==='active',updateSlider:updatePrecisionSlider,errorText:error=>message(error)});
-document.addEventListener('visibilitychange',()=>{if(document.hidden)void microphonePanel.suspend();else microphonePanel.resume();});
-window.addEventListener('pagehide',()=>{void microphonePanel.suspend();});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){void microphonePanel.suspend();void gameMicrophonePanel.suspend();}else{microphonePanel.resume();gameMicrophonePanel.resume();}});
+window.addEventListener('pagehide',()=>{void microphonePanel.suspend();void gameMicrophonePanel.suspend();});
+
+function withGameProfile(state, renderSettings) {
+ const previous={draft,draftShortcuts,replayPreferences};
+ draft={...draft,...state.values};draftShortcuts=[...state.shortcuts];replayPreferences=state.preferences;
+ try{return renderSettings();}finally{({draft,draftShortcuts,replayPreferences}=previous);}
+}
+function redrawGameProfile(state) {
+ withGameProfile(state,()=>updateHud());
+ const count=$('#game-profile-editor .overlay-metric-count');
+ if(count){const n=effectiveMetrics(state.values.preset,state.values.metrics).length;count.textContent=`${n} metric${n===1?'':'s'} enabled`;}
+}
+function refreshGameProfile() {
+ const top=scrollRoot.scrollTop,focused=document.activeElement;
+ const keys=['data-game-settings-tab','data-game-field','data-game-preference','data-game-action','data-game-layout','data-game-preset','data-game-palette'];
+ const key=keys.find(name=>focused?.hasAttribute(name)),value=key?focused.getAttribute(key):null;
+ refreshLibraryDetail();
+ scrollRoot.scrollTop=top;
+ if(key)[...document.querySelectorAll(`[${key}]`)].find(control=>control.getAttribute(key)===value)?.focus({preventScroll:true});
+}
+const gameProfileEditor=createGameProfileEditor({
+ game:()=>game(),globalValues:()=>defaults,preferences:()=>replayPreferences,shortcuts:()=>shortcuts,baselines:()=>savedGameOverrides,
+ renderContent:(tab,state)=>withGameProfile(state,()=>tab==='overlay'?globalOverlay():tab==='replay'?globalReplay():globalShortcuts()),
+ draw:redrawGameProfile,refresh:refreshGameProfile,changed:updateDirtyActionButtons,
+ locked:scope=>!native||!loaded.global||busy||(scope!=='overlay'&&Boolean(activeSession?.launch_locked||active())),
+ session:()=>activeSession,notify,
+});
+const gameMicrophonePanel=microphoneControls({
+ call:async(command,args={})=>{
+  if(command==='set_microphone_gain'){gameProfileEditor.set('microphoneGain',args.gainDb);return gameProfileEditor.effective().preferences;}
+  if(command==='start_microphone_test')return call(command,{gainDb:gameProfileEditor.effective().values.microphoneGain,enabled:gameProfileEditor.effective().values.microphone});
+  return call(command,args);
+ },icon,saved:()=>{},saveMessage:'Recording level changed. Save game settings to apply it.',locked:()=>!gameProfileEditor.editable('replay'),enabled:()=>gameProfileEditor.effective().values.microphone,
+ live:()=>false,updateSlider:updatePrecisionSlider,errorText:error=>message(error),
+});
 
 const clipPreviews=clipPreviewLoader({call,thumbnailDataUri,updateMetadata:updateClipMetadata,updateThumbnail:updateClipThumbnail,
  current:item=>native&&clips.includes(item)&&['overview','replay'].includes(route()),
@@ -360,22 +399,20 @@ function overview() {
  <section class="recent-captures"><div class="section-heading"><div><h2>Recent captures</h2><p id="overview-replay-status">Loading replay status…</p></div><a href="#replay">View all clips ${icon('arrow')}</a></div><div class="recent-capture-grid">${clips.slice(0,3).map(c=>`<a href="#replay" data-recent-clip="${escape(c.id)}"><span class="recent-thumbnail">${c.thumbnail?`<img src="${c.thumbnail}" alt="">`:icon('play')}<span data-clip-duration>${time(c.duration)}</span></span><span><strong>${escape(c.game_name||'Game unknown')}</strong><small class="recent-clip-file" title="${escape(c.file_name)}">${escape(c.file_name)}</small><small>${escape(c.date)} · ${escape(c.size)}</small></span></a>`).join('')||'<p class="empty">Saved clips appear here.</p>'}</div></section>`;
 }
 
-function libraryProfileStatus(g) {
- const custom=Object.keys(g.overrides).length>0,dirty=gameProfileChanged(g);
- return dirty?`${custom?'Custom settings':'Uses global settings'} · Unsaved changes`:custom?'Custom settings':'';
-}
-function libraryRows(filter='') {
- return games.filter(g=>g.name.toLowerCase().includes(filter.toLowerCase())).map(g=>`<button class="library-game ${g.id===selectedGame?'selected':''}" data-game="${g.id}" aria-pressed="${g.id===selectedGame}">${mark(g)}<span><strong>${escape(g.name)}</strong>${g.launcher==='Local game'?'':`<small>${escape(g.launcher)}</small>`}<small data-profile-status ${libraryProfileStatus(g)?'':'hidden'}>${escape(libraryProfileStatus(g))}</small></span></button>`).join('') || '<p class="empty">No matching games.</p>';
-}
+const picker=libraryPicker({
+ game,games:()=>games,dirty:gameProfileChanged,escape,mark,
+ select:id=>{if(id!==selectedGame){selectedGame=id;render();}},
+ artwork:()=>loadGameArtwork(workspace,call),
+});
 function library() {
  const g=game();
  const header=heading('Library',`<div class="heading-actions library-heading-actions">${button('<span>Scan installed games</span>','scan-games')}${button('<span>Refresh library</span>','reload-games')}${button(`${icon('plus')}<span>Add game</span>`,'add-game',true)}</div>`);
  if(!g)return header+`<section class="panel empty-panel"><span class="shortcut-icon">${icon('library')}</span><h2>${errors.catalog?'Library unavailable':'No games yet'}</h2><p>${escape(errors.catalog||'Scan for installed games or add a game yourself. Your settings stay on this computer.')}</p><div class="heading-actions">${button('Scan installed games','scan-games',true)}${button('Add a game','add-game')}</div></section>`;
  return header+(errors.catalog?`<div class="info-note" role="alert">Library could not refresh. Your edits are kept. ${escape(errors.catalog)}</div>`:'')+
- `<div class="library-workspace"><aside class="game-catalog"><label class="search">${icon('search')}<input id="game-search" type="search" placeholder="Find a game" aria-label="Find a game"></label><div class="catalog-label">Installed games</div><div id="library-list">${libraryRows()}</div><div class="catalog-note">${icon('info')}<p>Detected or added manually.</p></div></aside><section class="game-detail"><div class="game-cover ${g.color}"><div class="game-cover-banner" data-banner="${escape(g.id)}"></div><div class="cover-art" aria-hidden="true">${icon('library')}</div><div>${pill(escape(g.launcher))}<h2>${escape(g.name)}</h2><p>Settings for this game</p></div><div class="game-cover-actions"><div class="game-launch-action">${button(`${icon('play')} Launch game`,'launch-game',true,'disabled aria-describedby="game-installation-note"')}<small id="game-installation-note" aria-live="polite"></small></div><details class="game-more"><summary class="button">More ${icon('chevron-down')}</summary><div>${button('Edit launch settings','edit-launch')}${button('Remove game','remove-game')}</div></details></div></div>${g.steam_app_id?steamSetupPanel():''}<div class="tabbar">${[['profile','Game settings'],['match','Game detection']].map(([id,label])=>`<button data-library-tab="${id}" class="${libraryTab===id?'active':''}" aria-pressed="${libraryTab===id}">${label}</button>`).join('')}</div>${libraryTabContent(g)}</section></div>${gameSaveBar(g)}`;
+ `<div class="library-workspace"><section class="game-detail library-editor"><div class="game-cover ${g.color}"><div class="game-cover-banner" data-banner="${escape(g.id)}"></div><div class="cover-art" aria-hidden="true">${icon('library')}</div><div><h2>${escape(g.name)}</h2><p>Settings for this game</p></div><div class="game-cover-actions"><div class="game-launch-action">${button(`${icon('play')} Launch game`,'launch-game',true,'disabled aria-describedby="game-installation-note"')}<small id="game-installation-note" aria-live="polite"></small></div><details class="game-more"><summary class="button">More ${icon('chevron-down')}</summary><div>${button('Edit launch settings','edit-launch')}${button('Reset to Global settings','reset-game')}${button('Remove game','remove-game')}</div></details></div></div>${g.steam_app_id?steamSetupPanel():''}<div class="library-navigation"><div class="tabbar">${[['profile','Game settings'],['match','Game detection']].map(([id,label])=>`<button data-library-tab="${id}" class="${libraryTab===id?'active':''}" aria-pressed="${libraryTab===id}">${label}</button>`).join('')}</div>${picker.markup(g)}</div>${libraryTabContent(g)}</section></div>${gameSaveBar(g)}`;
 }
 function libraryTabContent(g) {
- return libraryTab==='match'?`<div class="detail-body"><h3>How Redunar finds this game</h3><p>Redunar uses these details to choose the right settings when the game starts.</p>${g.steam_app_id?field('Steam App ID','The Steam App ID is the number that identifies this game in Steam.',`<code>${escape(g.steam_app_id)}</code>`):field('Program file','The file that Redunar matches to this game.',`<code class="launch-match-value">${escape(g.exe)}</code>`)}${g.steam_app_id?field('Steam program','This file starts Steam. The App ID identifies the game.',`<code>${escape(g.exe)}</code>`):''}${field('Launcher','Optional. The app used to start the game.',`<span>${escape(g.launcher)}</span>`)}<div class="info-note">If more than one game matches, Redunar cannot choose which settings to use.</div></div>`:libraryProfile(g);
+ return libraryTab==='match'?`<div class="detail-body">${g.steam_app_id?field('Steam App ID','The Steam App ID is the number that identifies this game in Steam.',`<code>${escape(g.steam_app_id)}</code>`):field('Program file','The file that Redunar matches to this game.',`<code class="launch-match-value">${escape(g.exe)}</code>`)}${g.steam_app_id?field('Steam program','This file starts Steam. The App ID identifies the game.',`<code>${escape(g.exe)}</code>`):''}${field('Launcher','Optional. The app used to start the game.',`<span>${escape(g.launcher)}</span>`)}<div class="info-note">If more than one game matches, Redunar cannot choose which settings to use.</div></div>`:gameProfileEditor.markup(g);
 }
 function showLibraryTab(tab) {
  if(libraryTab===tab||!['profile','match'].includes(tab))return;
@@ -393,26 +430,14 @@ function refreshLibraryDetail() {
   const selected=button.dataset.libraryTab===libraryTab;
   button.classList.toggle('active',selected);button.setAttribute('aria-pressed',String(selected));
  }
- const entries=new Map(games.map(item=>[item.id,item]));
- for(const row of document.querySelectorAll('.library-game')){
-  const entry=entries.get(row.dataset.game);
-  const label=row.querySelector('[data-profile-status]');
-  if(entry&&label){const status=libraryProfileStatus(entry);label.textContent=status;label.hidden=!status;}
- }
+ updateDirtyActionButtons();
+ gameMicrophonePanel.mount($('.game-detail'));
+ if(libraryTab==='profile')gameProfileEditor.redraw();
  enhancePrecisionSelects($('.game-detail'));updateObservedElements();refreshWorkspacePresentation();
  if(!native||!loaded.catalog)$('.game-detail > .detail-body').querySelectorAll('button,input,select').forEach(el=>el.disabled=true);
 }
 function gameSaveBar(g) {
  return `<div class="game-save-bar change-save-bar" ${gameProfileChanged(g)?'':'hidden'}><span id="game-save-state">${gameProfileChanged(g)?'Unsaved changes':'All changes saved'}</span><div class="heading-actions">${button('Discard changes','discard-game',false,gameProfileChanged(g)?'':'disabled')}${button('Save changes','save-game',true,gameProfileChanged(g)?'':'disabled')}</div></div>`;
-}
-function libraryProfile(g) {
- const rows=[['overlay','Show overlay',['On','Off']],['captureMetrics','Record session metrics',['On','Off']]];
- const visibleCustomValues=Object.keys(g.overrides).filter(key=>['overlay','captureMetrics'].includes(key)).length;
- return `<div class="detail-body"><div class="inheritance-banner">${icon('global')}<div><strong>Settings source</strong><p>Use Global settings or choose values for this game.</p></div></div><div class="readiness-strip"><span>Available on this computer</span>${[['frame_metrics','Session metrics'],['in_game_overlay','Overlay'],['instant_replay','Instant Replay']].map(([key,label])=>`<span>${label} <b data-readiness-status="${key}" data-ready="${modules?.[key]==='Enabled'}">${escape(moduleText(modules?.[key]))}</b></span>`).join('')}</div>${rows.map(([key,label,opts])=>{
- const inherited=!(key in g.overrides),value=inherited?defaults[key]:g.overrides[key];
- const display=typeof value==='boolean'?(value?'On':'Off'):value;
- return field(label+(inherited?'':' <span class="custom-setting">Custom</span>'),key==='overlay'?'Save changes to apply the overlay setting for this game.':'Records frame timing in future sessions of this game.',`<div class="override-control"><select data-choice-switcher data-override="${key}" aria-label="${label}"><option value="inherit" ${inherited?'selected':''}>Use global · ${typeof defaults[key]==='boolean'?(defaults[key]?'On':'Off'):(defaults[key]??'Unavailable')}</option>${opts.map(v=>`<option value="${v}" ${!inherited&&String(v)===String(display)?'selected':''}>${v}</option>`).join('')}</select></div>`);
- }).join('')}<div class="game-profile-footer"><button class="text-button" data-action="reset-game" ${visibleCustomValues?'':'disabled'}>Use global settings</button></div><p class="small-note">Change the overlay style, recording frame rate, quality, file format, and shortcuts in Global settings.</p></div>`;
 }
 function globalSettings() {
  if(!loaded.global)return heading('Global settings',button('Reload defaults','reload-global'))+emptyPanel('Saved defaults unavailable',errors.global||'Connecting to Redunar…');
@@ -444,7 +469,7 @@ function globalOverlay() {
 }
 function globalReplay() {
  const folder=replayPreferences?.resolved_directory||'Loading replay folder…';
- return `<section class="panel controls-panel"><h2>Capture defaults</h2>${field('Instant replay','Buffers automatically for supported games launched through Redunar or configured Steam launch options. Clear shortcuts to prevent keyboard activation.','<span>Automatic</span>')}${field('Recording mode','',frameRateControl())}${field('Quality preset','Next game launch',selectControl('quality','Quality preset',['Efficient','Balanced','High'],draft.quality))}${field('File format','Next saved clip',selectControl('format','File format',['MKV','MP4'],draft.format))}${field('Initial save duration <span class="auto-saved-label">Auto-saved</span>','Selected when the replay save control opens','<select aria-label="Replay menu initial duration" data-replay-preference="initial-duration">'+durations.map(d=>`<option value="${d}" ${d===Number(replayPreferences?.initial_save_duration_seconds||30)?'selected':''}>${d<60?d+' seconds':d/60+(d===60?' minute':' minutes')}</option>`).join('')+'</select>')}${field('Microphone <span class="auto-saved-label">Auto-saved</span>','Mix your microphone input with system audio in saved clips. Applies to the next game launch. End the current session before changing this setting.',switchControl('microphone','Capture microphone',replayPreferences?.microphone_mode!=='off','replay-preference',!native||!replayPreferences||busy||Boolean(activeSession?.launch_locked)||active()))}${microphoneInputMarkup()}${microphoneControlsMarkup(replayPreferences?.microphone_gain_db,icon)}${field('Replay folder <span class="auto-saved-label">Auto-saved</span>','Future clips are saved below this directory',`<span class="path-value">${escape(folder)}</span>`)}<div class="replay-pref-actions"><button class="button" data-action="change-replay-folder">Change folder</button>${button('Use default folder','reset-replay-folder',false,replayPreferences?.custom_save_parent?'':'disabled')}</div>${field('Dismiss menu on outside click <span class="auto-saved-label">Auto-saved</span>','Close the in-game Replay menu when you click outside it',switchControl('outside','Dismiss menu on outside click',replayPreferences?.close_overlay_on_outside_click===true,'replay-preference',!native||!replayPreferences||busy))}</section>`;
+ return `<section class="panel controls-panel"><h2>Capture defaults</h2>${field('Instant replay','Buffers automatically for supported games launched through Redunar or configured Steam launch options. Clear shortcuts to prevent keyboard activation.','<span data-replay-mode>Automatic</span>')}${field('Recording mode','',frameRateControl())}${field('Quality preset','Next game launch',selectControl('quality','Quality preset',['Efficient','Balanced','High'],draft.quality))}${field('File format','Next saved clip',selectControl('format','File format',['MKV','MP4'],draft.format))}${field('Initial save duration <span class="auto-saved-label">Auto-saved</span>','Selected when the replay save control opens','<select aria-label="Replay menu initial duration" data-replay-preference="initial-duration">'+durations.map(d=>`<option value="${d}" ${d===Number(replayPreferences?.initial_save_duration_seconds||30)?'selected':''}>${d<60?d+' seconds':d/60+(d===60?' minute':' minutes')}</option>`).join('')+'</select>')}${field('Microphone <span class="auto-saved-label">Auto-saved</span>','Mix your microphone input with system audio in saved clips. Applies to the next game launch. End the current session before changing this setting.',switchControl('microphone','Capture microphone',replayPreferences?.microphone_mode!=='off','replay-preference',!native||!replayPreferences||busy||Boolean(activeSession?.launch_locked)||active()))}${microphoneInputMarkup()}${microphoneControlsMarkup(replayPreferences?.microphone_gain_db,icon)}${field('Replay folder <span class="auto-saved-label">Auto-saved</span>','Future clips are saved below this directory',`<span class="path-value">${escape(folder)}</span>`)}<div class="replay-pref-actions"><button class="button" data-action="change-replay-folder">Change folder</button>${button('Use default folder','reset-replay-folder',false,replayPreferences?.custom_save_parent?'':'disabled')}</div>${field('Dismiss menu on outside click <span class="auto-saved-label">Auto-saved</span>','Close the in-game Replay menu when you click outside it',switchControl('outside','Dismiss menu on outside click',replayPreferences?.close_overlay_on_outside_click===true,'replay-preference',!native||!replayPreferences||busy))}</section>`;
 }
 function microphoneInputMarkup() {
  return microphoneSelector(microphoneDevices,replayPreferences,Boolean(activeSession?.launch_locked)||Boolean(active()),errors.microphoneDevices,Boolean(microphoneInputsPending));
@@ -680,7 +705,9 @@ async function saveShortcutDraft() {
 }
 async function saveGameProfileDraft(gameId) {
  const value=games.find(g=>g.id===gameId);if(!gameProfileChanged(value))return;
+ if(game()?.id===gameId)gameProfileEditor.validate();
  const saved=await call('save_game_profile',{gameId,values:overridePayload(value.overrides),expectedRevision:value.revision});
+ gameProfileEditor.saved(gameId);
  acceptGames(saved.games,gameId);
  return saved;
 }
@@ -703,7 +730,7 @@ async function finishDraftRestart(save) {
   if(active()||activeSession?.launch_locked)throw new Error('End the session to restart.');
   if(!save){
    discardGlobalDraft();
-   for(const g of games){g.overrides={...savedGameOverrides.get(g.id)};g.revision=g.savedRevision??g.revision;}
+   for(const g of games){gameProfileEditor.discard(g.id);g.overrides={...savedGameOverrides.get(g.id)};g.revision=g.savedRevision??g.revision;}
   }
   $('#dialog').close();pendingUpdateAction='restarting';updateObservedElements();
   await executeUpdate('restart_redunar');
@@ -725,8 +752,8 @@ function settings() {
 function render() {
  historyMotion.settle();
  const samePage=document.body.dataset.page===route();
- const filters=samePage?['game-search','clip-search'].map(id=>[id,document.getElementById(id)?.value]).filter(([,value])=>value):[];
- const rails=samePage?['#library-list','#session-list','.clip-list'].map(selector=>[selector,$(selector)?.scrollTop??0]):[];
+ const filters=samePage?['clip-search'].map(id=>[id,document.getElementById(id)?.value]).filter(([,value])=>value):[];
+ const rails=samePage?['#session-list','.clip-list'].map(selector=>[selector,$(selector)?.scrollTop??0]):[];
  closePrecisionSelect();
  resetPlayback();
  const current=route();
@@ -754,12 +781,13 @@ function render() {
  document.body.dataset.page=valid;
  document.documentElement.dataset.page=valid;
  visibleClips.bind(valid==='replay'?$('.clip-list'):null);
- microphonePanel.mount(workspace);
+ microphonePanel.mount(valid==='library'?document.createDocumentFragment():workspace);
+ gameMicrophonePanel.mount(valid==='library'?workspace:document.createDocumentFragment());
  listeningVolume.mount(workspace);
  if(valid==='replay'){loadVideo();scheduleClipThumbnails();}
  if(valid==='overview')scheduleClipThumbnails();
  if(!['overview','replay'].includes(valid))clipPreviews.request([]);
- if(valid==='global')updateHud();else updateOverlayEditor(workspace);
+ if(valid==='global')updateHud();else if(valid==='library'&&libraryTab==='profile')gameProfileEditor.redraw();else updateOverlayEditor(workspace);
  if(native&&valid==='global'&&globalTab==='replay'&&!microphoneInputsLoaded)void reloadMicrophoneInputs();
  updateObservedElements();
  const ready=valid==='global'?loaded.global:valid==='library'?loaded.catalog:true;
@@ -961,7 +989,9 @@ function updateDirtyActionButtons() {
  }
  const saveGame=$('[data-action="save-game"]');
  const gameChanged=gameProfileChanged(game());
- if(saveGame)controlState(saveGame,'disabled',busy||!gameChanged);
+ const reset=$('[data-action="reset-game"]');
+ if(reset)controlState(reset,'disabled',!gameProfileEditor.canReset());
+ if(saveGame)controlState(saveGame,'disabled',busy||!gameChanged||!gameProfileEditor.valid());
  const discardGame=$('[data-action="discard-game"]');if(discardGame)controlState(discardGame,'disabled',busy||!gameChanged);
  const gameState=$('#game-save-state');if(gameState){const text=gameChanged?`Unsaved changes · ${game().name}`:'All changes saved';if(gameState.textContent!==text)gameState.textContent=text;}
  const globalBar=$('.settings-save-bar');if(globalBar){const hidden=!(profileChanged||shortcutsChanged);if(globalBar.hidden!==hidden)controlState(globalBar,'hidden',hidden);}
@@ -975,7 +1005,9 @@ function updateDirtyActionButtons() {
  const unsaved=String(!!visibleBar);if(document.body.dataset.unsaved!==unsaved)document.body.dataset.unsaved=unsaved;
 }
 function updateObservedElements() {
+ gameProfileEditor.update(modules);
  microphonePanel.update();
+ gameMicrophonePanel.update();
  updateOverlaySessionState(Boolean(active()));
  const libraryGuide=$('#library-start-guide');if(libraryGuide){const hidden=!showLibraryStartGuide();if(libraryGuide.hidden!==hidden)controlState(libraryGuide,'hidden',hidden);}
  updateDirtyActionButtons();
@@ -986,7 +1018,6 @@ function updateObservedElements() {
   if(el.textContent!==text)el.textContent=text;
   if(el.className!==className)el.className=className;
  }
- for(const el of document.querySelectorAll('[data-readiness-status]')){const value=modules?.[el.dataset.readinessStatus],text=value==='Enabled'?'Available':moduleText(value),ready=String(value==='Enabled');if(el.textContent!==text)el.textContent=text;if(el.dataset.ready!==ready)el.dataset.ready=ready;}
  const replayDot=$('#replay-status-dot');if(replayDot){const status=replayStatusCopy(runtime).statusClass;if(replayDot.dataset.status!==status)replayDot.dataset.status=status;}
  const replayBadge=$('#settings-replay-phase');
  if(replayBadge){const text=runtime?.phase||'Status unavailable';if(replayBadge.textContent!==text)replayBadge.textContent=text;}
@@ -1038,7 +1069,7 @@ function updateObservedElements() {
   'CPU-clock':'Clock —',
   'vram-used':hardware?.vram_used_bytes==null?'—':(hardware.vram_used_bytes/1073741824).toFixed(1)+' GiB',
   'session-note':activeSession?.message||'',
-  'session-name':activeSession?.game||'No game running', 'session-phase':({Idle:'No session running',Launching:'Starting game',Running:'Running',Ending:'Ending session',Ended:'Session ended'})[activeSession?.phase]||activeSession?.phase||'Session status unavailable',
+  'session-name':activeSession?.game||'No game running', 'session-phase':({Idle:'No session running',Launching:'Starting game',Running:'Running',Ending:'Ending session',Ended:'Session ended'})[activeSession?.phase]||activeSession?.phase||(sessionStatusKnown?'No session running':'Session status unavailable'),
   'replay-status-title':replayCopy.title, 'replay-phase':runtime?.can_save?'':replayCopy.detail, 'replay-buffer':runtime?measurement(runtime.buffered_seconds)+' s buffered':'—', 'replay-frame-count':runtime?`${runtime.received_frame_count||0} received · ${runtime.encoded_packet_count||0} encoded · ${['Buffering','Saving'].includes(runtime.phase)?runtime.audio_active?'audio active':runtime.audio_packet_count>0?'audio stalled':'audio waiting':'audio inactive'}`:'—',
   'overview-replay-status':replayCopy.statusClass==='ready'?replayCopy.detail:replayCopy.title,
  };
@@ -1111,6 +1142,7 @@ async function readRuntime() {
  runtime=results[1].status==='fulfilled'?results[1].value:null;
  if(Number.isSafeInteger(runtime?.completed_save_revision))observedSaveRevision=runtime.completed_save_revision;
  const sessionStatus=results[2].status==='fulfilled'?results[2].value:null;
+ sessionStatusKnown=Boolean(sessionStatus);
  activeSession=visibleSession(sessionStatus);
  // A completed session can disappear from Overview before History reloads.
  if(Number.isSafeInteger(sessionStatus?.history_revision))observedHistoryRevision=sessionStatus.history_revision;
@@ -1357,7 +1389,7 @@ document.addEventListener('click',event=>{
  if(target.dataset.action==='edit-clip-filename'){const c=clip();if(c)modal('Edit filename',`<form id="clip-filename-form"><label class="form-label">Filename<input name="newFileName" required maxlength="240" value="${escape(clipFilenameStem(c.file_name))}"></label><input type="hidden" name="fileName" value="${escape(c.file_name)}"><div class="dialog-actions"><button class="button" type="button" data-close>Cancel</button><button class="button primary" type="submit">Rename file</button></div></form>`);return;}
  if(target.dataset.clip){selectClip(target.dataset.clip);return;}
  if(target.dataset.action==='retry-clip'){reloadSelectedClip();return;}
- if(target.dataset.game){selectedGame=target.dataset.game;render();return;}
+
  if(target.dataset.session!==undefined){selectedSession=Number(target.dataset.session);historyCursor=null;historyCompare=false;historyPeerId='';render();return;}
  if(target.dataset.overviewView){overviewMetric=target.dataset.overviewView;document.querySelectorAll('[data-overview-view]').forEach(el=>{const selected=el.dataset.overviewView===overviewMetric;el.classList.toggle('active',selected);el.setAttribute('aria-pressed',String(selected));});updateObservedElements();refreshWorkspacePresentation();return;}
  if(target.dataset.historyView){showHistoryMetric(target.dataset.historyView);return;}
@@ -1402,10 +1434,16 @@ document.addEventListener('click',event=>{
   performUpdate('install_update','installing');return;
  }
  if(action==='discard-global'){if(!globalProfileChanged()&&!globalShortcutsChanged())return;discardGlobalDraft();render();return;}
- if(action==='discard-game'){game().overrides={...savedGameOverrides.get(game().id)};game().revision=game().savedRevision??game().revision;refreshLibraryDetail();return;}
+ if(action==='discard-game'){gameProfileEditor.discard(game().id);game().overrides={...savedGameOverrides.get(game().id)};game().revision=game().savedRevision??game().revision;refreshLibraryDetail();return;}
  if(action==='reset-game'){
-  delete game().overrides.overlay;delete game().overrides.replay;delete game().overrides.captureMetrics;
-  refreshLibraryDetail();notify('Select Save changes to use Global settings for this game.');return;
+  const g=game();if(!g||target.disabled)return;
+  modal('Reset to Global settings?',`<p>This clears custom settings and unsaved edits for <strong>${escape(g.name)}</strong> across all three tabs. Launch settings stay the same.</p><div class="dialog-actions"><button class="button" data-close>Cancel</button>${button('Reset settings','confirm-profile-reset',true,`data-game-id="${escape(g.id)}"`)}</div>`);return;
+ }
+ if(action==='confirm-profile-reset'){
+  $('#dialog').close();
+  if(target.dataset.gameId!==String(game()?.id)||!gameProfileEditor.canReset())return;
+  gameProfileEditor.discard(game().id);game().overrides={};refreshLibraryDetail();
+  $('.game-more summary')?.focus({preventScroll:true});return;
  }
  if(action==='add-game'){
   modal('Add a game','<form id="add-game-form"><label class="form-label">Game name<input name="name" required maxlength="70" placeholder="Game name"></label><label class="form-label">Program file<div class="picker-field"><input name="exe" required maxlength="4096" placeholder="/absolute/path/to/game"><button class="button" type="button" data-pick-executable="exe">Choose file</button></div></label><p class="small-note">Choose the file that starts the game. Redunar adds it to your library without starting it.</p><div class="dialog-actions"><button class="button" type="button" data-close>Cancel</button><button class="button primary" type="submit">Add game</button></div></form>');return;
@@ -1484,7 +1522,7 @@ document.addEventListener('input',event=>{
  const t=event.target;
  if(t.id==='player-seek'){seekPlayer(Number(t.value));return;}
  if(t.id==='clip-search'){clipFilters.search=t.value;refreshClipRail();}
- if(t.id==='game-search'){$('#library-list').innerHTML=libraryRows(t.value);loadGameArtwork(workspace,call);}
+
  if(t.id==='history-search'){historyFilters.search=t.value;refreshHistoryRail();}
  if(t.dataset.historyCursor!==undefined)updateHistoryCursor(t.value);
  if(t.dataset.global){draft[t.dataset.global]=t.type==='checkbox'?t.checked:['fps','edgeSpacing','scale','opacity'].includes(t.dataset.global)?Number(t.value):t.value;updateHud();}

@@ -19,7 +19,7 @@ import time
 ROOT = Path(__file__).resolve().parents[1]
 TESTS = ROOT/'output/tauri-redunar/tests'
 GROUPS = {
-    'generic': ('capture-diagnostics', 'clip-rail-layout', 'clip-scrolling', 'history-motion', 'interactions',
+    'generic': ('capture-diagnostics', 'clip-rail-layout', 'clip-scrolling', 'game-profile', 'history-motion', 'interactions',
                 'layout', 'library-tabs', 'motion', 'overlay-metrics', 'overview-scroll', 'performance',
                 'refinements', 'replay-inventory', 'startup-inventory', 'thumbnail', 'toasts', 'trash-bin', 'workspace'),
     'media': ('audio-controls', 'clip-naming', 'player-updates', 'replay'),

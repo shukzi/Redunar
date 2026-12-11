@@ -194,9 +194,57 @@ impl RedunarService {
     pub fn update_game_profile(
         &self,
         id: redunar_core::GameId,
-        profile: redunar_core::PerGameProfile,
+        profile: &redunar_core::PerGameProfile,
     ) -> Result<redunar_core::GameRecord, GameCatalogError> {
+        self.validate_game_profile(id, profile)?;
         game_catalog::update_profile(&self.state_directory, id, profile)
+    }
+
+    /// Atomically reject a stale profile draft before publishing its replacement.
+    /// # Errors
+    /// Returns an error for conflicts, invalid values or locked recording settings.
+    pub fn save_game_profile(
+        &self,
+        id: redunar_core::GameId,
+        expected: &redunar_core::PerGameProfile,
+        profile: &redunar_core::PerGameProfile,
+    ) -> Result<redunar_core::GameRecord, GameCatalogError> {
+        self.validate_game_profile(id, profile)?;
+        game_catalog::update_profile_if_current(&self.state_directory, id, Some(expected), profile)
+    }
+
+    fn validate_game_profile(
+        &self,
+        id: redunar_core::GameId,
+        profile: &redunar_core::PerGameProfile,
+    ) -> Result<(), GameCatalogError> {
+        crate::profile_preferences::resolve(
+            profile,
+            self.replay_preferences()
+                .map_err(|error| GameCatalogError::new(&error.to_string()))?,
+        )
+        .map_err(|error| GameCatalogError::new(&error.to_string()))?;
+        if self.replay_recording_settings_locked() {
+            let current = self
+                .load_game_catalog()?
+                .games
+                .into_iter()
+                .find(|game| game.id == id)
+                .ok_or_else(|| GameCatalogError::new("The selected game no longer exists"))?
+                .profile;
+            if current.replay_frame_rate != profile.replay_frame_rate
+                || current.replay_quality != profile.replay_quality
+                || current.microphone_enabled != profile.microphone_enabled
+                || current.microphone_gain_db != profile.microphone_gain_db
+                || current.save_shortcuts != profile.save_shortcuts
+                || current.replay_initial_duration != profile.replay_initial_duration
+            {
+                return Err(GameCatalogError::new(
+                    "End the game before changing recording or shortcut settings",
+                ));
+            }
+        }
+        Ok(())
     }
 
     /// Remove one user-owned local game record.

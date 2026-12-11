@@ -52,7 +52,7 @@ pub struct CatalogGame {
     arguments: Vec<String>,
     working_directory: Option<String>,
     steam_app_id: Option<u32>,
-    overrides: HashMap<String, bool>,
+    overrides: HashMap<String, serde_json::Value>,
     revision: String,
     launch_revision: String,
 }
@@ -177,14 +177,68 @@ fn select_discovered_games(
         .collect()
 }
 
-fn active_profile_overrides(profile: PerGameProfile) -> HashMap<String, bool> {
+fn active_profile_overrides(profile: &PerGameProfile) -> HashMap<String, serde_json::Value> {
+    let input = crate::profiles::profile_input(
+        profile.resolve(Default::default()).into(),
+        Default::default(),
+    );
+    let values = serde_json::to_value(input).expect("typed profile input");
     let mut overrides = HashMap::new();
-    for (key, value) in [
-        ("overlay", profile.overlay_visible),
-        ("captureMetrics", profile.capture_metrics),
-    ] {
-        if let Inheritable::Custom(value) = value {
-            overrides.insert(key.into(), value);
+    if let Inheritable::Custom(_) = profile.capture_metrics {
+        overrides.insert("captureMetrics".into(), values["captureMetrics"].clone());
+    }
+    if let Inheritable::Custom(_) = profile.overlay_visible {
+        overrides.insert("overlay".into(), values["overlay"].clone());
+    }
+    if let Inheritable::Custom(_) = profile.overlay_preset {
+        overrides.insert("preset".into(), values["preset"].clone());
+    }
+    if let Inheritable::Custom(_) = profile.overlay_layout {
+        overrides.insert("layout".into(), values["layout"].clone());
+    }
+    if let Inheritable::Custom(_) = profile.overlay_palette {
+        overrides.insert("palette".into(), values["palette"].clone());
+    }
+    if let Inheritable::Custom(_) = profile.overlay_branding {
+        overrides.insert("branding".into(), values["branding"].clone());
+    }
+    if let Inheritable::Custom(_) = profile.overlay_metrics {
+        overrides.insert("metrics".into(), values["metrics"].clone());
+    }
+    if let Inheritable::Custom(_) = profile.overlay_corner {
+        overrides.insert("position".into(), values["position"].clone());
+    }
+    if let Inheritable::Custom(_) = profile.overlay_edge_spacing {
+        overrides.insert("edgeSpacing".into(), values["edgeSpacing"].clone());
+    }
+    if let Inheritable::Custom(_) = profile.overlay_opacity {
+        overrides.insert("opacity".into(), values["opacity"].clone());
+    }
+    if let Inheritable::Custom(_) = profile.overlay_scale {
+        overrides.insert("scale".into(), values["scale"].clone());
+    }
+    if let Inheritable::Custom(_) = profile.replay_frame_rate {
+        overrides.insert("fps".into(), values["fps"].clone());
+    }
+    if let Inheritable::Custom(_) = profile.replay_quality {
+        overrides.insert("quality".into(), values["quality"].clone());
+    }
+
+    if let Inheritable::Custom(value) = profile.replay_initial_duration {
+        overrides.insert("initialDuration".into(), value.seconds().into());
+    }
+    if let Inheritable::Custom(value) = profile.microphone_enabled {
+        overrides.insert("microphone".into(), value.into());
+    }
+    if let Inheritable::Custom(value) = profile.microphone_gain_db {
+        overrides.insert("microphoneGain".into(), value.into());
+    }
+    for (index, seconds) in [15, 30, 60, 120, 180, 300, 600, 900]
+        .into_iter()
+        .enumerate()
+    {
+        if let Inheritable::Custom(value) = profile.save_shortcuts[index] {
+            overrides.insert(format!("save{seconds}"), value.as_str().into());
         }
     }
     overrides
@@ -217,7 +271,7 @@ pub fn catalog_games() -> Result<Vec<CatalogGame>, String> {
                 GameMatchRule::SteamAppId(app_id) => Some(*app_id),
                 _ => None,
             }),
-            overrides: active_profile_overrides(game.profile),
+            overrides: active_profile_overrides(&game.profile),
             revision: format!("{:?}", game.profile),
             launch_revision: format!("{:?}", game.launch),
         })
@@ -225,32 +279,166 @@ pub fn catalog_games() -> Result<Vec<CatalogGame>, String> {
 }
 
 fn profile_patch(
-    current: PerGameProfile,
+    current: &PerGameProfile,
     values: &serde_json::Value,
+    global: redunar_core::GlobalGameProfile,
+    preferences: redunar_daemon::ReplayPreferences,
 ) -> Result<PerGameProfile, String> {
     let object = values.as_object().ok_or("Expected game overrides")?;
-    // Null explicitly restores inheritance; omission preserves an existing setting.
-    // Unknown keys must not silently produce a successful but ineffective save.
-    for key in object.keys() {
-        if !["overlay", "replay", "captureMetrics"].contains(&key.as_str()) {
+    let mut overrides = active_profile_overrides(current);
+    for (key, value) in object {
+        if key == "replay" {
+            continue;
+        } // Retain the retired persisted activation flag.
+        if ![
+            "captureMetrics",
+            "overlay",
+            "preset",
+            "layout",
+            "palette",
+            "branding",
+            "metrics",
+            "position",
+            "edgeSpacing",
+            "opacity",
+            "scale",
+            "fps",
+            "quality",
+            "initialDuration",
+            "microphone",
+            "microphoneGain",
+            "save15",
+            "save30",
+            "save60",
+            "save120",
+            "save180",
+            "save300",
+            "save600",
+            "save900",
+        ]
+        .contains(&key.as_str())
+        {
             return Err(format!("Unsupported game override: {key}"));
         }
-    }
-    let read = |key: &str, old| -> Result<Inheritable<bool>, String> {
-        match object.get(key) {
-            None => Ok(old),
-            Some(serde_json::Value::Null) => Ok(Inheritable::InheritGlobal),
-            Some(serde_json::Value::Bool(value)) => Ok(Inheritable::Custom(*value)),
-            _ => Err(format!("Invalid value for {key}")),
+        if value.is_null() {
+            overrides.remove(key);
+        } else {
+            overrides.insert(key.clone(), value.clone());
         }
+    }
+    let mut input = serde_json::to_value(crate::profiles::profile_input(global, preferences))
+        .map_err(|error| error.to_string())?;
+    for (key, value) in &overrides {
+        if input.get(key).is_some() {
+            input[key] = value.clone();
+        }
+    }
+    let typed_input =
+        serde_json::from_value(input).map_err(|error| format!("Invalid game settings: {error}"))?;
+    let typed = crate::profiles::global_profile_from_input(&typed_input, global)?;
+    let custom = |key| overrides.contains_key(key);
+    let mut profile = *current;
+    profile.capture_metrics = if custom("captureMetrics") {
+        Inheritable::Custom(typed.capture_metrics)
+    } else {
+        Inheritable::InheritGlobal
     };
-    Ok(PerGameProfile {
-        capture_metrics: read("captureMetrics", current.capture_metrics)?,
-        overlay_visible: read("overlay", current.overlay_visible)?,
-        // Launch preparation ignores this retired override. Preserve its stored
-        // value so a visibility edit cannot trip the live recording lock.
-        instant_replay: current.instant_replay,
-    })
+    profile.overlay_visible = if custom("overlay") {
+        Inheritable::Custom(typed.overlay_visible)
+    } else {
+        Inheritable::InheritGlobal
+    };
+    profile.overlay_preset = if custom("preset") {
+        Inheritable::Custom(typed.overlay_preset)
+    } else {
+        Inheritable::InheritGlobal
+    };
+    profile.overlay_layout = if custom("layout") {
+        Inheritable::Custom(typed.overlay_layout)
+    } else {
+        Inheritable::InheritGlobal
+    };
+    profile.overlay_palette = if custom("palette") {
+        Inheritable::Custom(typed.overlay_palette)
+    } else {
+        Inheritable::InheritGlobal
+    };
+    profile.overlay_branding = if custom("branding") {
+        Inheritable::Custom(typed.overlay_branding)
+    } else {
+        Inheritable::InheritGlobal
+    };
+    profile.overlay_metrics = if custom("metrics") {
+        Inheritable::Custom(typed.overlay_metrics)
+    } else {
+        Inheritable::InheritGlobal
+    };
+    profile.overlay_corner = if custom("position") {
+        Inheritable::Custom(typed.overlay_corner)
+    } else {
+        Inheritable::InheritGlobal
+    };
+    profile.overlay_edge_spacing = if custom("edgeSpacing") {
+        Inheritable::Custom(typed.overlay_edge_spacing)
+    } else {
+        Inheritable::InheritGlobal
+    };
+    profile.overlay_opacity = if custom("opacity") {
+        Inheritable::Custom(typed.overlay_opacity)
+    } else {
+        Inheritable::InheritGlobal
+    };
+    profile.overlay_scale = if custom("scale") {
+        Inheritable::Custom(typed.overlay_scale)
+    } else {
+        Inheritable::InheritGlobal
+    };
+    profile.replay_frame_rate = if custom("fps") {
+        Inheritable::Custom(typed.replay.frame_rate)
+    } else {
+        Inheritable::InheritGlobal
+    };
+    profile.replay_quality = if custom("quality") {
+        Inheritable::Custom(typed.replay.quality)
+    } else {
+        Inheritable::InheritGlobal
+    };
+    profile.replay_initial_duration = match overrides.get("initialDuration") {
+        None => Inheritable::InheritGlobal,
+        Some(value) => Inheritable::Custom(crate::profiles::replay_duration(
+            value
+                .as_u64()
+                .and_then(|n| u16::try_from(n).ok())
+                .ok_or("Invalid initial save duration")?,
+        )?),
+    };
+    profile.microphone_enabled = match overrides.get("microphone") {
+        None => Inheritable::InheritGlobal,
+        Some(value) => Inheritable::Custom(value.as_bool().ok_or("Invalid microphone setting")?),
+    };
+    profile.microphone_gain_db = match overrides.get("microphoneGain") {
+        None => Inheritable::InheritGlobal,
+        Some(value) => Inheritable::Custom(
+            value
+                .as_i64()
+                .and_then(|n| i16::try_from(n).ok())
+                .filter(|n| (-12..=24).contains(n))
+                .ok_or("Invalid microphone recording level")?,
+        ),
+    };
+    for (index, seconds) in [15, 30, 60, 120, 180, 300, 600, 900]
+        .into_iter()
+        .enumerate()
+    {
+        profile.save_shortcuts[index] = match overrides.get(&format!("save{seconds}")) {
+            None => Inheritable::InheritGlobal,
+            Some(value) => Inheritable::Custom(
+                redunar_core::ProfileShortcut::new(value.as_str().ok_or("Invalid save shortcut")?)
+                    .map_err(str::to_owned)?,
+            ),
+        };
+    }
+    Ok(profile)
 }
 
 #[derive(Serialize)]
@@ -282,7 +470,19 @@ pub fn save_game_profile(
         return Err("Game settings changed elsewhere. Reload the library before saving.".into());
     }
     service
-        .update_game_profile(id, profile_patch(current.profile, &values)?)
+        .save_game_profile(
+            id,
+            &current.profile,
+            &profile_patch(
+                &current.profile,
+                &values,
+                service
+                    .load_game_catalog()
+                    .map_err(|e| e.to_string())?
+                    .global_profile,
+                service.replay_preferences().map_err(|e| e.to_string())?,
+            )?,
+        )
         .map_err(|e| e.to_string())?;
     let live_notice = crate::profiles::overlay_save_notice(
         "Game settings",
@@ -445,19 +645,30 @@ mod tests {
             instant_replay: Inheritable::Custom(false),
             ..Default::default()
         };
-        let result =
-            profile_patch(current, &serde_json::json!({"overlay":null,"replay":false})).unwrap();
+        let result = profile_patch(
+            &current,
+            &serde_json::json!({"overlay":null,"replay":false}),
+            Default::default(),
+            Default::default(),
+        )
+        .unwrap();
         assert_eq!(result.overlay_visible, Inheritable::InheritGlobal);
         assert_eq!(result.instant_replay, current.instant_replay);
     }
     #[test]
     fn rejects_unimplemented_or_malformed_overrides() {
         for values in [
-            serde_json::json!({"quality":"High"}),
+            serde_json::json!({"quality":"Unknown"}),
             serde_json::json!({"overlay":"false"}),
             serde_json::json!({"retiredFeature":true}),
         ] {
-            assert!(profile_patch(Default::default(), &values).is_err());
+            assert!(profile_patch(
+                &Default::default(),
+                &values,
+                Default::default(),
+                Default::default()
+            )
+            .is_err());
         }
     }
 
@@ -468,8 +679,11 @@ mod tests {
             instant_replay: Inheritable::Custom(false),
             ..Default::default()
         };
-        let overrides = active_profile_overrides(profile);
-        assert_eq!(overrides.get("overlay"), Some(&true));
+        let overrides = active_profile_overrides(&profile);
+        assert_eq!(
+            overrides.get("overlay"),
+            Some(&serde_json::Value::Bool(true))
+        );
         assert!(!overrides.contains_key("replay"));
     }
 

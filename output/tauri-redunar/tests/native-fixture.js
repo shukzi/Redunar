@@ -264,3 +264,19 @@ window.__TAURI_INTERNALS__={metadata:{currentWindow:{label:'main'}},invoke:async
 window.check=(condition,message)=>{if(!condition)throw new Error(message)};
 window.q=s=>document.querySelector(s);window.qa=s=>Array.from(document.querySelectorAll(s));
 window.click=s=>{const el=q(s);check(!!el,'Missing '+s);check(!el.disabled,'Disabled '+s);el.click();};
+
+// Exercise the real per-game editor without touching application state directly.
+window.pickGame=id=>{
+ if(q('#game-picker').hidden)click('#choose-game');
+ click('[data-pick-game="'+id+'"]');
+};
+window.resetGame=()=>{
+ if(!q('.game-more').open)click('.game-more summary');
+ click('[data-action=reset-game]');
+ click('[data-action=confirm-profile-reset]');
+};
+window.setGameField=(key,value)=>{
+ if(value==='inherit'){resetGame();return;}
+ const input=q('[data-game-field='+key+']');check(input&&!input.disabled,'Editable game field '+key);
+ input.focus({preventScroll:true});input.checked=value==='On';input.dispatchEvent(new Event('input',{bubbles:true}));input.dispatchEvent(new Event('change',{bubbles:true}));
+};

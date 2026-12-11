@@ -20,6 +20,7 @@ mod kms_replay_source;
 mod microphone_test;
 mod module_state;
 mod monitor;
+mod profile_preferences;
 mod replay;
 mod replay_audio;
 mod replay_audio_mix;
@@ -518,10 +519,10 @@ impl RedunarService {
         expected_generation: Option<u64>,
     ) -> Result<(), ReplayRuntimeError> {
         let settings = self
-            .load_game_catalog()
-            .map_err(|error| ReplayRuntimeError::new(error.to_string()))?
-            .global_profile
-            .replay;
+            .game_session_coordinator()
+            .replay_runtime()
+            .status()
+            .settings;
         let readiness = self.replay_backend_readiness();
         if !readiness.validation_allowed() {
             return Err(ReplayRuntimeError::new(
@@ -950,6 +951,14 @@ impl RedunarService {
         replay_preferences::load(&self.state_directory)
     }
 
+    /// Return the launch-resolved preferences while a game owns the session.
+    /// Global preferences remain unchanged on disk.
+    #[must_use]
+    pub fn session_replay_preferences(&self) -> ReplayPreferences {
+        self.game_session_coordinator()
+            .effective_replay_preferences()
+    }
+
     /// Whether the user has explicitly persisted Replay preferences. This is
     /// used only to avoid prompting for the default shortcut on first launch.
     #[must_use]
@@ -1009,6 +1018,9 @@ impl RedunarService {
         &self,
         bindings: Vec<ReplayShortcutBinding>,
     ) -> Result<ReplayPreferences, ReplayPreferencesError> {
+        let mut candidate = self.replay_preferences()?;
+        candidate.save_shortcuts.clone_from(&bindings);
+        self.validate_profile_hotkeys(&candidate)?;
         let preferences = replay_preferences::set_save_shortcuts(&self.state_directory, bindings)?;
         self.publish_replay_preferences(&preferences);
         Ok(preferences)
@@ -1026,10 +1038,28 @@ impl RedunarService {
         overlay_shortcut: String,
         bindings: Vec<ReplayShortcutBinding>,
     ) -> Result<ReplayPreferences, ReplayPreferencesError> {
+        let mut candidate = self.replay_preferences()?;
+        candidate.overlay_shortcut.clone_from(&overlay_shortcut);
+        candidate.save_shortcuts.clone_from(&bindings);
+        self.validate_profile_hotkeys(&candidate)?;
         let preferences =
             replay_preferences::set_hotkeys(&self.state_directory, overlay_shortcut, bindings)?;
         self.publish_replay_preferences(&preferences);
         Ok(preferences)
+    }
+
+    fn validate_profile_hotkeys(
+        &self,
+        candidate: &ReplayPreferences,
+    ) -> Result<(), ReplayPreferencesError> {
+        for game in self
+            .load_game_catalog()
+            .map_err(|error| ReplayPreferencesError::new(error.to_string()))?
+            .games
+        {
+            profile_preferences::resolve(&game.profile, candidate.clone())?;
+        }
+        Ok(())
     }
 
     /// Update the manual Replay overlay shortcut and pointer-dismiss behavior
@@ -1044,6 +1074,9 @@ impl RedunarService {
         overlay_shortcut: String,
         close_on_outside_click: bool,
     ) -> Result<ReplayPreferences, ReplayPreferencesError> {
+        let mut candidate = self.replay_preferences()?;
+        candidate.overlay_shortcut.clone_from(&overlay_shortcut);
+        self.validate_profile_hotkeys(&candidate)?;
         let preferences = replay_preferences::set_overlay_behavior(
             &self.state_directory,
             overlay_shortcut,
@@ -1112,6 +1145,18 @@ impl RedunarService {
     /// Returns an error when capture is disabled, busy, or unavailable.
     pub fn start_microphone_test(&self) -> Result<MicrophoneTestStatus, String> {
         self.game_session_coordinator().start_microphone_test()
+    }
+
+    /// Start a temporary microphone check without changing saved preferences.
+    /// # Errors
+    /// Rejects an active game, invalid level or unavailable input.
+    pub fn start_microphone_test_with_settings(
+        &self,
+        gain_db: Option<i16>,
+        enabled: Option<bool>,
+    ) -> Result<MicrophoneTestStatus, String> {
+        self.game_session_coordinator()
+            .start_microphone_test_with_settings(gain_db, enabled)
     }
 
     /// Read an existing test's cached state, without opening an audio input.
@@ -1943,10 +1988,11 @@ mod tests {
         service
             .update_game_profile(
                 game.id,
-                redunar_core::PerGameProfile {
+                &redunar_core::PerGameProfile {
                     capture_metrics: redunar_core::Inheritable::InheritGlobal,
                     overlay_visible: redunar_core::Inheritable::Custom(false),
                     instant_replay: redunar_core::Inheritable::InheritGlobal,
+                    ..Default::default()
                 },
             )
             .expect("update per-game profile");

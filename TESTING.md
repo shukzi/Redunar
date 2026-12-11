@@ -73,6 +73,18 @@ preservation, polling, overlay settings, playback controls, and unavailable
 states. Inspect the effective stylesheet order and the actual built resources.
 Do not use synthetic values as native measurements.
 
+The `game-profile` WebKit suite checks per-setting inheritance, saved and cleared
+shortcuts, Global-only controls, microphone drafts, Save/Discard, and responsive
+layout against the built production frontend. It checks direct editing of inherited
+values, keyboard navigation in Switch game and the confirmation, discard and
+save paths for a profile reset. The `motion` suite
+checks Steam panel reversals and reduced motion.
+The `ui-polish` suite clicks and drags the game list scrollbar with private X
+input. The `workspace` suite compares the Steam banners and checks the launch
+option after a retry. Service tests separately cover
+catalog persistence, effective bindings, and the completed-session status timer.
+These fixtures do not qualify real-game capture or desktop shortcut delivery.
+
 The UI suite runner lists tests and prerequisites without launching them:
 
 ```sh

@@ -298,7 +298,7 @@ fn validate_shortcuts(bindings: &[ReplayShortcutBinding]) -> Result<(), ReplayPr
     Ok(())
 }
 
-fn validate_hotkeys(
+pub(crate) fn validate_hotkeys(
     overlay_shortcut: &str,
     bindings: &[ReplayShortcutBinding],
 ) -> Result<(), ReplayPreferencesError> {
