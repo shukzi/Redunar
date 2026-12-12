@@ -121,10 +121,10 @@ Never install a development package as an incidental build step.
 
 All changes to `main`, including maintainer and documentation changes, require
 a pull request from a task branch. Direct pushes to `main` are not permitted.
-The branch protection applies to administrators and blocks force pushes and
-branch deletion. Additional reviewer approvals and passing status checks are
-not currently mandatory GitHub merge gates; the local validation and review
-requirements below still apply.
+Keep the branch up to date with `main` and wait for the **Validate source**
+check from GitHub Actions to pass before merging. These protections apply to
+administrators and block force pushes and branch deletion. Local validation
+and review are still required.
 
 ```sh
 tools/validate.sh quick   # syntax, formatting, both Cargo checks, frontend build and UI tests

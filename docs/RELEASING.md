@@ -73,11 +73,10 @@ Before enabling publication:
   environment secret is configured correctly.
 - Set the repository variable `REDUNAR_RELEASE_PUBLICATION_ENABLED` to `true`
   only after the environment and workflow configuration have been reviewed.
-- Protect `main`: require pull requests, apply the rule to administrators, and
-  prevent force pushes and branch deletion. Additional reviewer approvals and
-  status checks are not currently mandatory GitHub merge gates. Review the diff
-  and validation results before integration as described in
-  [CONTRIBUTING.md](../CONTRIBUTING.md).
+- Protect `main` as described in [CONTRIBUTING.md](../CONTRIBUTING.md).
+  Require a pull request, an up-to-date branch and the **Validate source**
+  check from GitHub Actions. Apply the rule to administrators and block
+  force pushes and branch deletion.
 
 If required environment review is unavailable for the repository, keep automated
 publication disabled and use a reviewed manual release process. Workflow files
