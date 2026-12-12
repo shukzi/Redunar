@@ -27,6 +27,18 @@
     <category>Game</category>
   </categories>
   <releases>
+    <release version="0.1.11" date="2026-12-12">
+      <description>
+        <ul>
+          <li>Customize overlay metrics, recording settings and replay shortcuts for each game. Unchanged settings follow Global settings.</li>
+          <li>Switch games in the Library without losing unsaved changes.</li>
+          <li>Open saved clips faster from Overview and Instant Replay.</li>
+          <li>Give new clips and exports numbered filenames that include the game name when available. Exporting another trim picks the next free number automatically.</li>
+          <li>Clear the last replay status 30 seconds after a game closes successfully.</li>
+        </ul>
+        <p>If you plan to downgrade, back up your game catalog (games-v1.txt) before saving new per-game options. Older versions cannot read the updated catalog.</p>
+      </description>
+    </release>
     <release version="0.1.10" date="2026-12-09">
       <description>
         <ul>
