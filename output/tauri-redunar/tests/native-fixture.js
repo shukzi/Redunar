@@ -33,7 +33,7 @@ const nativeHandlers={
 'replay_clips':async(args)=>{
  if(bridge.failClips)throw Error('Fixture inventory unavailable');
  if(bridge.holdClips){const snapshot=structuredClone(bridge.clips);await new Promise(resolve=>bridge.releaseClips=resolve);return snapshot;}
- return bridge.clips??=Array.from({length:3},(_,i)=>({file_name:`redunar-replay-1789254367-629872093-${i+1}-a-long-capture-filename.mkv`,title:`Capture ${i+1}`,game_name:i===0?games[0].name:null,bytes:68000000,modified_unix_ns:'1789300000000000000',duration_seconds:30}));
+ return bridge.clips??=Array.from({length:3},(_,i)=>({identity:`capture-${i}`,file_name:`redunar-replay-1789254367-629872093-${i+1}-a-long-capture-filename.mkv`,title:`Capture ${i+1}`,game_name:i===0?games[0].name:null,bytes:68000000,modified_unix_ns:'1789300000000000000',duration_seconds:30}));
 },
 'daemon_status':async(args)=>{
  if(bridge.failDaemon)throw Error('Fixture native status unavailable');
