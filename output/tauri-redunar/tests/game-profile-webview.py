@@ -171,4 +171,17 @@ with WebviewFixture(__file__) as h:
         click('[data-global-tab=overlay]');
         check(!q('[data-global=overlay]').disabled,'Global remains editable');
     """)
+    h.route('library')
+    h.js("""
+        click('[data-action=add-game]');
+        q('#add-game-form [name=name]').value='Test game with a long local catalog title';
+        q('#add-game-form [name=exe]').value='/opt/another-game';
+        click('#add-game-form [type=submit]');
+    """)
+    h.wait_for("!q('#dialog').open")
+    h.test('Duplicate titles select the newly added ID', """
+        click('.game-more summary');click('[data-action=edit-launch]');
+        check(q('#edit-launch-form [name=executable]').value==='/opt/another-game','new game selected');
+        click('#dialog [data-close]');
+    """)
     h.test('No fixture command or script failures', "check(!bridge.errors.length,JSON.stringify(bridge.errors));check(!bridge.unexpectedCommands.length,JSON.stringify(bridge.unexpectedCommands));")

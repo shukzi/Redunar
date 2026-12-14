@@ -1463,21 +1463,6 @@ impl RedunarService {
         expected_format: ReplayOutputFormat,
         requested_format: ReplayOutputFormat,
     ) -> Result<(), String> {
-        let current = self.load_game_catalog().map_err(|e| e.to_string())?;
-        if current.global_profile != expected {
-            return Err(
-                "Global settings changed elsewhere. Reload before saving this draft.".to_owned(),
-            );
-        }
-        let current_format = self
-            .replay_preferences()
-            .map_err(|e| e.to_string())?
-            .output_format;
-        if current_format != expected_format {
-            return Err(
-                "Replay format changed elsewhere. Reload before saving this draft.".to_owned(),
-            );
-        }
         let locked = self.replay_recording_settings_locked();
         if locked
             && (requested.replay.frame_rate != expected.replay.frame_rate
@@ -1488,13 +1473,17 @@ impl RedunarService {
                 "Replay recording settings are locked until the current game closes.".to_owned(),
             );
         }
-        self.update_global_game_profile(requested)
-            .map_err(|e| e.to_string())?;
-        if requested_format != expected_format
-            && let Err(error) = self.set_replay_output_format(requested_format)
-        {
-            let _ = self.update_global_game_profile(expected);
-            return Err(error.to_string());
+        if let Some(preferences) = game_catalog::save_workspace(
+            &self.state_directory,
+            expected,
+            requested,
+            expected_format,
+            requested_format,
+        )? {
+            self.game_session_coordinator()
+                .replay_runtime()
+                .set_output_format(requested_format);
+            self.publish_replay_preferences(&preferences);
         }
         Ok(())
     }

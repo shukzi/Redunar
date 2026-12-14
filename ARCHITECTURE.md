@@ -93,6 +93,14 @@ for media behavior. Avoid duplicating those contracts here.
 
 ## Catalog, profiles, and launch
 
+Global saves compare the profile and format under the catalog and preferences
+locks, in that order. When both files change, Redunar writes and syncs a
+private undo record before replacing either file. It removes the record once
+both writes or both rollback steps succeed. After an interruption, the first
+catalog or Replay preferences read restores the previous files. If recovery
+fails, Redunar keeps the record and blocks access to both stores until it
+can retry.
+
 A game record contains a stable local ID, validated executable and arguments,
 optional working directory, match rules, and optional launcher metadata. Steam
 identity assists launch and artwork lookup; it does not replace the local game

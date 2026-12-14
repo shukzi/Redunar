@@ -1,3 +1,4 @@
+use crate::game_catalog::workspace_recovery;
 use redunar_core::ReplayDuration;
 use std::collections::HashSet;
 use std::error::Error;
@@ -11,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard};
 
-const PREFERENCES_FILE: &str = "replay-preferences-v1.txt";
+pub(crate) const PREFERENCES_FILE: &str = "replay-preferences-v1.txt";
 const PREFERENCES_HEADER_V1: &str = "redunar-replay-preferences-v1";
 const PREFERENCES_HEADER_V2: &str = "redunar-replay-preferences-v2";
 const PREFERENCES_HEADER_V3: &str = "redunar-replay-preferences-v3";
@@ -24,7 +25,7 @@ const PREFERENCES_HEADER_V8: &str = "redunar-replay-preferences-v8";
 const DEFAULT_OVERLAY_SHORTCUT: &str = "Alt+Shift+Z";
 const LEGACY_OVERLAY_SHORTCUT: &str = "Shift+Tab";
 const REPLAY_DIRECTORY_NAME: &str = "Redunar Replays";
-const MAX_PREFERENCES_BYTES: u64 = 8 * 1024;
+pub(crate) const MAX_PREFERENCES_BYTES: u64 = 8 * 1024;
 const MAX_PATH_BYTES: usize = 4 * 1024;
 const MAX_SHORTCUT_BYTES: usize = 64;
 pub const MAX_REPLAY_SHORTCUTS: usize = 8;
@@ -268,6 +269,59 @@ pub(crate) fn set_microphone_gain(
     Ok(preferences)
 }
 
+// Global saves acquire the catalog lock first. Hold both locks through
+// comparison, publication and any recovery so another writer cannot interleave.
+pub(crate) fn with_format_update(
+    directory: &Path,
+    expected: ReplayOutputFormat,
+    requested: ReplayOutputFormat,
+    profile_changed: bool,
+    mut write_profile: impl FnMut(bool) -> Result<(), String>,
+) -> Result<Option<ReplayPreferences>, String> {
+    let _operation = lock_operations();
+    let mut prefs = load_unlocked(directory).map_err(|e| e.to_string())?;
+    if prefs.output_format != expected {
+        return Err("Replay format changed elsewhere. Reload defaults before saving.".into());
+    }
+    let journal = (profile_changed && expected != requested)
+        .then(|| workspace_recovery::Journal::begin(directory))
+        .transpose()?;
+    commit_workspace(journal, &mut write_profile, |restore| {
+        if expected == requested {
+            return Ok(());
+        }
+        prefs.output_format = if restore { expected } else { requested };
+        save_unlocked(directory, &prefs).map_err(|e| e.to_string())
+    })?;
+    Ok((expected != requested).then_some(prefs))
+}
+
+fn commit_workspace(
+    journal: Option<workspace_recovery::Journal>,
+    mut profile: impl FnMut(bool) -> Result<(), String>,
+    mut format: impl FnMut(bool) -> Result<(), String>,
+) -> Result<(), String> {
+    // A directory sync can fail after rename. Restore even the failed write.
+    let mut wrote_profile = false;
+    let result = profile(false).and_then(|()| {
+        wrote_profile = true;
+        format(false)
+    });
+    if let Err(ref error) = result {
+        let format_failed = wrote_profile && format(true).is_err();
+        let profile_failed = profile(true).is_err();
+        if format_failed || profile_failed {
+            return Err(format!(
+                "{error} Redunar could not restore all settings. Reload defaults to check what changed."
+            ));
+        }
+    }
+    if let Some(record) = journal {
+        record.finish()?;
+    }
+    result
+}
+
 pub(crate) fn set_output_format(
     state_directory: &Path,
     output_format: ReplayOutputFormat,
@@ -363,6 +417,7 @@ pub(crate) fn validate_hotkeys(
 }
 
 fn load_unlocked(state_directory: &Path) -> Result<ReplayPreferences, ReplayPreferencesError> {
+    workspace_recovery::recover(state_directory).map_err(ReplayPreferencesError::new)?;
     let path = state_directory.join(PREFERENCES_FILE);
     let metadata = match fs::symlink_metadata(&path) {
         Ok(metadata) => metadata,
@@ -449,7 +504,7 @@ fn serialize(preferences: &ReplayPreferences) -> String {
 }
 
 #[allow(clippy::too_many_lines)]
-fn parse(contents: &str) -> Result<ReplayPreferences, &'static str> {
+pub(crate) fn parse(contents: &str) -> Result<ReplayPreferences, &'static str> {
     let mut lines = contents.lines();
     let version = lines.next().ok_or("preferences are empty")?;
     if !matches!(
@@ -786,6 +841,50 @@ mod tests {
             "redunar-replay-preferences-{}-{id}",
             std::process::id()
         ))
+    }
+
+    #[test]
+    fn failed_format_save_reports_rollback_failure() {
+        let mut writes = Vec::new();
+        let error = commit_workspace(
+            None,
+            |restore| {
+                writes.push(restore);
+                if restore {
+                    Err("restore failed".into())
+                } else {
+                    Ok(())
+                }
+            },
+            |restore| {
+                if restore {
+                    Ok(())
+                } else {
+                    Err("format failed".into())
+                }
+            },
+        )
+        .unwrap_err();
+        assert_eq!(writes, [false, true]);
+        assert!(error.contains("could not restore"));
+        let mut value = false;
+        let error = commit_workspace(
+            None,
+            |restore| {
+                value = !restore;
+                Ok(())
+            },
+            |restore| {
+                if restore {
+                    Ok(())
+                } else {
+                    Err("format failed".into())
+                }
+            },
+        )
+        .unwrap_err();
+        assert!(!value);
+        assert_eq!(error, "format failed");
     }
 
     #[test]

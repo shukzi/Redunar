@@ -131,6 +131,11 @@ const nativeHandlers={
 'save_game_profile':async(args)=>{
  if(true){const game=games.find(g=>g.id===args.gameId);game.overrides=Object.fromEntries(Object.entries(args.values).filter(([,v])=>v!==null));const overlay=game.overrides.overlay??values.overlay;return {games:structuredClone(games),liveNotice:!bridge.idle&&args.gameId==='1'?`Game settings saved. Current game overlay set to ${overlay?'show':'hide'}.`:'Game settings saved for the next game.'};}
 },
+'add_game':async(args)=>{
+ const id=String(Math.max(...games.map(g=>Number(g.id)))+1);
+ games.push({...games[0],id,name:args.name,executable:args.executable,arguments:[],steam_app_id:null,overrides:{}});
+ return {id,games:structuredClone(games)};
+},
 'update_game_launch':async(args)=>{
  if(true){bridge.launchArgs=args.arguments;return structuredClone(games);}
 },
@@ -240,7 +245,7 @@ const requiredArguments={
  game_banner:{gameId:'string'},game_poster:{gameId:'string'},steam_setup_status:{gameId:'string'},
  clip_metadata:{fileName:'string'},clip_thumbnail:{fileName:'string'},suggest_clip_export_name:{fileName:'string'},
  save_global_settings:{input:'object'},save_game_profile:{gameId:'string',values:'object'},
- update_game_launch:{gameId:'string'},save_shortcuts:{shortcuts:'object'},
+ add_game:{name:'string',executable:'string'},update_game_launch:{gameId:'string'},save_shortcuts:{shortcuts:'object'},
  set_close_to_tray:{enabled:'boolean'},set_automatic_updates:{enabled:'boolean'},set_diagnostic_log:{enabled:'boolean'},
  set_microphone_gain:{gainDb:'number'},set_clip_details:{fileName:'string'},rename_replay_clip:{fileName:'string',newFileName:'string'},
 };

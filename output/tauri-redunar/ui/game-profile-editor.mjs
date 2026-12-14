@@ -85,7 +85,7 @@ export function createGameProfileEditor({game,globalValues,preferences,shortcuts
    if(badge&&String(session()?.game_id)!==String(g.id)){badge.removeAttribute('data-shortcut-status');badge.className='pill';badge.textContent='Next launch';}
   }
   if(!canEdit)for(const control of template.content.querySelectorAll('input,select,button'))if(!control.hasAttribute('data-overlay-editor-tab'))control.disabled=true;
-  return `<div class="detail-body game-profile-editor" id="game-profile-editor"><div class="tabbar profile-tabs" role="tablist" aria-label="Game profile settings">${tabs.map(([key,label])=>`<button role="tab" data-game-settings-tab="${key}" aria-selected="${tab===key}" class="${tab===key?'active':''}">${label}${dirty(key)?' <span class="profile-dirty-dot" aria-label="Unsaved changes">●</span>':''}</button>`).join('')}</div><div class="profile-shared-controls">${template.innerHTML}</div></div>`;
+  return `<div class="detail-body game-profile-editor" id="game-profile-editor"><div class="tabbar profile-tabs" role="tablist" aria-label="Game profile settings">${tabs.map(([key,label])=>`<button role="tab" data-game-settings-tab="${key}" aria-selected="${tab===key}" class="${tab===key?'active':''}">${label}${dirty(key)?' <span class="profile-dirty-dot" aria-label="Unsaved changes">●</span>':''}</button>`).join('')}</div><div class="profile-shared-controls">${tab==='replay'&&!preferences()?'<p role="status">Recording preferences unavailable. <button class="button" data-action="reload-replay-preferences">Retry</button></p>':template.innerHTML}</div></div>`;
  }
  function update(modules){
   const root=document.querySelector('#game-profile-editor');if(!root)return;

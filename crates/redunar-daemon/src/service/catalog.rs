@@ -185,6 +185,19 @@ impl RedunarService {
         game_catalog::update_launch(&self.state_directory, id, launch)
     }
 
+    /// Save a launch draft only if the stored launch still matches.
+    ///
+    /// # Errors
+    /// Reports conflicting edits, invalid launches and storage errors.
+    pub fn save_game_launch(
+        &self,
+        id: redunar_core::GameId,
+        expected: &redunar_core::GameLaunchConfig,
+        launch: redunar_core::GameLaunchConfig,
+    ) -> Result<redunar_core::GameRecord, GameCatalogError> {
+        game_catalog::update_launch_if_current(&self.state_directory, id, Some(expected), launch)
+    }
+
     /// Persist explicit per-game inheritance or overrides. This records user
     /// intent only and does not change an active capture session by itself.
     ///
