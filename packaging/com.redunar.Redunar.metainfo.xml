@@ -27,6 +27,19 @@
     <category>Game</category>
   </categories>
   <releases>
+    <release version="0.1.12" date="2026-12-14">
+      <description>
+        <ul>
+          <li>Get a warning when disk space runs low. Replay pauses saving and resumes when space returns. It never deletes recordings to make room.</li>
+          <li>Play, trim and export supported MKV and MP4 files you copy into the Replay folder. The originals stay unchanged.</li>
+          <li>Refresh thumbnails when clips change and clear the old clip list when you switch folders.</li>
+          <li>Move between shortcut fields with Tab. Click a field or press Enter to record a shortcut. Press Escape to cancel.</li>
+          <li>Show the active game’s replay shortcut and warn about unsupported or conflicting keys.</li>
+          <li>Recover settings after an interrupted save and keep unsaved edits when you reload defaults.</li>
+          <li>Select the right game when titles match and preserve spaces in launch arguments.</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.1.11" date="2026-12-12">
       <description>
         <ul>
