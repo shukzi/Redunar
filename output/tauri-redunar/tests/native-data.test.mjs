@@ -333,3 +333,12 @@ test('clip metadata preserves observations and never invents game identity',()=>
  assert.equal(mapClips([{...base,bytes:2500000}])[0].size,'2.5 MB','decimal MB matches upload limits and export sizes');
  for(const duration_seconds of [0,-1,Infinity,'30'])assert.equal(mapClips([{...base,duration_seconds}])[0].duration,null);
 });
+
+import {launchArguments,readLaunchArguments} from '../ui/native-data.mjs';
+test('launch arguments preserve literal spaces, empty entries and line breaks',()=>{
+ for(const args of [[],[''],['  hello  ','--two'],['a','', 'b\nc','\r']]){
+  const {text,json}=launchArguments(args);
+  assert.deepEqual(readLaunchArguments(text,json),args);
+ }
+ assert.throws(()=>readLaunchArguments('[1]',true));
+});

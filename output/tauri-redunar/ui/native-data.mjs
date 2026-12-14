@@ -62,3 +62,16 @@ export function profilePayload(draft, shortcuts) {
 export function overridePayload(overrides) {
   return Object.fromEntries(overrideDraftKeys.map(key=>[key,Object.hasOwn(overrides,key)?overrides[key]:null]));
 }
+
+// One argument per line for ordinary launches. Use a JSON array only when
+// line breaks or a single empty argument would otherwise be ambiguous.
+export function launchArguments(args) {
+  const json=args.some(arg=>!arg||/[\r\n]/.test(arg));
+  return {json,text:json?JSON.stringify(args):args.join('\n')};
+}
+export function readLaunchArguments(text,json) {
+  if(!json)return text===''?[]:text.split(/\r?\n/);
+  const args=JSON.parse(text);
+  if(!Array.isArray(args)||args.some(arg=>typeof arg!=='string'))throw Error('Enter launch arguments as a JSON array of strings.');
+  return args;
+}

@@ -494,13 +494,22 @@ pub fn save_game_profile(
     })
 }
 
+#[derive(Serialize)]
+pub struct AddedGame {
+    id: String,
+    games: Vec<CatalogGame>,
+}
+
 #[tauri::command]
-pub fn add_game(name: String, executable: String) -> Result<Vec<CatalogGame>, String> {
+pub fn add_game(name: String, executable: String) -> Result<AddedGame, String> {
     crate::backend::ensure_write_access()?;
-    crate::backend::service()
+    let added = crate::backend::service()
         .add_game(redunar_daemon::AddGameRequest::new(name, executable))
         .map_err(|e| e.to_string())?;
-    catalog_games()
+    Ok(AddedGame {
+        id: added.id.get().to_string(),
+        games: catalog_games()?,
+    })
 }
 
 #[tauri::command]
@@ -514,7 +523,7 @@ pub fn update_game_launch(
     crate::backend::ensure_write_access()?;
     let id = GameId::new(game_id.parse().map_err(|_| "Invalid game identifier")?)
         .map_err(|e| e.to_string())?;
-    let launch = redunar_core::GameLaunchConfig {
+    let mut launch = redunar_core::GameLaunchConfig {
         executable: executable.into(),
         arguments: arguments.into_iter().map(Into::into).collect(),
         working_directory: working_directory.map(Into::into),
@@ -529,8 +538,14 @@ pub fn update_game_launch(
     if format!("{:?}", current.launch) != expected_revision {
         return Err("Launch settings changed elsewhere. Reload the library before saving.".into());
     }
+    // Keep literal Unix bytes if the form merely echoed a lossy display value.
+    for (argument, original) in launch.arguments.iter_mut().zip(&current.launch.arguments) {
+        if argument.to_string_lossy() == original.to_string_lossy() {
+            argument.clone_from(original);
+        }
+    }
     crate::backend::service()
-        .update_game_launch(id, launch)
+        .save_game_launch(id, &current.launch, launch)
         .map_err(|e| e.to_string())?;
     catalog_games()
 }
