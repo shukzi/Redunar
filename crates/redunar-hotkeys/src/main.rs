@@ -48,10 +48,7 @@ const KEY_RIGHTCTRL: u16 = 97;
 const KEY_RIGHTSHIFT: u16 = 54;
 const KEY_RIGHTALT: u16 = 100;
 const KEY_RIGHTMETA: u16 = 126;
-const MOD_CONTROL: u8 = 1 << 0;
-const MOD_SHIFT: u8 = 1 << 1;
-const MOD_ALT: u8 = 1 << 2;
-const MOD_META: u8 = 1 << 3;
+use redunar_core::shortcut::{MOD_ALT, MOD_CONTROL, MOD_META, MOD_SHIFT};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct KeyChord {
@@ -334,86 +331,12 @@ fn read_bindings(input: &mut impl BufRead) -> Result<Vec<KeyChord>, String> {
 }
 
 fn parse_chord(shortcut: &str) -> Result<KeyChord, String> {
-    let normalized = shortcut.replace(['<', '>'], "+").replace(' ', "");
-    let mut chord = KeyChord {
-        key: 0,
-        modifiers: 0,
+    let (key, modifiers) = redunar_core::shortcut::chord(shortcut)?;
+    Ok(KeyChord {
+        key,
+        modifiers,
         action: HotkeyAction::ToggleOverlay,
-    };
-    for part in normalized.split('+').filter(|part| !part.is_empty()) {
-        match part.to_ascii_lowercase().as_str() {
-            "ctrl" | "control" => chord.modifiers |= MOD_CONTROL,
-            "shift" => chord.modifiers |= MOD_SHIFT,
-            "alt" => chord.modifiers |= MOD_ALT,
-            "super" | "meta" | "win" => chord.modifiers |= MOD_META,
-            key if chord.key == 0 => {
-                chord.key = key_code(key).ok_or_else(|| "unsupported shortcut key".to_owned())?;
-            }
-            _ => return Err("shortcut contains more than one non-modifier key".to_owned()),
-        }
-    }
-    if chord.key == 0 {
-        return Err("shortcut has no key".to_owned());
-    }
-    Ok(chord)
-}
-
-fn key_code(key: &str) -> Option<u16> {
-    let code = match key {
-        "1" => 2,
-        "2" => 3,
-        "3" => 4,
-        "4" => 5,
-        "5" => 6,
-        "6" => 7,
-        "7" => 8,
-        "8" => 9,
-        "9" => 10,
-        "0" => 11,
-        "tab" => 15,
-        "q" => 16,
-        "w" => 17,
-        "e" => 18,
-        "r" => 19,
-        "t" => 20,
-        "y" => 21,
-        "u" => 22,
-        "i" => 23,
-        "o" => 24,
-        "p" => 25,
-        "a" => 30,
-        "s" => 31,
-        "d" => 32,
-        "f" => 33,
-        "g" => 34,
-        "h" => 35,
-        "j" => 36,
-        "k" => 37,
-        "l" => 38,
-        "z" => 44,
-        "x" => 45,
-        "c" => 46,
-        "v" => 47,
-        "b" => 48,
-        "n" => 49,
-        "m" => 50,
-        "space" => 57,
-        "enter" | "return" => 28,
-        "f1" => 59,
-        "f2" => 60,
-        "f3" => 61,
-        "f4" => 62,
-        "f5" => 63,
-        "f6" => 64,
-        "f7" => 65,
-        "f8" => 66,
-        "f9" => 67,
-        "f10" => 68,
-        "f11" => 87,
-        "f12" => 88,
-        _ => return None,
-    };
-    Some(code)
+    })
 }
 
 fn keyboard_devices() -> Vec<PathBuf> {

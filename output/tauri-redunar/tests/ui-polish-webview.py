@@ -491,7 +491,7 @@ with WebviewFixture(__file__) as harness:
         test('Shortcut tab describes separate pending save owners', r"""
             polish.set('[data-global=scale]','105');click('[data-global-tab=replay]');
             polish.set('[data-global=fps]','240','change');click('[data-global-tab=shortcuts]');
-            const input=q('[data-shortcut]');input.focus();
+            const input=q('[data-shortcut]');input.focus();input.click();
             input.dispatchEvent(new KeyboardEvent('keydown',{key:'F8',ctrlKey:true,bubbles:true,cancelable:true}));
             const text=q('#global-save-feedback').textContent;
             for(const label of ['Keyboard shortcuts','Overlay appearance','Replay settings'])check(text.includes(label),'pending scope '+label);

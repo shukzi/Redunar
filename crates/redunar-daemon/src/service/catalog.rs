@@ -185,6 +185,19 @@ impl RedunarService {
         game_catalog::update_launch(&self.state_directory, id, launch)
     }
 
+    /// Save a launch draft only if the stored launch still matches.
+    ///
+    /// # Errors
+    /// Reports conflicting edits, invalid launches and storage errors.
+    pub fn save_game_launch(
+        &self,
+        id: redunar_core::GameId,
+        expected: &redunar_core::GameLaunchConfig,
+        launch: redunar_core::GameLaunchConfig,
+    ) -> Result<redunar_core::GameRecord, GameCatalogError> {
+        game_catalog::update_launch_if_current(&self.state_directory, id, Some(expected), launch)
+    }
+
     /// Persist explicit per-game inheritance or overrides. This records user
     /// intent only and does not change an active capture session by itself.
     ///
@@ -196,6 +209,7 @@ impl RedunarService {
         id: redunar_core::GameId,
         profile: &redunar_core::PerGameProfile,
     ) -> Result<redunar_core::GameRecord, GameCatalogError> {
+        let _update = crate::binding_update();
         self.validate_game_profile(id, profile)?;
         game_catalog::update_profile(&self.state_directory, id, profile)
     }
@@ -209,6 +223,7 @@ impl RedunarService {
         expected: &redunar_core::PerGameProfile,
         profile: &redunar_core::PerGameProfile,
     ) -> Result<redunar_core::GameRecord, GameCatalogError> {
+        let _update = crate::binding_update();
         self.validate_game_profile(id, profile)?;
         game_catalog::update_profile_if_current(&self.state_directory, id, Some(expected), profile)
     }
@@ -218,10 +233,15 @@ impl RedunarService {
         id: redunar_core::GameId,
         profile: &redunar_core::PerGameProfile,
     ) -> Result<(), GameCatalogError> {
-        crate::profile_preferences::resolve(
+        let effective = crate::profile_preferences::resolve(
             profile,
             self.replay_preferences()
                 .map_err(|error| GameCatalogError::new(&error.to_string()))?,
+        )
+        .map_err(|error| GameCatalogError::new(&error.to_string()))?;
+        crate::replay_preferences::validate_supported(
+            &effective.overlay_shortcut,
+            &effective.save_shortcuts,
         )
         .map_err(|error| GameCatalogError::new(&error.to_string()))?;
         if self.replay_recording_settings_locked() {

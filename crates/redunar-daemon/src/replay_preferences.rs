@@ -1,3 +1,4 @@
+use crate::game_catalog::workspace_recovery;
 use redunar_core::ReplayDuration;
 use std::collections::HashSet;
 use std::error::Error;
@@ -11,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard};
 
-const PREFERENCES_FILE: &str = "replay-preferences-v1.txt";
+pub(crate) const PREFERENCES_FILE: &str = "replay-preferences-v1.txt";
 const PREFERENCES_HEADER_V1: &str = "redunar-replay-preferences-v1";
 const PREFERENCES_HEADER_V2: &str = "redunar-replay-preferences-v2";
 const PREFERENCES_HEADER_V3: &str = "redunar-replay-preferences-v3";
@@ -24,7 +25,7 @@ const PREFERENCES_HEADER_V8: &str = "redunar-replay-preferences-v8";
 const DEFAULT_OVERLAY_SHORTCUT: &str = "Alt+Shift+Z";
 const LEGACY_OVERLAY_SHORTCUT: &str = "Shift+Tab";
 const REPLAY_DIRECTORY_NAME: &str = "Redunar Replays";
-const MAX_PREFERENCES_BYTES: u64 = 8 * 1024;
+pub(crate) const MAX_PREFERENCES_BYTES: u64 = 8 * 1024;
 const MAX_PATH_BYTES: usize = 4 * 1024;
 const MAX_SHORTCUT_BYTES: usize = 64;
 pub const MAX_REPLAY_SHORTCUTS: usize = 8;
@@ -171,19 +172,39 @@ pub(crate) fn set_save_shortcuts(
     let _operation = lock_operations();
     let mut preferences = load_unlocked(state_directory)?;
     validate_hotkeys(&preferences.overlay_shortcut, &bindings)?;
+    validate_supported(&preferences.overlay_shortcut, &bindings)?;
     preferences.save_shortcuts = bindings;
     save_unlocked(state_directory, &preferences)?;
     Ok(preferences)
 }
 
+#[cfg(test)]
 pub(crate) fn set_hotkeys(
     state_directory: &Path,
     overlay_shortcut: String,
     bindings: Vec<ReplayShortcutBinding>,
 ) -> Result<ReplayPreferences, ReplayPreferencesError> {
+    set_hotkeys_if_current(state_directory, None, overlay_shortcut, bindings)
+}
+
+pub(crate) fn set_hotkeys_if_current(
+    state_directory: &Path,
+    expected: Option<&ReplayPreferences>,
+    overlay_shortcut: String,
+    bindings: Vec<ReplayShortcutBinding>,
+) -> Result<ReplayPreferences, ReplayPreferencesError> {
     validate_hotkeys(&overlay_shortcut, &bindings)?;
+    validate_supported(&overlay_shortcut, &bindings)?;
     let _operation = lock_operations();
     let mut preferences = load_unlocked(state_directory)?;
+    if expected.is_some_and(|old| {
+        old.overlay_shortcut != preferences.overlay_shortcut
+            || old.save_shortcuts != preferences.save_shortcuts
+    }) {
+        return Err(ReplayPreferencesError::new(
+            "Shortcuts changed elsewhere. Reload defaults before saving.",
+        ));
+    }
     preferences.overlay_shortcut = overlay_shortcut;
     preferences.save_shortcuts = bindings;
     save_unlocked(state_directory, &preferences)?;
@@ -198,6 +219,7 @@ pub(crate) fn set_overlay_behavior(
     let _operation = lock_operations();
     let mut preferences = load_unlocked(state_directory)?;
     validate_hotkeys(&overlay_shortcut, &preferences.save_shortcuts)?;
+    validate_supported(&overlay_shortcut, &preferences.save_shortcuts)?;
     preferences.overlay_shortcut = overlay_shortcut;
     preferences.close_overlay_on_outside_click = close_on_outside_click;
     save_unlocked(state_directory, &preferences)?;
@@ -245,6 +267,59 @@ pub(crate) fn set_microphone_gain(
     preferences.microphone_gain_db = gain_db;
     save_unlocked(state_directory, &preferences)?;
     Ok(preferences)
+}
+
+// Global saves acquire the catalog lock first. Hold both locks through
+// comparison, publication and any recovery so another writer cannot interleave.
+pub(crate) fn with_format_update(
+    directory: &Path,
+    expected: ReplayOutputFormat,
+    requested: ReplayOutputFormat,
+    profile_changed: bool,
+    mut write_profile: impl FnMut(bool) -> Result<(), String>,
+) -> Result<Option<ReplayPreferences>, String> {
+    let _operation = lock_operations();
+    let mut prefs = load_unlocked(directory).map_err(|e| e.to_string())?;
+    if prefs.output_format != expected {
+        return Err("Replay format changed elsewhere. Reload defaults before saving.".into());
+    }
+    let journal = (profile_changed && expected != requested)
+        .then(|| workspace_recovery::Journal::begin(directory))
+        .transpose()?;
+    commit_workspace(journal, &mut write_profile, |restore| {
+        if expected == requested {
+            return Ok(());
+        }
+        prefs.output_format = if restore { expected } else { requested };
+        save_unlocked(directory, &prefs).map_err(|e| e.to_string())
+    })?;
+    Ok((expected != requested).then_some(prefs))
+}
+
+fn commit_workspace(
+    journal: Option<workspace_recovery::Journal>,
+    mut profile: impl FnMut(bool) -> Result<(), String>,
+    mut format: impl FnMut(bool) -> Result<(), String>,
+) -> Result<(), String> {
+    // A directory sync can fail after rename. Restore even the failed write.
+    let mut wrote_profile = false;
+    let result = profile(false).and_then(|()| {
+        wrote_profile = true;
+        format(false)
+    });
+    if let Err(ref error) = result {
+        let format_failed = wrote_profile && format(true).is_err();
+        let profile_failed = profile(true).is_err();
+        if format_failed || profile_failed {
+            return Err(format!(
+                "{error} Redunar could not restore all settings. Reload defaults to check what changed."
+            ));
+        }
+    }
+    if let Some(record) = journal {
+        record.finish()?;
+    }
+    result
 }
 
 pub(crate) fn set_output_format(
@@ -298,6 +373,30 @@ fn validate_shortcuts(bindings: &[ReplayShortcutBinding]) -> Result<(), ReplayPr
     Ok(())
 }
 
+// Keep old settings readable so users can correct unsupported bindings.
+pub(crate) fn validate_supported(
+    menu: &str,
+    saves: &[ReplayShortcutBinding],
+) -> Result<(), ReplayPreferencesError> {
+    let mut seen = HashSet::new();
+    for binding in std::iter::once(menu)
+        .chain(saves.iter().map(|b| b.shortcut.as_str()))
+        .filter(|s| !s.is_empty())
+    {
+        let chord = redunar_core::shortcut::chord(binding).map_err(|_| {
+            ReplayPreferencesError::new(
+                "Unsupported shortcut. Use a letter, digit, F1–F12, Tab, Enter or Space.",
+            )
+        })?;
+        if !seen.insert(chord) {
+            return Err(ReplayPreferencesError::new(
+                "Use a different shortcut for each action.",
+            ));
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn validate_hotkeys(
     overlay_shortcut: &str,
     bindings: &[ReplayShortcutBinding],
@@ -318,6 +417,7 @@ pub(crate) fn validate_hotkeys(
 }
 
 fn load_unlocked(state_directory: &Path) -> Result<ReplayPreferences, ReplayPreferencesError> {
+    workspace_recovery::recover(state_directory).map_err(ReplayPreferencesError::new)?;
     let path = state_directory.join(PREFERENCES_FILE);
     let metadata = match fs::symlink_metadata(&path) {
         Ok(metadata) => metadata,
@@ -404,7 +504,7 @@ fn serialize(preferences: &ReplayPreferences) -> String {
 }
 
 #[allow(clippy::too_many_lines)]
-fn parse(contents: &str) -> Result<ReplayPreferences, &'static str> {
+pub(crate) fn parse(contents: &str) -> Result<ReplayPreferences, &'static str> {
     let mut lines = contents.lines();
     let version = lines.next().ok_or("preferences are empty")?;
     if !matches!(
@@ -744,6 +844,50 @@ mod tests {
     }
 
     #[test]
+    fn failed_format_save_reports_rollback_failure() {
+        let mut writes = Vec::new();
+        let error = commit_workspace(
+            None,
+            |restore| {
+                writes.push(restore);
+                if restore {
+                    Err("restore failed".into())
+                } else {
+                    Ok(())
+                }
+            },
+            |restore| {
+                if restore {
+                    Ok(())
+                } else {
+                    Err("format failed".into())
+                }
+            },
+        )
+        .unwrap_err();
+        assert_eq!(writes, [false, true]);
+        assert!(error.contains("could not restore"));
+        let mut value = false;
+        let error = commit_workspace(
+            None,
+            |restore| {
+                value = !restore;
+                Ok(())
+            },
+            |restore| {
+                if restore {
+                    Ok(())
+                } else {
+                    Err("format failed".into())
+                }
+            },
+        )
+        .unwrap_err();
+        assert!(!value);
+        assert_eq!(error, "format failed");
+    }
+
+    #[test]
     fn recording_gain_migrates_and_rejects_invalid_writes_without_losing_other_fields() {
         let state = fixture();
         set_microphone(
@@ -957,5 +1101,27 @@ mod tests {
         .unwrap();
         assert!(set_overlay_behavior(&state, "F8".to_owned(), true).is_err());
         let _ = fs::remove_dir_all(state);
+    }
+
+    #[test]
+    fn shortcut_save_rechecks_snapshot_and_helper_support() {
+        let state = fixture();
+        let old = load(&state).unwrap();
+        set_hotkeys(&state, "Ctrl+T".into(), vec![]).unwrap();
+        assert!(set_hotkeys_if_current(&state, Some(&old), "Ctrl+J".into(), vec![]).is_err());
+        assert!(set_hotkeys(&state, "Ctrl+Up".into(), vec![]).is_err());
+        assert!(
+            set_hotkeys(
+                &state,
+                "Ctrl+T".into(),
+                vec![ReplayShortcutBinding {
+                    duration: ReplayDuration::Seconds30,
+                    shortcut: "control+t".into()
+                }]
+            )
+            .is_err()
+        );
+        assert_eq!(load(&state).unwrap().overlay_shortcut, "Ctrl+T");
+        fs::remove_dir_all(state).unwrap();
     }
 }

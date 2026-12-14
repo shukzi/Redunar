@@ -256,6 +256,9 @@ tabs: Overlay & metrics, Instant replay, and Keyboard shortcuts. The inner tabs
 use an underline; the outer selector keeps the shared pill design. Per-game
 controls reuse the Global controls and options.
 
+Reload defaults keeps unsaved fields and updates unchanged fields after a
+conflict. If recording preferences cannot load, the affected controls offer a retry.
+
 Players can edit inherited values directly on all three tabs. Changing a
 setting creates a draft for that game. Save applies the changes. Discard
 restores the saved profile. Untouched settings continue to follow Global settings.
@@ -268,6 +271,11 @@ Inherited values follow later Global changes,
 including cleared shortcuts. Manually returning a setting to its saved value
 restores its saved inheritance or override and clears that pending change.
 Save/Discard preserves unrelated game drafts.
+
+In both shortcut editors, click a field or press Enter to start listening.
+While listening, Tab and Shift+Tab can be assigned. Escape cancels the edit.
+Delete or Backspace clears the binding. Once recording ends, Tab and Shift+Tab
+move focus again.
 
 Per-game settings include overlay visibility and appearance, displayed metrics,
 session metrics collection, recording FPS and quality, initial save duration,
