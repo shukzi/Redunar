@@ -110,6 +110,10 @@ Installed-game import reads bounded Steam manifests and supported native XDG
 entries. It is read-only until a user imports a candidate. Running helper
 processes are not import entries. Ambiguous identity remains unresolved.
 
+Shortcut saves check the expected bindings under the preferences lock.
+The helper and service share the key parser in
+`crates/redunar-core/src/shortcut.rs`.
+
 Global defaults resolve through inherited or custom per-game values. Saves retain
 inheritance per setting, reject stale drafts, and preserve unrelated pending edits.
 The catalog reads older formats and writes extended overrides in version 14 only

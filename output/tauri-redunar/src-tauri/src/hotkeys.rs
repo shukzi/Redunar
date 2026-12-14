@@ -186,19 +186,30 @@ fn start_helper_locked(
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|error| format!("Shortcut monitor could not start: {error}"))?;
-    let mut input = child
-        .stdin
-        .take()
-        .ok_or("Shortcut configuration pipe is unavailable")?;
-    write_bindings(&mut input, &preferences)?;
-    let stdout = child
-        .stdout
-        .take()
-        .ok_or("Shortcut status pipe is unavailable")?;
-    let stderr = child
-        .stderr
-        .take()
-        .ok_or("Shortcut error pipe is unavailable")?;
+    let pipes = (|| -> Result<_, String> {
+        let mut input = child
+            .stdin
+            .take()
+            .ok_or("Shortcut configuration pipe is unavailable")?;
+        write_bindings(&mut input, &preferences)?;
+        let stdout = child
+            .stdout
+            .take()
+            .ok_or("Shortcut status pipe is unavailable")?;
+        let stderr = child
+            .stderr
+            .take()
+            .ok_or("Shortcut error pipe is unavailable")?;
+        Ok((input, stdout, stderr))
+    })();
+    let (input, stdout, stderr) = match pipes {
+        Ok(pipes) => pipes,
+        Err(error) => {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(error);
+        }
+    };
     spawn_reader(stdout, sender.clone(), false, app.clone(), pending.clone());
     spawn_reader(stderr, sender, true, app, pending);
     state.input = Some(input);
@@ -269,12 +280,12 @@ fn drain_events(state: &mut State, app_handle: Option<&tauri::AppHandle>) {
                 state.last_action = Some("Replay menu closed".into());
             }
             HelperEvent::Activated(seconds) => {
-                state.last_action = Some(format!("Saved replay · {seconds}s"));
+                state.last_action = Some(format!("Save requested · {seconds}s"));
                 state.message = None;
                 if let Some(app_handle) = app_handle {
                     crate::tray::set_tooltip(
                         app_handle,
-                        &format!("Redunar · Replay saved ({seconds}s)"),
+                        &format!("Redunar · Save requested ({seconds}s)"),
                     );
                 }
             }

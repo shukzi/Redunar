@@ -272,6 +272,11 @@ including cleared shortcuts. Manually returning a setting to its saved value
 restores its saved inheritance or override and clears that pending change.
 Save/Discard preserves unrelated game drafts.
 
+In both shortcut editors, click a field or press Enter to start listening.
+While listening, Tab and Shift+Tab can be assigned. Escape cancels the edit.
+Delete or Backspace clears the binding. Once recording ends, Tab and Shift+Tab
+move focus again.
+
 Per-game settings include overlay visibility and appearance, displayed metrics,
 session metrics collection, recording FPS and quality, initial save duration,
 microphone capture and level, and the eight duration-specific save shortcuts.

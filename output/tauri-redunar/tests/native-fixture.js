@@ -159,6 +159,7 @@ const nativeHandlers={
 },
 'activate_shortcuts':async(args)=>{
  bridge.shortcutUnavailable=false;
+ if(bridge.startingShortcuts)return {state:'Starting'};
  return nativeHandlers.shortcut_status(args);
 },
 'shortcut_status':async(args)=>{

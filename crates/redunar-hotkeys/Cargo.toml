@@ -6,6 +6,7 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+redunar-core = { path = "../redunar-core" }
 evdev = "0.13"
 
 [[bin]]

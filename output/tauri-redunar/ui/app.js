@@ -23,7 +23,7 @@ import './navigation-shell.mjs';
 import { updateCard, updateSidebar } from './update-card.mjs';
 import { dialogHeader, restartConfirmationContent, exportCompleteContent } from './dialog-view.mjs';
 import { dirtyGlobalTabs, historyFiltersMarkup, filterSessions, clipSortingToolbar } from './workspace-state.mjs';
-import { canRetryShortcuts } from './shortcut-state.mjs';
+import { canRetryShortcuts, installShortcutCapture } from './shortcut-state.mjs';
 import { diagnosticStatus } from './diagnostic-status.mjs';
 import overlayPalettes from './overlay-palettes.json';
 import { mergeGameDrafts } from './game-drafts.mjs';
@@ -507,7 +507,7 @@ function frameRateControl() {
 }
 function globalShortcuts() {
  const labels=['Open replay menu',...durations.map(d=>`Save last ${d<60?`${d} seconds`:`${d/60} minute${d===60?'':'s'}`}`)];
- return `<section class="panel shortcuts-panel"><div class="section-heading"><div><h2>Replay shortcuts</h2><p>Keyboard shortcuts work while Redunar is running, even when its window is hidden.</p></div><div class="heading-actions">${shortcutBadge()}${button('Retry activation','retry-shortcuts',false,'hidden')}${button('Clear all shortcuts','clear-shortcuts')}</div></div><div class="shortcut-rows">${labels.map((label,i)=>field(label,'',`<input class="shortcut-input" aria-label="${label}" data-shortcut="${i}" value="${escape(draftShortcuts[i])}" spellcheck="false">`)).join('')}</div><p class="small-note" id="shortcut-feedback">${escape(shortcutStatus?.message||shortcutStatus?.last_action||'')}</p></section>`;
+ return `<section class="panel shortcuts-panel"><div class="section-heading"><div><h2>Replay shortcuts</h2><p>Keyboard shortcuts work while Redunar is running, even when its window is hidden.</p></div><div class="heading-actions">${shortcutBadge()}${button('Retry activation','retry-shortcuts',false,'hidden')}${button('Clear all shortcuts','clear-shortcuts')}</div></div><div class="shortcut-rows">${labels.map((label,i)=>field(label,'',`<input readonly title="Click or press Enter to record. Escape cancels. Delete clears." class="shortcut-input" aria-label="${label}" data-shortcut="${i}" value="${escape(draftShortcuts[i])}" spellcheck="false">`)).join('')}</div><p class="small-note" id="shortcut-feedback">${escape(shortcutStatus?.message||shortcutStatus?.last_action||'')}</p></section>`;
 }
 function historyPeer(selected) {
  return sessions.find((candidate,index)=>index!==selectedSession&&candidate.game===selected.game&&String(candidate.id)===historyPeerId) || null;
@@ -703,7 +703,8 @@ async function saveShortcutDraft() {
  const next=shortcutDraftPayload();
  const result=await call('save_shortcuts',{shortcuts:next,expected:savedShortcutMap});
  savedShortcutMap={...result.values.shortcuts};shortcuts=[savedShortcutMap.overlay||'',...durations.map(d=>savedShortcutMap[d]||'')];draftShortcuts=[...shortcuts];
- try{shortcutStatus=await call('activate_shortcuts');return Object.keys(next).length?'Shortcuts saved and activated.':'All shortcuts cleared. Save replays from the app.';}
+ try{shortcutStatus=await call('activate_shortcuts');if(!Object.keys(next).length)return 'All shortcuts cleared. Save replays from the app.';
+ return shortcutStatus.state==='Active'?'Shortcuts saved and activated.':shortcutStatus.state==='Starting'?'Shortcuts saved. Starting the shortcut helper…':'Shortcuts saved. '+(shortcutStatus.message||'Activation pending.');}
  catch(error){shortcutStatus=await call('shortcut_status').catch(()=>shortcutStatus);return `Shortcuts saved. Activation failed: ${message(error)}`;}
 }
 async function saveGameProfileDraft(gameId) {
@@ -1556,7 +1557,8 @@ document.addEventListener('pointerdown',event=>player.pointerDown(event));
 document.addEventListener('pointermove',event=>player.pointerMove(event));
 document.addEventListener('pointerup',event=>player.pointerUp(event));
 document.addEventListener('pointercancel',()=>player.pointerCancel());
-document.addEventListener('keydown',event=>{const shortcut=event.target.closest('[data-shortcut]');if(shortcut){event.preventDefault();if(event.key==='Escape'){shortcut.value='';draftShortcuts[Number(shortcut.dataset.shortcut)]='';updateDirtyActionButtons();return;}if(['Control','Alt','Shift','Meta'].includes(event.key))return;const keyMap={' ':'Space','ArrowUp':'Up','ArrowDown':'Down','ArrowLeft':'Left','ArrowRight':'Right','Escape':'Esc','Tab':'Tab','Enter':'Enter','Backspace':'Backspace','Delete':'Delete'};const key=keyMap[event.key]||(/^F\d{1,2}$/i.test(event.key)?event.key.toUpperCase():event.key.length===1?event.key.toUpperCase():event.key);const parts=[];if(event.ctrlKey)parts.push('Ctrl');if(event.altKey)parts.push('Alt');if(event.shiftKey)parts.push('Shift');if(event.metaKey)parts.push('Super');parts.push(key);const value=parts.join('+');shortcut.value=value;draftShortcuts[Number(shortcut.dataset.shortcut)]=value;updateDirtyActionButtons();return;}player.keyDown(event);});
+installShortcutCapture(reportActionError);
+document.addEventListener('keydown',event=>{if(!event.target.closest('.shortcut-input'))player.keyDown(event);});
 document.addEventListener('change',event=>{
  const t=event.target;
  if(t.dataset.historyFilter){historyFilters[t.dataset.historyFilter]=t.value;if(refreshHistoryRail())focusPrecisionSelect($(`[data-history-filter="${t.dataset.historyFilter}"]`));return;}
