@@ -320,7 +320,8 @@ pub fn save_shortcuts(
 ) -> Result<GlobalWorkspace, String> {
     crate::backend::ensure_write_access()?;
     let service = crate::backend::service();
-    if workspace(&service)?.values.shortcuts != expected {
+    let current = service.replay_preferences().map_err(|e| e.to_string())?;
+    if profile_input(Default::default(), current.clone()).shortcuts != expected {
         return Err("Shortcuts changed elsewhere. Reload defaults before saving.".into());
     }
     let overlay = shortcuts.get("overlay").cloned().unwrap_or_default();
@@ -336,7 +337,7 @@ pub fn save_shortcuts(
         });
     }
     service
-        .set_replay_hotkeys(overlay, bindings)
+        .save_replay_hotkeys(&current, overlay, bindings)
         .map_err(|e| e.to_string())?;
     workspace(&service)
 }

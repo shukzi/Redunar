@@ -3,6 +3,7 @@
 mod game;
 pub mod overlay_font;
 pub mod overlay_metrics;
+pub mod shortcut;
 
 pub use game::{
     EffectiveGameProfile, GameCatalog, GameId, GameIdentityError, GameLaunchConfig, GameMatchRule,

@@ -171,19 +171,39 @@ pub(crate) fn set_save_shortcuts(
     let _operation = lock_operations();
     let mut preferences = load_unlocked(state_directory)?;
     validate_hotkeys(&preferences.overlay_shortcut, &bindings)?;
+    validate_supported(&preferences.overlay_shortcut, &bindings)?;
     preferences.save_shortcuts = bindings;
     save_unlocked(state_directory, &preferences)?;
     Ok(preferences)
 }
 
+#[cfg(test)]
 pub(crate) fn set_hotkeys(
     state_directory: &Path,
     overlay_shortcut: String,
     bindings: Vec<ReplayShortcutBinding>,
 ) -> Result<ReplayPreferences, ReplayPreferencesError> {
+    set_hotkeys_if_current(state_directory, None, overlay_shortcut, bindings)
+}
+
+pub(crate) fn set_hotkeys_if_current(
+    state_directory: &Path,
+    expected: Option<&ReplayPreferences>,
+    overlay_shortcut: String,
+    bindings: Vec<ReplayShortcutBinding>,
+) -> Result<ReplayPreferences, ReplayPreferencesError> {
     validate_hotkeys(&overlay_shortcut, &bindings)?;
+    validate_supported(&overlay_shortcut, &bindings)?;
     let _operation = lock_operations();
     let mut preferences = load_unlocked(state_directory)?;
+    if expected.is_some_and(|old| {
+        old.overlay_shortcut != preferences.overlay_shortcut
+            || old.save_shortcuts != preferences.save_shortcuts
+    }) {
+        return Err(ReplayPreferencesError::new(
+            "Shortcuts changed elsewhere. Reload defaults before saving.",
+        ));
+    }
     preferences.overlay_shortcut = overlay_shortcut;
     preferences.save_shortcuts = bindings;
     save_unlocked(state_directory, &preferences)?;
@@ -198,6 +218,7 @@ pub(crate) fn set_overlay_behavior(
     let _operation = lock_operations();
     let mut preferences = load_unlocked(state_directory)?;
     validate_hotkeys(&overlay_shortcut, &preferences.save_shortcuts)?;
+    validate_supported(&overlay_shortcut, &preferences.save_shortcuts)?;
     preferences.overlay_shortcut = overlay_shortcut;
     preferences.close_overlay_on_outside_click = close_on_outside_click;
     save_unlocked(state_directory, &preferences)?;
@@ -292,6 +313,30 @@ fn validate_shortcuts(bindings: &[ReplayShortcutBinding]) -> Result<(), ReplayPr
         if !unique.insert(binding.shortcut.as_str()) {
             return Err(ReplayPreferencesError::new(
                 "Replay save shortcuts must be unique",
+            ));
+        }
+    }
+    Ok(())
+}
+
+// Keep old settings readable so users can correct unsupported bindings.
+pub(crate) fn validate_supported(
+    menu: &str,
+    saves: &[ReplayShortcutBinding],
+) -> Result<(), ReplayPreferencesError> {
+    let mut seen = HashSet::new();
+    for binding in std::iter::once(menu)
+        .chain(saves.iter().map(|b| b.shortcut.as_str()))
+        .filter(|s| !s.is_empty())
+    {
+        let chord = redunar_core::shortcut::chord(binding).map_err(|_| {
+            ReplayPreferencesError::new(
+                "Unsupported shortcut. Use a letter, digit, F1–F12, Tab, Enter or Space.",
+            )
+        })?;
+        if !seen.insert(chord) {
+            return Err(ReplayPreferencesError::new(
+                "Use a different shortcut for each action.",
             ));
         }
     }
@@ -957,5 +1002,27 @@ mod tests {
         .unwrap();
         assert!(set_overlay_behavior(&state, "F8".to_owned(), true).is_err());
         let _ = fs::remove_dir_all(state);
+    }
+
+    #[test]
+    fn shortcut_save_rechecks_snapshot_and_helper_support() {
+        let state = fixture();
+        let old = load(&state).unwrap();
+        set_hotkeys(&state, "Ctrl+T".into(), vec![]).unwrap();
+        assert!(set_hotkeys_if_current(&state, Some(&old), "Ctrl+J".into(), vec![]).is_err());
+        assert!(set_hotkeys(&state, "Ctrl+Up".into(), vec![]).is_err());
+        assert!(
+            set_hotkeys(
+                &state,
+                "Ctrl+T".into(),
+                vec![ReplayShortcutBinding {
+                    duration: ReplayDuration::Seconds30,
+                    shortcut: "control+t".into()
+                }]
+            )
+            .is_err()
+        );
+        assert_eq!(load(&state).unwrap().overlay_shortcut, "Ctrl+T");
+        fs::remove_dir_all(state).unwrap();
     }
 }

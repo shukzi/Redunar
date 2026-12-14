@@ -14,7 +14,7 @@ with WebviewFixture(__file__) as h:
             check(Math.abs(box.left-search.left)<1&&Math.abs(box.right-search.right)<1,'aligned edges');
         }
     """)
-    h.test('Search, arrows and Escape preserve the editor', "const input=q('#game-search');const filter=value=>{input.value=value;input.dispatchEvent(new Event('input',{bubbles:true}));};filter('no such fixture');check(!q('[data-pick-game]')&&q('#library-list [role=status]'),'empty results');filter('');input.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true}));check(document.activeElement===q('[data-pick-game]'),'first game focused');document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));check(q('#game-picker').hidden&&document.activeElement===q('#choose-game'),'closed and restored focus');check(q('#game-profile-editor')===libraryEditor,'same settings');")
+    h.test('Search, arrows and Escape preserve the editor', "const input=q('#game-search');const filter=value=>{input.value=value;input.dispatchEvent(new Event('input',{bubbles:true}));};filter('no such fixture');check(!q('[data-pick-game]')&&q('#library-list [role=status]'),'empty results');filter('');input.click();input.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true}));check(document.activeElement===q('[data-pick-game]'),'first game focused');document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));check(q('#game-picker').hidden&&document.activeElement===q('#choose-game'),'closed and restored focus');check(q('#game-profile-editor')===libraryEditor,'same settings');")
     h.test('Inherited settings are directly editable across all three tabs', """
         check(!q('.profile-inheritance')&&!q('[data-game-field=scale]').disabled,'inherited scale editable');
         check(!q('#scale-value').disabled&&!q('[data-game-field=overlay]').disabled,'exact input and toggle editable');
@@ -97,9 +97,20 @@ with WebviewFixture(__file__) as h:
     h.test('Microphone level edits remain an unsaved game draft', "check(!bridge.calls.some(c=>c.command==='set_microphone_gain'),'no Global gain write');check(q('#microphone-gain').value==='6','draft level retained');check(!q('[data-action=save-game]').disabled,'game draft exists');")
     h.js("click('[data-action=discard-game]');click('[data-game-settings-tab=shortcuts]')");h.pump()
     h.test('Menu binding stays Global while save actions can inherit', "check(!q('[data-game-shortcut=\"0\"]'),'menu not editable per game');check(q('[data-game-shortcut=\"1\"]'),'save shortcut exists');")
-    h.js("const input=q('[data-game-shortcut=\"1\"]');input.dispatchEvent(new KeyboardEvent('keydown',{key:'J',ctrlKey:true,bubbles:true}));input.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));")
+    h.test('Tab navigates until the user starts recording', """
+        const input=q('[data-game-shortcut]');
+        const press=key=>input.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}));
+        input.focus();
+        const previous=input.value;
+        check(press('Tab')&&input.value===previous,'focus alone permits Tab');
+        check(!press('Enter')&&!press('Tab')&&input.value==='Tab','capture Tab');
+        check(press('Tab')&&input.value==='Tab','navigation resumes');
+        input.click();press('Escape');check(input.value==='Tab','cancel preserves binding');
+        input.click();press('Delete');check(input.value==='','clear binding');
+    """)
+    h.js("const input=q('[data-game-shortcut=\"1\"]');input.click();input.dispatchEvent(new KeyboardEvent('keydown',{key:'J',ctrlKey:true,bubbles:true}));input.click();input.dispatchEvent(new KeyboardEvent('keydown',{key:'Delete',bubbles:true}));")
     h.test('Returning an inherited empty shortcut to empty clears Save', "check(q('.game-save-bar').hidden,'binding revert restores inheritance');")
-    h.js("const input=q('[data-game-shortcut=\"1\"]');input.dispatchEvent(new KeyboardEvent('keydown',{key:'J',ctrlKey:true,shiftKey:true,bubbles:true}));")
+    h.js("const input=q('[data-game-shortcut=\"1\"]');input.click();input.dispatchEvent(new KeyboardEvent('keydown',{key:'J',ctrlKey:true,shiftKey:true,bubbles:true}));")
     h.test('A save binding becomes an explicit game override', "check(q('[data-game-shortcut=\"1\"]').value==='Ctrl+Shift+J','binding captured');check(!q('.game-setting-source'),'shortcut row matches Global');")
     h.js("click('[data-action=save-game]')");h.pump(350)
     h.test('Untouched bindings remain live Global inheritance', "const value=bridge.calls.filter(c=>c.command==='save_game_profile').at(-1).args.values;check(value.save15==='Ctrl+Shift+J','custom binding saved');check(value.save30===null,'other action inherited');check(!('overlayShortcut' in value),'menu cannot be overridden');")
@@ -144,6 +155,14 @@ with WebviewFixture(__file__) as h:
         check(!q('.feature-warning'),'no capture warning on shortcuts');
     """)
     h.route('global')
+    h.test('A pending helper does not announce activation', """
+        click('[data-global-tab=shortcuts]');
+        const shortcut=q('[data-shortcut]');
+        shortcut.click();
+        shortcut.dispatchEvent(new KeyboardEvent('keydown',{key:'F10',ctrlKey:true,bubbles:true}));
+        bridge.startingShortcuts=true;click('[data-action=save-global]');
+    """)
+    h.wait_for("q('#toast').textContent.includes('Starting the shortcut helper')")
     h.test('Global tabs omit the availability strip and keep direct editing', """
         for(const tab of ['overlay','replay','shortcuts']){
             click('[data-global-tab='+tab+']');

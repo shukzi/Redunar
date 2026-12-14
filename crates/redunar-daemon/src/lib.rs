@@ -220,6 +220,15 @@ impl Default for RedunarService {
     }
 }
 
+// An inherited binding and a game override can conflict even when each
+// file passes its own revision check. Serialize validation through publication.
+static PROFILE_BINDINGS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+fn binding_update() -> std::sync::MutexGuard<'static, ()> {
+    PROFILE_BINDINGS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 impl RedunarService {
     #[must_use]
     pub fn with_state_directory(state_directory: impl Into<PathBuf>) -> Self {
@@ -1018,6 +1027,7 @@ impl RedunarService {
         &self,
         bindings: Vec<ReplayShortcutBinding>,
     ) -> Result<ReplayPreferences, ReplayPreferencesError> {
+        let _update = binding_update();
         let mut candidate = self.replay_preferences()?;
         candidate.save_shortcuts.clone_from(&bindings);
         self.validate_profile_hotkeys(&candidate)?;
@@ -1038,12 +1048,31 @@ impl RedunarService {
         overlay_shortcut: String,
         bindings: Vec<ReplayShortcutBinding>,
     ) -> Result<ReplayPreferences, ReplayPreferencesError> {
-        let mut candidate = self.replay_preferences()?;
+        let current = self.replay_preferences()?;
+        self.save_replay_hotkeys(&current, overlay_shortcut, bindings)
+    }
+
+    /// Save bindings only if the caller's snapshot still matches.
+    ///
+    /// # Errors
+    /// Reports conflicting changes, invalid bindings and persistence failures.
+    pub fn save_replay_hotkeys(
+        &self,
+        expected: &ReplayPreferences,
+        overlay_shortcut: String,
+        bindings: Vec<ReplayShortcutBinding>,
+    ) -> Result<ReplayPreferences, ReplayPreferencesError> {
+        let _update = binding_update();
+        let mut candidate = expected.clone();
         candidate.overlay_shortcut.clone_from(&overlay_shortcut);
         candidate.save_shortcuts.clone_from(&bindings);
         self.validate_profile_hotkeys(&candidate)?;
-        let preferences =
-            replay_preferences::set_hotkeys(&self.state_directory, overlay_shortcut, bindings)?;
+        let preferences = replay_preferences::set_hotkeys_if_current(
+            &self.state_directory,
+            Some(expected),
+            overlay_shortcut,
+            bindings,
+        )?;
         self.publish_replay_preferences(&preferences);
         Ok(preferences)
     }
@@ -1057,7 +1086,11 @@ impl RedunarService {
             .map_err(|error| ReplayPreferencesError::new(error.to_string()))?
             .games
         {
-            profile_preferences::resolve(&game.profile, candidate.clone())?;
+            let effective = profile_preferences::resolve(&game.profile, candidate.clone())?;
+            replay_preferences::validate_supported(
+                &effective.overlay_shortcut,
+                &effective.save_shortcuts,
+            )?;
         }
         Ok(())
     }
@@ -1074,6 +1107,7 @@ impl RedunarService {
         overlay_shortcut: String,
         close_on_outside_click: bool,
     ) -> Result<ReplayPreferences, ReplayPreferencesError> {
+        let _update = binding_update();
         let mut candidate = self.replay_preferences()?;
         candidate.overlay_shortcut.clone_from(&overlay_shortcut);
         self.validate_profile_hotkeys(&candidate)?;
