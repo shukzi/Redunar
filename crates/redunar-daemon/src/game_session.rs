@@ -367,6 +367,7 @@ impl ProductionGameSessionCoordinator {
     ) -> Result<bool, ReplayRuntimeError> {
         let runtime = self.inner.replay.status();
         let ready = runtime.phase == ReplayPhase::Buffering
+            && runtime.last_failure != Some(crate::ReplayFailure::StorageFull)
             && runtime.buffered_duration_ns >= 1_000_000_000;
         let (save, closed) = {
             let mut menu = lock_unpoisoned(&self.inner.replay_menu);
@@ -1041,6 +1042,14 @@ impl ProductionGameSessionCoordinator {
         // Observe only committed saves; accepted requests and failures do not
         // emit success, and a telemetry write failure is retried next poll.
         let _ = self.publish_replay_saved_notice();
+        let full =
+            self.inner.replay.status().last_failure == Some(crate::ReplayFailure::StorageFull);
+        if let Some(capture) = lock_unpoisoned(&self.inner.state).capture.as_ref() {
+            let _ = capture.set_storage_warning(full);
+        }
+        if full {
+            self.inner.replay.refresh_capacity();
+        }
         self.flush_completed_clip_attribution();
         let mut state = lock_unpoisoned(&self.inner.state);
         let disposition = state

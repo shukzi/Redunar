@@ -20,7 +20,7 @@ with WebviewFixture(__file__) as harness:
     extra=r"""
     bridge.idle=true;bridge.automaticUpdates=false;bridge.pendingMetadata=[];
     bridge.previewEntry={mounted:null,firstRequest:null};
-    if(location.search==='?replay-entry')bridge.clips=Array.from({length:8},(_,i)=>({file_name:`cached-${i}.mkv`,bytes:68000000,modified_unix_ns:'1789300000000000000',game_name:null,favorite:false}));
+    if(location.search==='?replay-entry')bridge.clips=Array.from({length:8},(_,i)=>({identity:`cached-${i}`,file_name:`cached-${i}.mkv`,bytes:68000000,modified_unix_ns:'1789300000000000000',game_name:null,favorite:false}));
     new MutationObserver(()=>{
      if(bridge.previewEntry.mounted===null&&(q('.recent-captures')||q('.clip-list')))bridge.previewEntry.mounted=performance.now();
     }).observe(document,{childList:true,subtree:true});
@@ -56,7 +56,7 @@ with WebviewFixture(__file__) as harness:
         route('replay');pump(1000)
         test('Replay and inventory refresh reuse unchanged thumbnails',"check(qa('.thumbnail img').length===3,'all card images retained');window.reads=thumbnails();click('[data-action=reload-clips]');")
         pump(1100)
-        test('Reloading unchanged inventory keeps cached images',"check(qa('.thumbnail img').length===3,'images retained after refresh');check(thumbnails()===reads,'unchanged files not requested again');bridge.clips[0].bytes++;click('[data-action=reload-clips]');")
+        test('Reloading unchanged inventory keeps cached images',"check(qa('.thumbnail img').length===3,'images retained after refresh');check(thumbnails()===reads,'unchanged files not requested again');bridge.clips[0].identity='same-size-replacement';click('[data-action=reload-clips]');")
         pump(1300)
         test('Changed clip identity requests a fresh preview only for that clip',"check(thumbnails()===reads+1,'one invalidated clip');check(qa('.thumbnail img').length===3,'fresh preview visible');check(bridge.errors.length===0,bridge.errors.join('; '));")
         overview_timing=json.loads(js('return JSON.stringify(bridge.previewEntry)'))

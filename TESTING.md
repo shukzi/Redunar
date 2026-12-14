@@ -77,6 +77,11 @@ preservation, polling, overlay settings, playback controls, and unavailable
 states. Inspect the effective stylesheet order and the actual built resources.
 Do not use synthetic values as native measurements.
 
+The `replay-inventory` suite checks same-name replacements, read-only imports,
+session shortcuts and recovery after a storage warning. Rust fixtures inject
+a free-space shortage into disk and RAM saves and verify that recording
+continues until space returns.
+
 The `game-profile` WebKit suite checks per-setting inheritance, saved and cleared
 shortcuts, Global-only controls, microphone drafts, Save/Discard, and responsive
 layout against the built production frontend. It checks direct editing of inherited

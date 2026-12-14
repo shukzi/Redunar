@@ -115,6 +115,14 @@ impl ProductionReplayRuntime {
     pub fn status(&self) -> ReplayRuntimeStatus {
         let mut state = lock_unpoisoned(&self.inner);
         let mut status = state.status;
+        if status.phase == ReplayPhase::Buffering
+            && state
+                .pipeline
+                .as_ref()
+                .is_some_and(|p| p.clip_store().blocked())
+        {
+            status.last_failure = Some(ReplayFailure::StorageFull);
+        }
         let spool_stats = state
             .pipeline
             .as_ref()
@@ -444,6 +452,15 @@ impl ProductionReplayRuntime {
                 "Instant Replay is stopping or finishing a save",
             ));
         }
+        if state
+            .pipeline
+            .as_ref()
+            .is_some_and(|p| p.clip_store().blocked())
+        {
+            return Err(ReplayRuntimeError::new(
+                "Replay storage is full. Free space to resume saving.",
+            ));
+        }
         let job = self.prepare_save(&mut state, duration)?;
         crate::diagnostic_log::log(&format!(
             "Replay event=save_requested seconds={}",
@@ -464,6 +481,10 @@ impl ProductionReplayRuntime {
                             .as_ref()
                             .is_some_and(|pipeline| !pipeline.disk_history_available());
                         if state.status.phase == ReplayPhase::Saving
+                            && !state
+                                .pipeline
+                                .as_ref()
+                                .is_some_and(|p| p.clip_store().blocked())
                             && !state.stopping
                             && disk_unavailable
                         {
@@ -503,7 +524,15 @@ impl ProductionReplayRuntime {
                         // healthy rolling history or force the counter to zero.
                         crate::log_op!("Redunar could not save the Replay clip: {error}");
                         state.status.phase = ReplayPhase::Buffering;
-                        state.status.last_failure = Some(ReplayFailure::StorageFailed);
+                        state.status.last_failure = if state
+                            .pipeline
+                            .as_ref()
+                            .is_some_and(|p| p.clip_store().blocked())
+                        {
+                            None
+                        } else {
+                            Some(ReplayFailure::StorageFailed)
+                        };
                     }
                     Ok(_) | Err(_) => {}
                 }
@@ -647,6 +676,20 @@ impl ProductionReplayRuntime {
                 }
                 Err(ReplayRuntimeError::new(error.to_string()))
             }
+        }
+    }
+
+    // Only the native supervisor probes a blocked store. Never hold the
+    // capture lock while reading the directory or querying free space.
+    pub(crate) fn refresh_capacity(&self) {
+        let store = lock_unpoisoned(&self.inner)
+            .pipeline
+            .as_ref()
+            .map(ReplayHardwarePipeline::clip_store)
+            .filter(|s| s.blocked())
+            .cloned();
+        if let Some(store) = store {
+            store.refresh_capacity();
         }
     }
 

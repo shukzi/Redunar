@@ -161,6 +161,35 @@ with WebviewFixture(__file__) as harness:
         add_clip('redunar-first-after-empty.mp4', 13)
         wait_for("qa('[data-clip]').length===1")
         test('The first arrival into an empty collection also gets the approved fade', "check(bridge.clipMotion.some(m=>m.clip==='redunar-first-after-empty.mp4'&&m.duration===180),'empty-list arrival fades');")
+        js("""
+            window.oldVideo=q('#clip-video');
+            bridge.clips[0].identity='changed';bridge.clips[0].imported=true;
+            click('[data-action=reload-clips]');
+        """)
+        wait_for("q('#clip-video')&&q('#clip-video')!==oldVideo")
+        test('A same-name replacement loads again and imports stay read-only', """
+            check(q('[data-action=compress-selected-clip]')&&!q('[data-action=delete-selected-clip]'),'derived export only');
+            check(!q('[data-action=edit-clip-filename]')&&!q('[data-action=favorite-selected-clip]'),'no file changes');
+            bridge.replayRuntime={phase:'Buffering',storage_full:true,can_save:false,completed_save_revision:13,failure:'Replay storage is full.',save_shortcuts:{300:'Ctrl+J'}};
+            window.dispatchEvent(new Event('focus'));
+        """)
+        wait_for("q('[data-action=save-replay]').disabled&&q('#toast').textContent.includes('storage is full')")
+        test('The active session supplies the shortcut while saves are paused', """
+            q('#save-duration').value='300';q('#save-duration').dispatchEvent(new Event('change',{bubbles:true}));
+            check(q('#save-replay-shortcut').textContent==='Ctrl+J','game binding shown');
+            bridge.replayRuntime={phase:'Buffering',can_save:true,completed_save_revision:13,save_shortcuts:{}};
+            window.dispatchEvent(new Event('focus'));
+        """)
+        wait_for("!q('[data-action=save-replay]').disabled&&q('#save-replay-shortcut').hidden")
+        harness.route('global')
+        js("click('[data-global-tab=replay]');bridge.failClips=true;click('[data-action=change-replay-folder]')")
+        js("q('#replay-folder-form [name=parent]').value='/tmp/fixture-folder';click('#replay-folder-form [type=submit]')")
+        wait_for("!q('#dialog').open")
+        harness.route('replay')
+        test('Changing folders hides the old inventory even when the new read fails', """
+            check(!q('[data-clip]')&&!q('#clip-video'),'previous folder cleared');
+            check(q('.replay-empty-state').textContent.includes('Clips unavailable'),'retry message');
+        """)
         (ARTIFACTS/'replay-inventory-checks.json').write_text(json.dumps(checks,indent=2)+'\n')
         print(json.dumps({'checks':len(checks),'artifacts':str(ARTIFACTS)}))
     finally:

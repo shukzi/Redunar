@@ -283,8 +283,8 @@ pub struct OverlayHardwareTelemetry {
     pub opacity_percent: u8,
     pub scale_percent: u8,
     pub edge_spacing_px: Option<u8>,
-    /// Monotonic daemon event edge for a durably committed Replay clip.
-    /// Zero means no clip has completed in this capture session.
+    /// The high bit signals low storage. Otherwise a nonzero counter marks
+    /// a completed save. Zero clears the notice.
     pub replay_saved_revision: u16,
     /// None preserves launch visibility; Some is a session-only override.
     pub metrics_visible: Option<bool>,

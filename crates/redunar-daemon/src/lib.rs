@@ -772,6 +772,9 @@ impl RedunarService {
         let ledger = replay_clip_games::games(&self.state_directory);
         let sessions = session_history::load(&self.state_directory).unwrap_or_default();
         for clip in &mut clips {
+            if clip.imported {
+                continue;
+            }
             clip.game_name =
                 replay_clip_games::resolve(&clip.original_file_name, &ledger, &sessions);
         }

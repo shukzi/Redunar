@@ -66,6 +66,8 @@ pub struct ReplayRuntimeDto {
     backend_ready: bool,
     recorder_health: String,
     can_save: bool,
+    storage_full: bool,
+    save_shortcuts: std::collections::HashMap<u16, String>,
     failure: Option<String>,
     unavailable_reason: Option<String>,
     pending_reason: Option<String>,
@@ -190,7 +192,15 @@ pub fn replay_runtime_status() -> Result<ReplayRuntimeDto, String> {
         completed_save_revision: status.completed_save_revision,
         backend_ready: status.backend_readiness.validation_allowed(),
         recorder_health: format!("{:?}", status.recorder_health),
+        storage_full: status.last_failure == Some(redunar_daemon::ReplayFailure::StorageFull),
+        save_shortcuts: coordinator
+            .effective_replay_preferences()
+            .save_shortcuts
+            .into_iter()
+            .map(|b| (b.duration.seconds(), b.shortcut))
+            .collect(),
         can_save: status.phase == redunar_daemon::ReplayPhase::Buffering
+            && status.last_failure != Some(redunar_daemon::ReplayFailure::StorageFull)
             && status.recorder_health == redunar_daemon::ReplayRecorderHealth::Healthy
             && status.buffered_duration_ns >= 1_000_000_000,
         failure: status.last_failure.map(replay_failure_copy),
@@ -219,6 +229,7 @@ fn replay_failure_copy(failure: redunar_daemon::ReplayFailure) -> String {
             "Replay could not package the recorded video. Relaunch the game to restart recording."
                 .into()
         }
+        ReplayFailure::StorageFull => "Replay storage is full. Free space to resume saving. Your recordings are safe.".into(),
         ReplayFailure::StorageFailed => {
             "The replay could not be saved. Check the replay folder and free disk space.".into()
         }
@@ -374,12 +385,12 @@ pub async fn save_replay(duration_seconds: u16) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub fn delete_replay_clip(file_name: String) -> Result<(), String> {
-    crate::backend::ensure_write_access()?;
-    crate::backend::service()
-        .delete_replay_clip(&file_name)
-        .map(|_| ())
-        .map_err(|error| error.to_string())
+pub async fn delete_replay_clip(
+    file_name: String,
+    exports: tauri::State<'_, crate::clip_export::ClipExports>,
+) -> Result<(), String> {
+    // Older clients get the same recoverable action and export guard.
+    crate::clip_details::move_replay_clips_to_trash(vec![file_name], exports).await
 }
 
 #[tauri::command]

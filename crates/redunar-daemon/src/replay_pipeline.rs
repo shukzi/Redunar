@@ -107,6 +107,10 @@ pub struct ReplayHardwarePipeline {
 }
 
 impl ReplayHardwarePipeline {
+    pub(crate) fn clip_store(&self) -> &ReplayClipStore {
+        &self.store
+    }
+
     /// Connect one already-created hardware backend to bounded daemon state.
     ///
     /// # Errors

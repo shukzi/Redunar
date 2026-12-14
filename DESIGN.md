@@ -347,9 +347,11 @@ The clip rail ends with a slim capacity bar and free-space label. Whole-drive
 usage and recording size remain available in accessible details; low-space and
 exceeded-budget warnings remain visible when applicable. Playback and trimming
 share one filmstrip scrubber so the player does not present a second seek track.
-The selected clip has five direct 40px icon actions: Edit filename, Favorite,
+A selected Redunar recording has five direct 40px icon actions: Edit filename, Favorite,
 Compress, Open externally, and Move to trash bin. Existing confirmations and
-export behavior apply. The playback percentage field sits beside the transport
+export behavior apply. Imported clips support playback, trimming, compression,
+export and external opening. Their source files remain read-only.
+The playback percentage field sits beside the transport
 buttons, before the speaker and volume slider; Play, Back, and Forward share
 its 40px height. Rail cards enlarge by 1.2% around their center on hover without
 shifting position.
@@ -362,6 +364,10 @@ Inactive Replay guidance explains that a supported game must be started.
 Recording mode supports 60 FPS and Variable FPS. Variable mode follows
 accepted game presents within hardware and resource limits; it is not a
 display-scanout measurement.
+
+At the storage limit, the app and overlay explain why saving paused. Replay
+keeps buffering while supported. Saving resumes when enough space is available.
+The Replay button shows the active session’s saved shortcut.
 
 The MKV/MP4 choice applies to future saves. Menu and save shortcuts may be
 cleared. The microphone toggle and recording level are separate from system

@@ -39,6 +39,9 @@ static STORE_OPERATIONS: Mutex<()> = Mutex::new(());
 pub struct ReplayClipStore {
     directory: PathBuf,
     name_prefix: Option<String>,
+    // Save workers reopen the store for each duration. Share only the
+    // capacity signal. The final check still runs under the store lock.
+    blocked_bytes: std::sync::Arc<AtomicU64>,
     maximum_clip_bytes: u64,
     storage_limit_bytes: u64,
     #[cfg(test)]
@@ -55,12 +58,13 @@ pub struct StoredReplayClip {
     pub bytes_removed_for_quota: u64,
 }
 
-/// One regular clip owned by the dedicated Redunar replay store.
-///
-/// `file_name` is the stable, directory-local identifier accepted by
-/// [`ReplayClipStore::delete_clip`]. It can never contain a path separator.
+/// One regular clip in the dedicated Replay folder. A filename can identify
+/// a playback source without granting permission to change it.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ReplayClipEntry {
+    /// Imported clips allow playback and export only.
+    pub imported: bool,
+    pub identity: String,
     pub file_name: String,
     pub path: PathBuf,
     pub bytes: u64,
@@ -116,25 +120,14 @@ impl Error for ReplayStoreError {}
 
 #[derive(Debug)]
 struct OwnedClip {
+    imported: bool,
+    identity: String,
     path: PathBuf,
     bytes: u64,
     modified: SystemTime,
     original_file_name: String,
     favorite: bool,
     trashed: bool,
-}
-
-impl OwnedClip {
-    fn generated(path: PathBuf, bytes: u64, modified: SystemTime) -> Self {
-        Self {
-            original_file_name: path.file_name().unwrap().to_string_lossy().into_owned(),
-            favorite: false,
-            trashed: false,
-            path,
-            bytes,
-            modified,
-        }
-    }
 }
 
 impl ReplayClipStore {
@@ -145,8 +138,7 @@ impl ReplayClipStore {
 
     /// Ensure one clip can be assembled without consuming the filesystem's
     /// fixed safety reserve. This check happens immediately before writing;
-    /// quota cleanup is not allowed to assume unrelated free space will
-    /// appear later.
+    /// existing clips are never removed to make room.
     ///
     /// # Errors
     ///
@@ -183,6 +175,8 @@ impl ReplayClipStore {
         validate_store(&self.directory)?;
         let available = self.available_filesystem_bytes()?;
         if !has_required_free_space(available, expected_clip_bytes) {
+            self.blocked_bytes
+                .store(expected_clip_bytes, Ordering::Release);
             return Err(ReplayStoreError::new(
                 "not enough free space to save Replay while preserving the 512 MiB safety reserve",
             ));
@@ -242,8 +236,7 @@ impl ReplayClipStore {
     /// Open or initialize one daemon-owned replay directory.
     ///
     /// A pre-existing non-empty directory without Redunar's exact ownership
-    /// marker is rejected. This prevents quota cleanup from ever claiming an
-    /// arbitrary user directory.
+    /// marker is rejected so import discovery stays inside a verified store.
     ///
     /// # Errors
     ///
@@ -285,6 +278,7 @@ impl ReplayClipStore {
         Ok(Self {
             directory,
             name_prefix: None,
+            blocked_bytes: std::sync::Arc::default(),
             maximum_clip_bytes: budget.maximum_ring_bytes,
             storage_limit_bytes: budget.storage_limit_bytes,
             #[cfg(test)]
@@ -297,6 +291,7 @@ impl ReplayClipStore {
         budget: ReplayBudget,
     ) -> Result<Self, ReplayStoreError> {
         let mut store = Self::open_existing(self.directory.clone(), budget)?;
+        store.blocked_bytes.clone_from(&self.blocked_bytes);
         store.name_prefix.clone_from(&self.name_prefix);
         #[cfg(test)]
         let store = {
@@ -307,8 +302,36 @@ impl ReplayClipStore {
         Ok(store)
     }
 
-    /// Save one finalized Matroska container and enforce the configured
-    /// Redunar-owned clip quota after its durable commit.
+    pub(crate) fn blocked(&self) -> bool {
+        self.blocked_bytes.load(Ordering::Acquire) > 0
+    }
+
+    pub(crate) fn refresh_capacity(&self) {
+        let needed = self.blocked_bytes.load(Ordering::Acquire);
+        if needed == 0 {
+            return;
+        }
+        let _operation = store_operation();
+        if validate_store(&self.directory).is_err() {
+            return;
+        }
+        // The supervisor polls while space is low. Only finite budgets
+        // need an inventory, and only once the filesystem has room.
+        if self
+            .available_filesystem_bytes()
+            .is_ok_and(|free| has_required_free_space(free, needed))
+            && (self.storage_limit_bytes == u64::MAX
+                || scan_owned_clips(&self.directory).is_ok_and(|clips| {
+                    check_capacity(&clips, self.storage_limit_bytes, needed).is_ok()
+                }))
+        {
+            let _ =
+                self.blocked_bytes
+                    .compare_exchange(needed, 0, Ordering::AcqRel, Ordering::Acquire);
+        }
+    }
+
+    /// Save one finalized Matroska container if it fits beside existing clips.
     ///
     /// # Errors
     ///
@@ -581,7 +604,7 @@ impl ReplayClipStore {
     /// List regular Redunar-owned clips, newest first.
     ///
     /// The ownership marker and fixed directory-entry bound are revalidated
-    /// on every call. Unknown files and symlinks are never returned.
+    /// on every call. Imported videos are read-only. Links are excluded.
     ///
     /// # Errors
     ///
@@ -594,7 +617,7 @@ impl ReplayClipStore {
     fn inventory_state(&self, trashed: bool) -> Result<Vec<ReplayClipEntry>, ReplayStoreError> {
         let _operation = store_operation();
         validate_store(&self.directory)?;
-        let mut clips = scan_owned_clips(&self.directory)?;
+        let mut clips = scan_clips(&self.directory, !trashed)?;
         clips.sort_by(|left, right| {
             right
                 .modified
@@ -617,6 +640,8 @@ impl ReplayClipStore {
                     .unwrap_or_default()
                     .as_nanos();
                 Ok(ReplayClipEntry {
+                    imported: clip.imported,
+                    identity: clip.identity,
                     file_name,
                     path: clip.path,
                     bytes: clip.bytes,
@@ -753,6 +778,8 @@ impl ReplayClipStore {
             ));
         }
         let entry = ReplayClipEntry {
+            imported: false,
+            identity: clip_identity(&metadata),
             file_name: file_name.to_owned(),
             path: path.clone(),
             bytes: metadata.len(),
@@ -872,7 +899,7 @@ impl ReplayClipStore {
             }
         };
         let _operation = store_operation();
-        let mut owned = match validate_store(&self.directory)
+        let owned = match validate_store(&self.directory)
             .and_then(|()| scan_owned_clips(&self.directory))
         {
             Ok(clips) => clips,
@@ -882,30 +909,17 @@ impl ReplayClipStore {
                 return Err(error);
             }
         };
-        if preserve_existing {
-            let used_bytes = match owned.iter().try_fold(0_u64, |total, clip| {
-                total
-                    .checked_add(clip.bytes)
-                    .ok_or_else(|| ReplayStoreError::new("replay store size overflows"))
-            }) {
-                Ok(bytes) => bytes,
-                Err(error) => {
-                    drop(temporary);
-                    let _ = fs::remove_file(&temporary_path);
-                    return Err(error);
+        let remaining = match check_capacity(&owned, self.storage_limit_bytes, bytes) {
+            Ok(remaining) => remaining,
+            Err(error) => {
+                if !preserve_existing {
+                    self.blocked_bytes.store(bytes, Ordering::Release);
                 }
-            };
-            if match used_bytes.checked_add(bytes) {
-                Some(total) => total > self.storage_limit_bytes,
-                None => true,
-            } {
                 drop(temporary);
                 let _ = fs::remove_file(&temporary_path);
-                return Err(ReplayStoreError::new(
-                    "trimmed clip does not fit without removing an existing replay",
-                ));
+                return Err(error);
             }
-        }
+        };
         if let Err(error) = temporary.sync_all() {
             drop(temporary);
             let _ = fs::remove_file(&temporary_path);
@@ -928,51 +942,32 @@ impl ReplayClipStore {
             ))
         })?;
 
-        let metadata = fs::symlink_metadata(&destination)
-            .map_err(|error| io_error("could not inspect committed replay clip", &error))?;
-        owned.push(OwnedClip::generated(
-            destination.clone(),
-            bytes,
-            metadata.modified().unwrap_or(UNIX_EPOCH),
-        ));
-        let (clips_removed_for_quota, bytes_removed_for_quota) = if preserve_existing {
-            (0, 0)
-        } else {
-            enforce_quota(
-                &self.directory,
-                &mut owned,
-                self.storage_limit_bytes,
-                Some(&destination),
-            )
-            .map_err(|error| {
-                ReplayStoreError::owned(format!(
-                    "replay clip saved but quota cleanup failed: {error}; clip={}",
-                    destination.display()
-                ))
-            })?
-        };
-
+        if !preserve_existing {
+            self.blocked_bytes
+                .store(u64::from(remaining == 0), Ordering::Release);
+        }
         Ok(StoredReplayClip {
             path: destination,
             original_file_name,
             bytes,
-            clips_removed_for_quota,
-            bytes_removed_for_quota,
+            clips_removed_for_quota: 0,
+            bytes_removed_for_quota: 0,
         })
     }
 
-    /// Re-apply the quota only to owned regular clips, including readable
-    /// names authorized by inode-bound labels. Unknown files and symlinks are ignored.
+    /// Check the quota without changing any recordings.
     ///
     /// # Errors
-    ///
-    /// Returns [`ReplayStoreError`] when ownership validation, scanning, or a
-    /// required deletion fails.
+    /// Reports inaccessible stores and limits that have already been exceeded.
     pub fn enforce_quota(&self) -> Result<(u32, u64), ReplayStoreError> {
         let _operation = store_operation();
         validate_store(&self.directory)?;
-        let mut owned = scan_owned_clips(&self.directory)?;
-        enforce_quota(&self.directory, &mut owned, self.storage_limit_bytes, None)
+        check_capacity(
+            &scan_owned_clips(&self.directory)?,
+            self.storage_limit_bytes,
+            0,
+        )?;
+        Ok((0, 0))
     }
 
     fn open_with_limits(
@@ -983,9 +978,12 @@ impl ReplayClipStore {
         validate_store_configuration(&directory, maximum_clip_bytes, storage_limit_bytes)?;
         let _operation = store_operation();
         initialize_store(&directory)?;
+        let full = scan_owned_clips(&directory)
+            .is_ok_and(|clips| check_capacity(&clips, storage_limit_bytes, 1).is_err());
         Ok(Self {
             directory,
             name_prefix: None,
+            blocked_bytes: AtomicU64::new(u64::from(full)).into(),
             maximum_clip_bytes,
             storage_limit_bytes,
             #[cfg(test)]
@@ -1349,7 +1347,66 @@ fn owned_metadata(directory: &Path, name: &str) -> Result<(fs::Metadata, Label),
     }
 }
 
+impl ReplayClipEntry {
+    #[must_use]
+    pub fn matches_file(&self, meta: &fs::Metadata) -> bool {
+        meta.is_file() && meta.nlink() == 1 && self.identity == clip_identity(meta)
+    }
+}
+
+fn clip_identity(meta: &fs::Metadata) -> String {
+    use std::hash::{Hash, Hasher};
+    let mut hash = std::collections::hash_map::DefaultHasher::new();
+    (
+        meta.dev(),
+        meta.ino(),
+        meta.len(),
+        meta.mtime(),
+        meta.mtime_nsec(),
+        meta.ctime(),
+        meta.ctime_nsec(),
+    )
+        .hash(&mut hash);
+    format!("{:016x}", hash.finish())
+}
+
 fn scan_owned_clips(directory: &Path) -> Result<Vec<OwnedClip>, ReplayStoreError> {
+    scan_clips(directory, false)
+}
+
+fn import_candidate(name: &str) -> bool {
+    !name.starts_with('.')
+        && !name.chars().any(char::is_control)
+        && Path::new(name)
+            .extension()
+            .and_then(OsStr::to_str)
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("mp4") || ext.eq_ignore_ascii_case("mkv"))
+}
+
+// Only inspect container signatures during discovery. Playback probes streams
+// on the opened file and exports always create a new destination.
+fn has_video_header(path: &Path, meta: &fs::Metadata) -> bool {
+    let Ok(mut file) = OpenOptions::new()
+        .read(true)
+        .custom_flags(nix::libc::O_NOFOLLOW | nix::libc::O_NONBLOCK)
+        .open(path)
+    else {
+        return false;
+    };
+    if !file.metadata().is_ok_and(|opened| {
+        opened.is_file()
+            && opened.nlink() == 1
+            && opened.dev() == meta.dev()
+            && opened.ino() == meta.ino()
+    }) {
+        return false;
+    }
+    let mut header = [0; 8];
+    file.read_exact(&mut header).is_ok()
+        && (header[..4] == MATROSKA_MAGIC || header[4..] == MP4_FILE_TYPE_BOX)
+}
+
+fn scan_clips(directory: &Path, include_imports: bool) -> Result<Vec<OwnedClip>, ReplayStoreError> {
     let mut clips = Vec::new();
     let trash = labels::load_from(directory, trash::FILE)
         .map_err(|e| io_error("could not read Replay trash bin", &e))?;
@@ -1367,17 +1424,27 @@ fn scan_owned_clips(directory: &Path) -> Result<Vec<OwnedClip>, ReplayStoreError
         let entry = entry.map_err(|error| io_error("could not scan replay store", &error))?;
         let file_name = entry.file_name();
         let name = file_name.to_str().unwrap_or_default();
-        if !is_owned_clip_name(&file_name) && !labels.contains_key(name) {
+        if !(is_owned_clip_name(&file_name)
+            || labels.contains_key(name)
+            || include_imports && import_candidate(name))
+        {
             continue;
         }
         let metadata = fs::symlink_metadata(entry.path())
             .map_err(|error| io_error("could not inspect replay clip", &error))?;
         if metadata.file_type().is_file() && metadata.nlink() == 1 {
             let label = labels.get(name).filter(|l| l.matches(&metadata));
-            if !is_owned_clip_name(&file_name) && label.is_none() {
+            let imported = !is_owned_clip_name(&file_name) && label.is_none();
+            if imported
+                && !(include_imports
+                    && import_candidate(name)
+                    && has_video_header(&entry.path(), &metadata))
+            {
                 continue;
             }
             clips.push(OwnedClip {
+                imported,
+                identity: clip_identity(&metadata),
                 path: entry.path(),
                 bytes: metadata.len(),
                 modified: metadata.modified().unwrap_or(UNIX_EPOCH),
@@ -1403,54 +1470,26 @@ pub(crate) fn is_owned_clip_name(name: &OsStr) -> bool {
     let Some(middle) = middle else {
         return false;
     };
-    let mut fields = middle.split('-');
-    fields
-        .by_ref()
-        .take(3)
+    if middle.split('-').count() != 3 {
+        return false;
+    }
+    middle
+        .split('-')
         .all(|field| !field.is_empty() && field.bytes().all(|byte| byte.is_ascii_digit()))
-        && fields.next().is_none()
 }
 
-fn enforce_quota(
-    directory: &Path,
-    clips: &mut Vec<OwnedClip>,
-    storage_limit_bytes: u64,
-    protected: Option<&Path>,
-) -> Result<(u32, u64), ReplayStoreError> {
-    clips.sort_by(|left, right| {
-        let left_is_protected = protected.is_some_and(|path| left.path == path);
-        let right_is_protected = protected.is_some_and(|path| right.path == path);
-        left_is_protected.cmp(&right_is_protected).then_with(|| {
-            left.modified
-                .cmp(&right.modified)
-                .then_with(|| left.path.file_name().cmp(&right.path.file_name()))
+fn check_capacity(
+    clips: &[OwnedClip],
+    limit: u64,
+    requested: u64,
+) -> Result<u64, ReplayStoreError> {
+    clips
+        .iter()
+        .try_fold(limit, |left, clip| left.checked_sub(clip.bytes))
+        .and_then(|left| left.checked_sub(requested))
+        .ok_or_else(|| {
+            ReplayStoreError::new("Replay storage is full. Free space to save another clip.")
         })
-    });
-    let mut total = clips.iter().try_fold(0_u64, |total, clip| {
-        total
-            .checked_add(clip.bytes)
-            .ok_or_else(|| ReplayStoreError::new("replay store size overflows"))
-    })?;
-    let mut removed = 0_u32;
-    let mut removed_bytes = 0_u64;
-    for clip in clips {
-        if total <= storage_limit_bytes {
-            break;
-        }
-        let metadata = fs::symlink_metadata(&clip.path)
-            .map_err(|error| io_error("could not inspect old replay clip", &error))?;
-        thumbnails::remove(directory, &metadata)?;
-        fs::remove_file(&clip.path)
-            .map_err(|error| io_error("could not remove an old Redunar replay clip", &error))?;
-        total = total.saturating_sub(clip.bytes);
-        removed = removed.saturating_add(1);
-        removed_bytes = removed_bytes.saturating_add(clip.bytes);
-    }
-    if removed > 0 {
-        sync_directory(directory)
-            .map_err(|error| io_error("could not flush replay quota cleanup", &error))?;
-    }
-    Ok((removed, removed_bytes))
 }
 
 pub(super) fn sync_directory(directory: &Path) -> io::Result<()> {
@@ -1625,7 +1664,7 @@ mod tests {
     }
 
     #[test]
-    fn save_is_private_atomic_and_prunes_only_old_owned_clips() {
+    fn save_is_private_atomic_and_preserves_every_clip_at_capacity() {
         let fixture = Fixture::new();
         let store = fixture.store(64, 80);
         let unknown = fixture.root.join("important.mkv");
@@ -1636,13 +1675,22 @@ mod tests {
         let first = store
             .save_matroska(&mut matroska(48, 1))
             .expect("save first clip");
-        let second = store
-            .save_matroska(&mut matroska(48, 2))
-            .expect("save second clip");
-        assert_eq!(second.clips_removed_for_quota, 1);
-        assert_eq!(second.bytes_removed_for_quota, 48);
-        assert!(!first.path.exists());
-        assert!(second.path.exists());
+        assert!(store.save_matroska(&mut matroska(48, 2)).is_err());
+        assert!(store.blocked());
+        store.refresh_capacity();
+        assert!(store.blocked());
+        assert!(first.path.exists());
+        store
+            .set_trashed(first.path.file_name().unwrap().to_str().unwrap(), true)
+            .unwrap();
+        store.refresh_capacity();
+        assert!(store.blocked());
+        store
+            .delete_trashed(store.prepare_trash_deletion(None).unwrap())
+            .unwrap();
+        store.refresh_capacity();
+        assert!(!store.blocked());
+        let second = store.save_matroska(&mut matroska(48, 2)).unwrap();
         assert_eq!(fs::read(&unknown).expect("unknown file retained"), b"user");
         assert!(
             fs::symlink_metadata(&matching_symlink)
@@ -1681,7 +1729,7 @@ mod tests {
             .save_mp4_preserving_existing(&mut mp4(24, 2))
             .expect_err("edit must not evict its source");
 
-        assert!(error.to_string().contains("without removing"));
+        assert!(error.to_string().contains("storage is full"));
         assert!(original.path.exists());
         assert_eq!(store.inventory().expect("inventory").len(), 1);
     }
@@ -2034,35 +2082,67 @@ mod tests {
     }
 
     #[test]
-    fn quota_never_removes_the_newly_committed_clip_before_older_clips() {
+    fn imported_clips_are_read_only_and_do_not_spend_recording_quota() {
         let fixture = Fixture::new();
-        let _store = fixture.store(64, 64);
-        let older = fixture.root.join("redunar-replay-1-000000001-1.mkv");
-        let protected = fixture.root.join("redunar-replay-2-000000001-2.mkv");
-        fs::write(&older, vec![1; 48]).expect("write old clip");
-        fs::write(&protected, vec![2; 48]).expect("write protected clip");
-        let mut clips = vec![
-            OwnedClip {
-                path: protected.clone(),
-                bytes: 48,
-                modified: UNIX_EPOCH,
-                original_file_name: String::new(),
-                favorite: false,
-                trashed: false,
-            },
-            OwnedClip {
-                path: older.clone(),
-                bytes: 48,
-                modified: SystemTime::now(),
-                original_file_name: String::new(),
-                favorite: false,
-                trashed: false,
-            },
-        ];
-        let removed =
-            enforce_quota(&fixture.root, &mut clips, 64, Some(&protected)).expect("enforce quota");
-        assert_eq!(removed, (1, 48));
-        assert!(!older.exists());
-        assert!(protected.exists());
+        let store = fixture.store(64, 64);
+        for name in [
+            "My race.MKV",
+            "redunar-replay-999.mkv",
+            "redunar-replay-1-2.mkv",
+        ] {
+            fs::write(
+                fixture.root.join(name),
+                [0x1a, 0x45, 0xdf, 0xa3, 0, 0, 0, 0],
+            )
+            .unwrap();
+            assert!(store.delete_clip(name).is_err());
+            assert!(store.set_trashed(name, true).is_err());
+        }
+        let clips = store.inventory().unwrap();
+        assert_eq!(clips.len(), 3);
+        assert!(clips.iter().all(|clip| clip.imported));
+        assert!(scan_owned_clips(&fixture.root).unwrap().is_empty());
+        store.save_matroska(&mut matroska(64, 2)).unwrap();
+        assert!(store.blocked());
+        assert_eq!(store.inventory().unwrap().len(), 4);
+    }
+
+    #[test]
+    fn earlier_numeric_labels_stay_readable_without_claiming_unlabelled_files() {
+        let fixture = Fixture::new();
+        let store = fixture.store(64, 256);
+        let path = fixture.root.join("My clip.mkv");
+        fs::write(&path, b"video").unwrap();
+        let mut registry = labels::Labels::new();
+        registry.insert(
+            "My clip.mkv".into(),
+            Label::new(
+                "redunar-replay-999.mkv".into(),
+                &fs::metadata(&path).unwrap(),
+            ),
+        );
+        labels::save(&fixture.root, &mut registry).unwrap();
+        assert_eq!(
+            store.inventory().unwrap()[0].original_file_name,
+            "redunar-replay-999.mkv"
+        );
+        assert!(!is_owned_clip_name(OsStr::new("redunar-replay-999.mkv")));
+    }
+
+    #[test]
+    fn quota_check_preserves_existing_clips_above_limit() {
+        let fixture = Fixture::new();
+        let store = fixture.store(64, 64);
+        for id in 1..=2 {
+            fs::write(
+                fixture
+                    .root
+                    .join(format!("redunar-replay-1-000000001-{id}.mkv")),
+                [1; 48],
+            )
+            .unwrap();
+        }
+        assert!(store.enforce_quota().is_err());
+        assert_eq!(store.inventory().unwrap().len(), 2);
     }
 }

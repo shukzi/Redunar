@@ -147,6 +147,8 @@ struct SourceIdentity {
     size: u64,
     modified_seconds: i64,
     modified_nanoseconds: i64,
+    changed_seconds: i64,
+    changed_nanoseconds: i64,
 }
 
 impl SourceIdentity {
@@ -164,6 +166,8 @@ impl SourceIdentity {
             size: metadata.len(),
             modified_seconds: metadata.mtime(),
             modified_nanoseconds: metadata.mtime_nsec(),
+            changed_seconds: metadata.ctime(),
+            changed_nanoseconds: metadata.ctime_nsec(),
         })
     }
 }
@@ -333,8 +337,10 @@ fn run_preparation(command: &mut Command, cancelled: &AtomicBool) -> io::Result<
         let storage_full =
             details.contains("Disk quota exceeded") || details.contains("No space left on device");
         return Err(if storage_full {
-            io::Error::new(io::ErrorKind::StorageFull,
-                "Not enough temporary storage to prepare this clip. Free space in /var/tmp and try again. The original recording is unchanged.")
+            io::Error::new(
+                io::ErrorKind::StorageFull,
+                "Not enough temporary storage to prepare this clip. Free space in /var/tmp and try again. The original recording is unchanged.",
+            )
         } else {
             io::Error::new(
                 io::ErrorKind::InvalidData,
@@ -581,7 +587,10 @@ impl Drop for Server {
 }
 
 fn reject(stream: &mut TcpStream, status: &str, extra: &str) -> io::Result<()> {
-    write!(stream, "HTTP/1.1 {status}\r\nConnection: close\r\nContent-Length: 0\r\nCache-Control: no-store\r\n{extra}\r\n")
+    write!(
+        stream,
+        "HTTP/1.1 {status}\r\nConnection: close\r\nContent-Length: 0\r\nCache-Control: no-store\r\n{extra}\r\n"
+    )
 }
 fn serve(stream: &mut TcpStream, shared: &Shared) -> io::Result<()> {
     let started = Instant::now();
@@ -657,7 +666,12 @@ fn serve(stream: &mut TcpStream, shared: &Shared) -> io::Result<()> {
     } else {
         "200 OK"
     };
-    write!(stream, "HTTP/1.1 {status}\r\nConnection: close\r\nContent-Type: {}\r\nContent-Length: {}\r\nAccept-Ranges: bytes\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\n", clip.kind, end - start + 1)?;
+    write!(
+        stream,
+        "HTTP/1.1 {status}\r\nConnection: close\r\nContent-Type: {}\r\nContent-Length: {}\r\nAccept-Ranges: bytes\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\n",
+        clip.kind,
+        end - start + 1
+    )?;
     if let Some(origin) = origin {
         write!(stream, "Access-Control-Allow-Origin: {origin}\r\n")?;
     }

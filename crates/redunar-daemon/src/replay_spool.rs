@@ -1889,6 +1889,50 @@ mod tests {
     }
 
     #[test]
+    fn reserve_failure_preserves_history_and_reopens_saving() {
+        let root = fixture();
+        let duration = ReplayDuration::Seconds15;
+        let configured = settings(duration);
+        let budget = ReplayBudget::from_settings(configured);
+        let mut spool = ReplaySegmentSpool::open(root.join("spool"), configured).unwrap();
+        for second in 0..8 {
+            spool
+                .try_submit(packet(second * NANOSECONDS_PER_SECOND, second % 2 == 0))
+                .unwrap();
+        }
+        wait_for_segments(&spool, 2);
+        let store = ReplayClipStore::open(root.join("clips"), budget)
+            .unwrap()
+            .with_available_bytes(0);
+        let before = spool.stats().accepted_packets;
+        let failed = spool
+            .save_async(duration, configured, stream(), store.clone())
+            .unwrap()
+            .join();
+        assert!(failed.is_err() && store.blocked());
+        assert!(store.inventory().unwrap().is_empty());
+        store.refresh_capacity();
+        assert!(store.blocked());
+        spool
+            .try_submit(packet(8 * NANOSECONDS_PER_SECOND, true))
+            .unwrap();
+        spool.seal_active_tail().unwrap();
+        assert!(spool.stats().accepted_packets > before);
+        let store = store.with_available_bytes(u64::MAX);
+        store.refresh_capacity();
+        assert!(!store.blocked());
+        let saved = spool
+            .save_async(duration, configured, stream(), store.clone())
+            .unwrap()
+            .join()
+            .unwrap();
+        assert!(saved.path.is_file());
+        assert_eq!(store.inventory().unwrap().len(), 1);
+        spool.shutdown();
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn asynchronous_save_keeps_spooling_and_does_not_consume_history() {
         let root = fixture();
         let spool_root = root.join("spool");
