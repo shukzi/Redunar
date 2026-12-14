@@ -249,7 +249,9 @@ impl OverlayState {
                     telemetry.gpu_temperature_tenths_celsius.map(round_temp);
                 if telemetry.replay_saved_revision != self.replay_saved_revision {
                     self.replay_saved_revision = telemetry.replay_saved_revision;
-                    if telemetry.replay_saved_revision != 0 {
+                    if telemetry.replay_saved_revision == 0 {
+                        self.replay_saved_until_ns = 0;
+                    } else {
                         self.replay_saved_until_ns = now_ns.saturating_add(REPLAY_SAVED_NOTICE_NS);
                     }
                 }
@@ -771,7 +773,7 @@ fn render_saved_notice_surface(
     };
     if cache.source_revision != source_revision || cache.width != width || cache.height != height {
         let mut canvas = Canvas::new(width, height);
-        render_saved_notice(&mut canvas, scale);
+        render_saved_notice(&mut canvas, scale, source_revision & 0x8000 != 0);
         cache.revision = cache.revision.wrapping_add(1).max(1);
         cache.source_revision = source_revision;
         cache.width = width;
@@ -1054,7 +1056,7 @@ fn render_pointer(canvas: &mut Canvas) {
     }
 }
 
-fn render_saved_notice(canvas: &mut Canvas, scale: u32) {
+fn render_saved_notice(canvas: &mut Canvas, scale: u32, warning: bool) {
     let palette = notice_palette();
     canvas.fill_rounded_rect(
         0,
@@ -1065,6 +1067,29 @@ fn render_saved_notice(canvas: &mut Canvas, scale: u32) {
         with_alpha(palette.panel, 0.96),
         palette.divider,
     );
+    if warning {
+        draw_text_scaled(
+            canvas,
+            (0, 0),
+            24,
+            17,
+            b"Storage full",
+            2,
+            scale,
+            palette.text,
+        );
+        draw_text_scaled(
+            canvas,
+            (0, 0),
+            24,
+            54,
+            b"Free space to resume saving",
+            1,
+            scale,
+            palette.muted,
+        );
+        return;
+    }
     clear_scaled_rect(canvas, (0, 0), 24, 37, 2, 15, scale, palette.accent);
     clear_scaled_rect(canvas, (0, 0), 24, 50, 14, 2, scale, palette.accent);
     for index in 0..13 {
@@ -2481,7 +2506,7 @@ mod tests {
                 SAVED_NOTICE_WIDTH,
                 SAVED_NOTICE_HEIGHT,
                 Box::new(|canvas| {
-                    render_saved_notice(canvas, 100);
+                    render_saved_notice(canvas, 100, false);
                 }),
             ),
             "ribbon" => {
@@ -2687,7 +2712,7 @@ mod tests {
         render_replay_menu(&mut menu_canvas, menu, 100);
         assert!(menu_canvas.pixels.iter().any(|byte| *byte != 0));
         let mut notice_canvas = Canvas::new(super::SAVED_NOTICE_WIDTH, super::SAVED_NOTICE_HEIGHT);
-        render_saved_notice(&mut notice_canvas, 100);
+        render_saved_notice(&mut notice_canvas, 100, false);
         assert!(notice_canvas.pixels.iter().any(|byte| *byte != 0));
         fs::remove_file(path).expect("remove telemetry");
     }

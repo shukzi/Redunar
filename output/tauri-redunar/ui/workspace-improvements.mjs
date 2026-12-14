@@ -5,8 +5,8 @@ import { replayStatusCopy } from './replay-menu-view.mjs';
 
 const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 export const clipTitle = clip => clip?.file_name || 'Unnamed recording';
-export function clipActionControls(favorite=false,pending=false) {
- const action=(label,name,glyph,attributes='')=>`<button type="button" class="button clip-action-button" data-action="${name}" aria-label="${label}" ${name==='favorite-selected-clip'?'':`title="${label}"`} ${attributes}>${glyph}</button>`;
+export function clipActionControls(favorite=false,pending=false,imported=false) {
+ const action=(label,name,glyph,attributes='')=>imported&&!['compress-selected-clip','open-clip-external'].includes(name)?'':`<button type="button" class="button clip-action-button" data-action="${name}" aria-label="${label}" ${name==='favorite-selected-clip'?'':`title="${label}"`} ${attributes}>${glyph}</button>`;
  return `<div class="heading-actions clip-edit-actions" role="group" aria-label="Clip actions">${
   action('Edit filename','edit-clip-filename',icon('pencil'))+
   action(favorite?'Remove from favorites':'Add to favorites','favorite-selected-clip',icon('heart','clip-favorite-icon'),`aria-pressed="${Boolean(favorite)}" ${pending?'disabled aria-busy="true"':''}`)+

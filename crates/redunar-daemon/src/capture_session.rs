@@ -917,14 +917,10 @@ impl CaptureSessionHandle {
     /// Returns an error if the active session telemetry file cannot be
     /// updated.
     pub fn publish_replay_saved_notice(&self) -> Result<(), CaptureSessionError> {
-        let previous = self
-            .overlay_replay_saved_revision
-            .fetch_add(1, Ordering::Relaxed);
-        let next = previous.wrapping_add(1).max(1);
-        if next == 1 && previous == u16::MAX {
-            self.overlay_replay_saved_revision
-                .store(next, Ordering::Relaxed);
-        }
+        let previous = self.overlay_replay_saved_revision.load(Ordering::Relaxed);
+        let next = ((previous.wrapping_add(1)) & 0x7fff).max(1);
+        self.overlay_replay_saved_revision
+            .store(next, Ordering::Relaxed);
         write_overlay_replay_notice(
             &self.overlay_telemetry_file,
             &self.overlay_telemetry_revision,
@@ -933,6 +929,24 @@ impl CaptureSessionHandle {
         .map_err(|error| {
             CaptureSessionError::owned(format!("could not publish Replay save notice: {error}"))
         })
+    }
+
+    // Reserve the high bit for a storage warning. Zero clears it without
+    // inventing a successful save. The normal hardware refresh preserves it.
+    pub(crate) fn set_storage_warning(&self, full: bool) -> io::Result<()> {
+        let previous = self.overlay_replay_saved_revision.load(Ordering::Relaxed);
+        if (previous & 0x8000 != 0) == full {
+            return Ok(());
+        }
+        let next = if full { previous | 0x8000 } else { 0 };
+        write_overlay_replay_notice(
+            &self.overlay_telemetry_file,
+            &self.overlay_telemetry_revision,
+            next,
+        )?;
+        self.overlay_replay_saved_revision
+            .store(next, Ordering::Relaxed);
+        Ok(())
     }
 
     /// Update corner, preset, metric selection, and opacity for a running overlay.
@@ -2292,6 +2306,13 @@ mod tests {
         assert_eq!(read().metrics_visible, Some(false));
         assert_eq!(read().edge_spacing_px, Some(96));
         assert_ne!(read().replay_saved_revision, 0);
+        capture.set_storage_warning(true).unwrap();
+        capture.update_overlay_hardware(None).unwrap();
+        assert_ne!(read().replay_saved_revision & 0x8000, 0);
+        capture.set_storage_warning(false).unwrap();
+        assert_eq!(read().replay_saved_revision, 0);
+        capture.publish_replay_saved_notice().unwrap();
+        assert_eq!(read().replay_saved_revision, 1);
         let before = capture.overlay_config.load(Ordering::Relaxed);
         let good = fs::read(&capture.overlay_telemetry_path).unwrap();
         fs::write(&capture.overlay_telemetry_path, []).unwrap();

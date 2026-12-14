@@ -256,7 +256,7 @@ function replaySelection(c) {
   const note=errors.clips||(loading?'Reading saved clips…':'Save a replay to watch and trim it here.');
   return `<div class="replay-empty-state"><span class="replay-empty-icon">${icon(failed?'warning':'replay')}</span><div class="replay-empty-copy"><h2>${title}</h2><p>${escape(note)}</p></div>${failed?button('Try again','reload-clips'):''}</div>`;
  }
- return `<div class="clip-title-tools"><div class="clip-name"><strong data-selected-clip-title>${escape(clipTitle(c))}</strong><small>${escape(c.date)} · ${escape(c.size)} · ${escape(c.file_name.split('.').pop().toUpperCase())}</small></div>${clipActionControls(Boolean(c.favorite),pendingFavorites.has(c.id))}</div><div class="player native-player"><div class="native-video-stage"><video id="clip-video" ${c.thumbnail?`poster="${c.thumbnail}"`:""} preload="auto" aria-label="${escape(clipTitle(c))}"></video><div class="native-video-specs" id="clip-video-specs"></div><button class="center-play" id="center-play" data-player="toggle" aria-label="Play clip" hidden>${icon('play')}</button><div class="media-state-overlay" id="media-state-overlay" role="status"><div><strong id="media-state-title">Preparing the clip…</strong><p id="media-state-detail">Getting your local capture ready for playback.</p><div class="heading-actions"><button class="button" id="retry-clip" data-action="retry-clip" hidden>Retry playback</button>${button('Open externally','open-clip-external')}</div></div></div><div class="native-video-caption"><strong>${escape(c.game_name||'Game unknown')}</strong></div></div>
+ return `<div class="clip-title-tools"><div class="clip-name"><strong data-selected-clip-title>${escape(clipTitle(c))}</strong><small>${escape(c.date)} · ${escape(c.size)} · ${escape(c.file_name.split('.').pop().toUpperCase())}</small></div>${clipActionControls(Boolean(c.favorite),pendingFavorites.has(c.id),c.imported)}</div><div class="player native-player"><div class="native-video-stage"><video id="clip-video" ${c.thumbnail?`poster="${c.thumbnail}"`:""} preload="auto" aria-label="${escape(clipTitle(c))}"></video><div class="native-video-specs" id="clip-video-specs"></div><button class="center-play" id="center-play" data-player="toggle" aria-label="Play clip" hidden>${icon('play')}</button><div class="media-state-overlay" id="media-state-overlay" role="status"><div><strong id="media-state-title">Preparing the clip…</strong><p id="media-state-detail">Getting your local capture ready for playback.</p><div class="heading-actions"><button class="button" id="retry-clip" data-action="retry-clip" hidden>Retry playback</button>${button('Open externally','open-clip-external')}</div></div></div><div class="native-video-caption"><strong>${escape(c.imported?'Imported clip':c.game_name||'Game unknown')}</strong></div></div>
  <div class="player-controls"><button id="clip-play-toggle" class="icon-button player-toggle" type="button" data-player="toggle" aria-label="Play clip" data-tooltip-needed="true">${icon('play')}</button><button class="icon-button transport-jump" type="button" data-player="back" aria-label="Back five seconds">−5</button><button class="icon-button transport-jump" type="button" data-player="forward" aria-label="Forward five seconds">+5</button><input id="player-seek" type="range" min="0" max="0" value="0" step="0.05" aria-label="Seek in selected clip" aria-hidden="true" tabindex="-1" disabled>${listeningVolume.markup()}<span class="timecode" id="clip-time">00:00 / 00:00</span></div>
  </div>
  <section class="replay-clip-editor clip-trim-strip" aria-label="Playback and trim controls">
@@ -269,7 +269,7 @@ function clipRows(filter=clipFilters.search) {
  clipFilters.search=filter;
  const filtered=filterClips(clips,clipFilters);
  const warning=errors.clips?`<p class="small-note" role="status">Could not refresh clips. ${clips.length?'Showing the last known list. ':''}${escape(errors.clips)}</p>`:'';
- return warning+(filtered.map(c=>`<div class="clip-card ${selectedClip===c.id?'selected':''}"><button type="button" class="clip-star" data-favorite-clip="${escape(c.id)}" aria-label="${c.favorite?'Remove from':'Add to'} favorites: ${escape(clipTitle(c))}" aria-pressed="${Boolean(c.favorite)}" ${pendingFavorites.has(c.id)?'disabled aria-busy="true"':''}>${icon('heart','clip-favorite-icon')}</button><button class="clip-select" data-clip="${escape(c.id)}" aria-pressed="${selectedClip===c.id}"><span class="thumbnail native-thumbnail">${c.thumbnail?`<img src="${c.thumbnail}" alt="">`:icon('play')}<span data-clip-duration>${time(c.duration)}</span></span><strong class="clip-title">${escape(clipTitle(c))}</strong><span class="clip-game">${escape(c.game_name||'Game unknown')}</span><small>${escape(c.date)}<span>${escape(c.size)}</span></small></button></div>`).join('')||`<div class="clip-empty"><strong>${clips.length?'No matching clips':'No saved clips yet'}</strong>${clips.length?button('Clear filters','clear-clip-filters'):'<p>Save recent gameplay during a supported session. Captures stay on this device.</p>'}</div>`);
+ return warning+(filtered.map(c=>`<div class="clip-card ${selectedClip===c.id?'selected':''}"><button type="button" class="clip-star" ${c.imported?'hidden disabled':''} data-favorite-clip="${escape(c.id)}" aria-label="${c.favorite?'Remove from':'Add to'} favorites: ${escape(clipTitle(c))}" aria-pressed="${Boolean(c.favorite)}" ${pendingFavorites.has(c.id)?'disabled aria-busy="true"':''}>${icon('heart','clip-favorite-icon')}</button><button class="clip-select" data-clip="${escape(c.id)}" aria-pressed="${selectedClip===c.id}"><span class="thumbnail native-thumbnail">${c.thumbnail?`<img src="${c.thumbnail}" alt="">`:icon('play')}<span data-clip-duration>${time(c.duration)}</span></span><strong class="clip-title">${escape(clipTitle(c))}</strong><span class="clip-game">${escape(c.game_name||'Game unknown')}</span><small>${escape(c.date)}<span>${escape(c.size)}</span></small></button></div>`).join('')||`<div class="clip-empty"><strong>${clips.length?'No matching clips':'No saved clips yet'}</strong>${clips.length?button('Clear filters','clear-clip-filters'):'<p>Save recent gameplay during a supported session. Captures stay on this device.</p>'}</div>`);
 }
 function updateClipBrowserControls(){
  const count=filterClips(clips,clipFilters).length;
@@ -324,7 +324,7 @@ function presentClipInventory(){
  }
  // Refresh the browser even while a clip plays or prepares. Rebuilding the
  // whole workspace would cancel playback, trim state and pending seeks.
- if(route()!=='replay'||!$('#clip-video')||$('#clip-video').dataset.clipId!==selectedClip){
+ if(route()!=='replay'||!$('#clip-video')||$('#clip-video').dataset.clipId!==selectedClip||$('#clip-video').dataset.clipIdentity!==(clip()?.identity||'')){
   const collection=$('.recent-capture-grid')||$('.clip-list'),positions=collection&&arrivingClipIds.size?clipPositions(collection):new Map(),newIds=arrivingClipIds;
   arrivingClipIds=new Set();render();
   const refreshed=$('.recent-capture-grid')||$('.clip-list');if(refreshed)animateClipArrival(refreshed,positions,newIds);
@@ -899,12 +899,24 @@ function acceptGames(records,committedId=null) {
  savedGameOverrides=new Map(saved.map(item=>[item.id,{...item.overrides}]));
  if(!game())selectedGame=games[0]?.id??null;
 }
+let clipFolderGeneration=0;
+async function switchReplayFolder(parent){
+ const preferences=await call('set_replay_save_parent',{parent});
+ clipFolderGeneration++;
+ replayPreferences=preferences;
+ clearClipTrashFeedback();
+ clips=[];selectedClip=null;clipInventorySeen=false;loaded.clips=false;loadedClipRevision=null;storageStatus=null;
+ render();
+ const refreshed=await reloaders['reload-clips']();
+ render();
+ notify(refreshed?(parent?'Replay folder saved.':'Replay folder reset to default.'):'Replay folder saved. Could not load clips. Try refreshing.',refreshed?{}:{type:'error'});
+}
 let arrivingClipIds=new Set(),clipInventorySeen=false;
 function acceptClips(records) {
  const previous=new Map(clips.map(item=>[item.id,item]));
  clips=mapClips(records).map(item=>{
   const cached=previous.get(item.id);
-  if(cached&&cached.bytes===item.bytes&&cached.modified_unix_ns===item.modified_unix_ns){item.thumbnail=cached.thumbnail;item.duration=cached.duration;item.metadata=cached.metadata;item.metadataDetailed=cached.metadataDetailed;}
+  if(cached&&item.identity&&cached.identity===item.identity&&cached.bytes===item.bytes&&cached.modified_unix_ns===item.modified_unix_ns){item.thumbnail=cached.thumbnail;item.duration=cached.duration;item.metadata=cached.metadata;item.metadataDetailed=cached.metadataDetailed;}
   return item;
  });
  arrivingClipIds=new Set(clipInventorySeen?clips.filter(item=>!previous.has(item.id)).map(item=>item.id):[]);
@@ -1080,14 +1092,15 @@ function updateObservedElements() {
  }
  const shortcut=$('#save-replay-shortcut');
  if(shortcut){
-  const assignment=savedShortcutMap[$('#save-duration')?.value]||'';
+  const effectiveBindings=runtime?.save_shortcuts??savedShortcutMap;
+  const assignment=effectiveBindings[$('#save-duration')?.value]||'';
   if(shortcut.textContent!==assignment)shortcut.textContent=assignment;controlState(shortcut,'hidden',!assignment);
   const button=$('[data-action="save-replay"]');
   if(button){const duration=Number($('#save-duration')?.value)||30,title=`Save last ${duration} seconds · ${assignment?'Saved shortcut: '+assignment:'No shortcut assigned'}`;setControlHint(button,title);}
   // Reserve the longest saved assignment across durations so selecting an
   // unassigned duration doesn't move the adjacent save controls.
   const slot=shortcut.parentElement;
-  const characters=Math.max(0,...durations.map(duration=>String(savedShortcutMap[duration]||'').length));
+  const characters=Math.max(0,...durations.map(duration=>String(effectiveBindings[duration]||'').length));
   controlState(slot,'hidden',characters===0);
   if(slot.style.getPropertyValue('--shortcut-characters')!==String(characters))slot.style.setProperty('--shortcut-characters',String(characters));
  }
@@ -1139,7 +1152,10 @@ async function readRuntime() {
  const oldDisplay=JSON.stringify(displayCapability);
  hardware=results[0].status==='fulfilled'&&results[0].value.available?results[0].value:null;
  preferences.diagnosticLogStatus=results[0].status==='fulfilled'?results[0].value.diagnostic_log_status:undefined;
+ const previousRuntime=runtime;
  runtime=results[1].status==='fulfilled'?results[1].value:null;
+ if(runtime?.storage_full&&!previousRuntime?.storage_full)notify(runtime.failure,{type:'error'});
+ if(previousRuntime?.storage_full&&runtime?.phase==='Buffering'&&!runtime.failure)notify('You can save replays again.');
  if(Number.isSafeInteger(runtime?.completed_save_revision))observedSaveRevision=runtime.completed_save_revision;
  const sessionStatus=results[2].status==='fulfilled'?results[2].value:null;
  sessionStatusKnown=Boolean(sessionStatus);
@@ -1291,9 +1307,22 @@ const reloaders={
   // Acknowledge only the revision known before the read. A save committed
   // during this request must still trigger a subsequent inventory refresh.
   const revision=observedSaveRevision;
-  const refreshed=await readSection('clips','replay_clips',acceptClips);
+  const generation=clipFolderGeneration;
+  let refreshed=false;
+  try{
+   const records=await call('replay_clips');
+   if(generation!==clipFolderGeneration)return false;
+   acceptClips(records);delete errors.clips;refreshed=true;
+  }catch(error){
+   if(generation!==clipFolderGeneration)return false;
+   errors.clips=message(error);loaded.clips=false;
+  }
   if(refreshed)loadedClipRevision=revision;
-  try{storageStatus=await call('replay_storage_status');delete errors.storage;}catch(error){storageStatus=null;errors.storage=message(error);}
+  try{
+   const status=await call('replay_storage_status');
+   if(generation!==clipFolderGeneration)return false;
+   storageStatus=status;delete errors.storage;
+  }catch(error){if(generation!==clipFolderGeneration)return false;storageStatus=null;errors.storage=message(error);}
   return refreshed;
  },
  'reload-history':({preserveSelection=false}={})=>{
@@ -1494,7 +1523,7 @@ document.addEventListener('click',event=>{
    modal('Choose replay folder',`<form id="replay-folder-form"><label class="form-label">Parent directory<div class="picker-field"><input name="parent" aria-label="Parent directory" required maxlength="4096" value="${escape(replayPreferences?.custom_save_parent||'')}" placeholder="/home/you/Videos"><button class="button" type="button" data-pick-folder>Choose folder</button></div></label><p class="small-note">Redunar will create and own a <code>Redunar Replays</code> folder inside this directory. Existing clips stay where they are.</p><div class="dialog-actions"><button class="button" type="button" data-close>Cancel</button><button class="button primary" type="submit">Save folder</button></div></form>`);
   }
   if(action==='reset-replay-folder'){
-   replayPreferences=await call('set_replay_save_parent',{parent:null});clearClipTrashFeedback();await reloaders['reload-clips']();render();notify('Replay folder reset to default.');
+   await switchReplayFolder(null);
   }
   if(action==='save-game'){
    const saved=await saveGameProfileDraft(game()?.id);if(!saved)return;
@@ -1630,7 +1659,7 @@ document.addEventListener('submit',event=>{
  }
  if(event.target.id==='edit-launch-form'){event.preventDefault();const form=new FormData(event.target);const args=String(form.get('arguments')||'').split(/\r?\n/).map(v=>v.trim()).filter(Boolean);const workingDirectory=String(form.get('workingDirectory')||'').trim()||null;perform(async()=>{acceptGames(await call('update_game_launch',{gameId:String(form.get('gameId')),executable:String(form.get('executable')).trim(),arguments:args,workingDirectory,expectedRevision:String(form.get('expectedRevision'))}));$('#dialog').close();render();notify('Launch settings saved.');});return;}
  if(event.target.id==='remove-game-form'){event.preventDefault();const gameId=String(new FormData(event.target).get('gameId'));perform(async()=>{acceptGames(await call('remove_game',{gameId}));selectedGame=games[0]?.id||null;$('#dialog').close();render();notify('Game removed from Library.');});return;}
- if(event.target.id==='replay-folder-form'){event.preventDefault();const parent=String(new FormData(event.target).get('parent')).trim();perform(async()=>{replayPreferences=await call('set_replay_save_parent',{parent});clearClipTrashFeedback();await reloaders['reload-clips']();$('#dialog').close();render();notify('Replay folder saved.');});return;}
+ if(event.target.id==='replay-folder-form'){event.preventDefault();const parent=String(new FormData(event.target).get('parent')).trim();perform(async()=>{await switchReplayFolder(parent);$('#dialog').close();});return;}
  if(event.target.id!=='add-game-form')return;event.preventDefault();
  const form=new FormData(event.target),name=String(form.get('name')).trim(),executable=String(form.get('exe')).trim();
  perform(async()=>{acceptGames(await call('add_game',{name,executable}));selectedGame=games.find(g=>g.name===name)?.id??selectedGame;$('#dialog').close();render();notify('Game added to Library.');});

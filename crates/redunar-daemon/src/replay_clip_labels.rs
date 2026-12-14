@@ -79,6 +79,25 @@ fn unhex(value: &str) -> io::Result<String> {
 fn invalid() -> io::Error {
     io::Error::other("Replay filename metadata is invalid. Recordings have not been changed.")
 }
+// Earlier versions accepted one or two numeric fields in a stored label.
+// Preserve those inode-bound records without trusting a loose filename.
+fn recorded_identity(original: &str) -> bool {
+    if super::replay_store::is_owned_clip_name(std::ffi::OsStr::new(original)) {
+        return true;
+    }
+    let Some(stem) = original
+        .strip_suffix(".mkv")
+        .or_else(|| original.strip_suffix(".mp4"))
+        .and_then(|s| s.strip_prefix("redunar-replay-"))
+    else {
+        return false;
+    };
+    stem.split('-').count() <= 2
+        && stem
+            .split('-')
+            .all(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()))
+}
+
 pub(super) fn load(directory: &Path) -> io::Result<Labels> {
     load_from(directory, FILE)
 }
@@ -119,7 +138,7 @@ pub(super) fn load_from(directory: &Path, file_name: &str) -> io::Result<Labels>
         let original = unhex(fields[1])?;
         if !valid_name(&name)
             || Path::new(&name).extension() != Path::new(&original).extension()
-            || !super::replay_store::is_owned_clip_name(std::ffi::OsStr::new(&original))
+            || !recorded_identity(&original)
         {
             return Err(invalid());
         }

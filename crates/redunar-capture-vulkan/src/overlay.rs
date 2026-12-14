@@ -1821,6 +1821,11 @@ impl Default for RendererState {
 
 impl RendererState {
     fn update_saved_notice(&mut self, revision: Option<u16>, now_ns: u64) -> bool {
+        let previous_warning = self.replay_saved_revision & 0x8000 != 0;
+        if revision == Some(0) && previous_warning {
+            self.replay_saved_revision = 0;
+            self.replay_saved_until_ns = 0;
+        }
         if let Some(revision) =
             revision.filter(|value| *value != 0 && *value != self.replay_saved_revision)
         {
@@ -1828,11 +1833,12 @@ impl RendererState {
             self.replay_saved_until_ns = now_ns.saturating_add(REPLAY_SAVED_NOTICE_NS);
         }
         let visible = now_ns < self.replay_saved_until_ns;
-        let changed = visible != self.replay_saved_visible;
+        let warning = self.replay_saved_revision & 0x8000 != 0;
+        let changed = visible != self.replay_saved_visible || previous_warning != warning;
         self.replay_saved_visible = visible;
         if changed {
             self.saved_notice = if visible {
-                saved_notice::plan()
+                saved_notice::plan(warning)
             } else {
                 OverlayPlan::hidden()
             };

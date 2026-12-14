@@ -61,7 +61,12 @@ fn ram_save_preserves_reserve_and_recovers_without_stopping_capture() {
         }));
         assert_eq!(pipeline.phase(), ReplayPipelinePhase::Buffering);
         assert_eq!(pipeline.ring_stats(), retained);
+        assert!(pipeline.store.blocked());
+        pipeline.store.refresh_capacity();
+        assert!(pipeline.store.blocked());
         pipeline.store = pipeline.store.clone().with_available_bytes(required);
+        pipeline.store.refresh_capacity();
+        assert!(!pipeline.store.blocked());
         pipeline
             .submit_frame(3, frame_at(&fixture.root, 3, 1920, 1080, 2_000_000_000))
             .unwrap();

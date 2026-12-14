@@ -25,7 +25,13 @@ The output container is MKV or MP4. Changing it applies to future saves. The
 replay folder, output format, microphone device, menu shortcut, and menu dismissal
 are Global preferences. Recording FPS and quality, initial duration, microphone
 capture and level, and duration-specific save shortcuts can be overridden per game. Changing the folder does not move existing recordings. Saves respect
-filesystem reserve and never delete unrelated recordings to make room.
+the 512 MiB filesystem reserve and never delete recordings to make room.
+Current profiles have no fixed recording quota. Before assembly, Redunar
+checks free space against the requested duration’s maximum size. Before
+publishing, it checks the actual size against any finite store budget. Trash still occupies disk space.
+If a clip cannot fit, saving pauses while the rolling buffer continues. The
+session supervisor checks for free space and enables new saves automatically.
+A failed save is not retried automatically.
 
 ## Shortcuts and menu
 
@@ -115,7 +121,12 @@ fabricated samples.
 
 ## Playback, trim, and export
 
-Playback reads only validated Redunar clip paths. The original recording remains
+Playback reads validated files in the dedicated Replay folder. The inventory
+includes imported MKV and MP4 videos with supported container signatures.
+Imports must be regular files with one link. Redunar can play and export
+these clips without claiming them or counting them toward its recording limit.
+Older timestamp names require three numeric fields. New recordings use
+inode-bound labels. Previously saved labels remain readable. The original recording remains
 untouched during playback preparation, trimming, and export. Playback inspects
 bounded stream metadata before loading a saved clip. Indexed H.264 MP4 clips
 with aligned AAC or Opus audio open directly. Compatible MKV and fragmented MP4

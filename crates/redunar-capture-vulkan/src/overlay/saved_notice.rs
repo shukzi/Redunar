@@ -1,7 +1,7 @@
 //! A fixed-size save confirmation, independent of metric layout and visibility.
 use super::{OverlayCorner, OverlayPlacement, OverlayPlan, push_ui_text, push_ui_text_scaled};
 
-pub(super) fn plan() -> OverlayPlan {
+pub(super) fn plan(warning: bool) -> OverlayPlan {
     let mut plan = OverlayPlan::hidden();
     plan.width = 340;
     plan.height = 88;
@@ -33,6 +33,16 @@ pub(super) fn plan() -> OverlayPlan {
     plan.logo_base.push(0, 10, 340, 68);
     plan.dividers.push(0, 10, 1, 68);
     plan.dividers.push(339, 10, 1, 68);
+    if warning {
+        push_ui_text_scaled(&mut plan.text_glyphs, b"Storage full", 24, 17, 2);
+        push_ui_text(
+            &mut plan.muted_glyphs,
+            b"Free space to resume saving",
+            24,
+            54,
+        );
+        return plan;
+    }
     // Red down-left save arrow, and a quiet check on the opposite edge.
     plan.accent.push(24, 37, 2, 15);
     plan.accent.push(24, 50, 14, 2);
@@ -145,11 +155,15 @@ mod tests {
         assert!(state.saved_notice.is_empty());
         assert!(!state.update_saved_notice(Some(2), 6_000_000_010));
         assert!(state.update_saved_notice(Some(3), 7_000_000_010));
+        assert!(state.update_saved_notice(Some(0x8003), 7_000_000_011));
+        assert_eq!(state.saved_notice.cursor.length, 0);
+        assert!(state.update_saved_notice(Some(0), 7_000_000_012));
+        assert!(state.saved_notice.is_empty());
     }
 
     #[test]
     fn pill_is_bounded_and_anchored_bottom_left() {
-        let plan = plan();
+        let plan = plan(false);
         assert!(!plan.is_empty());
         assert_eq!(plan.corner, OverlayCorner::BottomLeft);
         assert_eq!(plan.logo_base.length, 21);
@@ -190,7 +204,7 @@ fn render_saved_pill_reference() {
     let Ok(path) = std::env::var("REDUNAR_SAVED_PILL_REFERENCE") else {
         return;
     };
-    let plan = plan();
+    let plan = plan(false);
     let mut svg = String::from(
         "<svg xmlns='http://www.w3.org/2000/svg' width='680' height='176' viewBox='0 0 340 88'>",
     );

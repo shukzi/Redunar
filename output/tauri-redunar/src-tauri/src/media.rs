@@ -11,6 +11,8 @@ const THUMBNAIL_TIMEOUT: Duration = Duration::from_secs(8);
 
 #[derive(Serialize)]
 pub struct Clip {
+    identity: String,
+    imported: bool,
     file_name: String,
     title: String,
     bytes: u64,
@@ -40,6 +42,8 @@ pub fn replay_clips() -> Result<Vec<Clip>, String> {
 impl From<redunar_daemon::ReplayClipEntry> for Clip {
     fn from(clip: redunar_daemon::ReplayClipEntry) -> Self {
         Self {
+            identity: clip.identity,
+            imported: clip.imported,
             title: Path::new(&clip.file_name)
                 .file_stem()
                 .unwrap_or_default()
@@ -103,7 +107,8 @@ pub(crate) fn open_inventory_clip(file_name: &str) -> Result<OpenedClip, String>
     let opened = file
         .metadata()
         .map_err(|_| "Clip metadata is unavailable")?;
-    if !before.file_type().is_file()
+    if !clip.matches_file(&opened)
+        || !before.file_type().is_file()
         || before.dev() != opened.dev()
         || before.ino() != opened.ino()
         || before.len() != opened.len()

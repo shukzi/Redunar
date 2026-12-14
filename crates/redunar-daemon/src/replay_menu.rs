@@ -179,6 +179,7 @@ impl ReplayMenuState {
             quality: quality(runtime.settings.quality),
             output_format: u8::from(format == ReplayOutputFormat::Mp4),
             save_enabled: runtime.phase == ReplayPhase::Buffering
+                && runtime.last_failure != Some(crate::ReplayFailure::StorageFull)
                 && runtime.buffered_duration_ns >= 1_000_000_000,
             overlay_shortcut: ReplayShortcutLabel::from_shortcut(&preferences.overlay_shortcut),
             save_shortcut,

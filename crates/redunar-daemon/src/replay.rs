@@ -33,6 +33,7 @@ pub enum ReplayFailure {
     EncoderFailed,
     ContainerFailed,
     StorageFailed,
+    StorageFull,
     ResourceBudgetExceeded,
 }
 

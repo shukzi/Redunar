@@ -126,6 +126,11 @@ fn existing_names_seed_the_counter_without_claiming_unowned_files() {
     );
     let clips = store.inventory().unwrap();
     assert!(
+        !clips
+            .iter()
+            .any(|clip| clip.file_name == "redunar-replay-999.mkv")
+    );
+    assert!(
         clips
             .iter()
             .any(|clip| clip.file_name == "redunar-replay-123456789-123456789-5678.mp4")

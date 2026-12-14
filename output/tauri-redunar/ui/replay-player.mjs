@@ -36,7 +36,7 @@ export function replayPlayer({query:$,selected:clip,call,native,applyVolume,
   const selected=clip(), video=$('#clip-video');
   if(!selected||!video)return;
   applyVolume(video);
-  video.dataset.clipId=selected.id;
+  video.dataset.clipId=selected.id;video.dataset.clipIdentity=selected.identity||'';
   videoReady=false;playRequested=false;updatePlayerUi();
   stopPlaybackTicker();
   playbackRequests.request(selected.file_name,url=>{
