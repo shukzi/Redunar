@@ -58,6 +58,10 @@ requests, cancellation, timeouts, device loss, ownership conflicts, restart,
 and cleanup failure. Private fixture state must remain outside user recordings
 and installed application state.
 
+The daemon’s `workspace_recovery` tests stop a child process between settings
+writes, retry an interrupted restore and check that a damaged record leaves
+the original files intact.
+
 CPU power checks cover bounded protocol parsing, delayed and partial replies,
 stale data, disconnects, retry limits, and helper rate limiting. Run the ignored
 `cpu_power_ipc_latency` platform test in release mode for socket overhead. Native

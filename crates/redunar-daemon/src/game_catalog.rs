@@ -18,6 +18,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard};
 
+pub(crate) mod workspace_recovery;
+
 const CATALOG_FILE: &str = "games-v1.txt";
 const CATALOG_HEADER_V1: &str = "redunar-games-v1";
 const CATALOG_HEADER_V2: &str = "redunar-games-v2";
@@ -167,6 +169,7 @@ fn catalog_operation() -> MutexGuard<'static, ()> {
 }
 
 fn load_stored(state_directory: &Path) -> Result<StoredCatalog, GameCatalogError> {
+    workspace_recovery::recover(state_directory).map_err(GameCatalogError::owned)?;
     let path = state_directory.join(CATALOG_FILE);
     let metadata = match fs::symlink_metadata(&path) {
         Ok(metadata) => metadata,
@@ -291,8 +294,28 @@ pub(crate) fn update_launch(
     id: GameId,
     launch: GameLaunchConfig,
 ) -> Result<GameRecord, GameCatalogError> {
+    update_launch_if_current(state_directory, id, None, launch)
+}
+
+pub(crate) fn update_launch_if_current(
+    state_directory: &Path,
+    id: GameId,
+    expected: Option<&GameLaunchConfig>,
+    launch: GameLaunchConfig,
+) -> Result<GameRecord, GameCatalogError> {
     let _operation = catalog_operation();
     let mut stored = load_stored(state_directory)?;
+    if let Some(expected) = expected
+        && !stored
+            .catalog
+            .games
+            .iter()
+            .any(|g| g.id == id && &g.launch == expected)
+    {
+        return Err(GameCatalogError::new(
+            "Launch settings changed elsewhere. Reload the library before saving.",
+        ));
+    }
     let (display_name, match_rules, identity) = stored
         .catalog
         .games
@@ -452,6 +475,33 @@ pub(crate) fn remove(state_directory: &Path, id: GameId) -> Result<GameRecord, G
     let removed = stored.catalog.games.remove(index);
     save(state_directory, &stored)?;
     Ok(removed)
+}
+
+pub(crate) fn save_workspace(
+    directory: &Path,
+    expected: GlobalGameProfile,
+    requested: GlobalGameProfile,
+    expected_format: crate::ReplayOutputFormat,
+    requested_format: crate::ReplayOutputFormat,
+) -> Result<Option<crate::ReplayPreferences>, String> {
+    let _operation = catalog_operation();
+    let mut stored = load_stored(directory).map_err(|e| e.to_string())?;
+    if stored.catalog.global_profile != expected {
+        return Err("Global settings changed elsewhere. Reload defaults before saving.".into());
+    }
+    crate::replay_preferences::with_format_update(
+        directory,
+        expected_format,
+        requested_format,
+        expected != requested,
+        |restore| {
+            if expected == requested {
+                return Ok(());
+            }
+            stored.catalog.global_profile = if restore { expected } else { requested };
+            save(directory, &stored).map_err(|e| e.to_string())
+        },
+    )
 }
 
 pub(crate) fn update_global_profile(
@@ -1667,6 +1717,114 @@ mod tests {
     }
 
     #[test]
+    fn workspace_recovery_after_process_exit_and_successful_retry() {
+        use crate::ReplayOutputFormat::{Matroska, Mp4};
+        use crate::replay_preferences as prefs;
+        const CHILD: &str = "REDUNAR_WORKSPACE_RECOVERY_CHILD";
+        if let Some(directory) = std::env::var_os(CHILD) {
+            let root = PathBuf::from(directory);
+            let mut stored = load_stored(&root).unwrap();
+            stored.catalog.global_profile.overlay_visible ^= true;
+            prefs::with_format_update(&root, Matroska, Mp4, true, |_| {
+                save(&root, &stored).unwrap();
+                std::process::exit(73);
+            })
+            .unwrap();
+            unreachable!();
+        }
+        let fixture = Fixture::new();
+        let root = &fixture.root;
+        add(root, fixture.request("Game")).unwrap();
+        prefs::set_microphone_gain(root, 3).unwrap();
+        let old = load(root).unwrap();
+        let old_prefs = prefs::load(root).unwrap();
+        let child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "game_catalog::tests::workspace_recovery_after_process_exit_and_successful_retry",
+            ])
+            .env(CHILD, root)
+            .status()
+            .unwrap();
+        assert_eq!(child.code(), Some(73));
+        let record = root.join(".global-settings-v1.undo");
+        assert_eq!(
+            fs::metadata(&record).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        let mut next = old.global_profile;
+        next.overlay_visible ^= true;
+        assert_eq!(
+            parse(&fs::read_to_string(root.join(CATALOG_FILE)).unwrap())
+                .unwrap()
+                .catalog
+                .global_profile,
+            next
+        );
+        assert_eq!(prefs::load(root).unwrap(), old_prefs);
+        assert_eq!(load(root).unwrap(), old);
+        assert!(!record.exists());
+        save_workspace(root, old.global_profile, next, Matroska, Mp4).unwrap();
+        assert!(!record.exists());
+        assert_eq!(load(root).unwrap().global_profile, next);
+        assert_eq!(prefs::load(root).unwrap().output_format, Mp4);
+    }
+
+    #[test]
+    fn workspace_recovery_restores_both_files_before_commit() {
+        use crate::replay_preferences as prefs;
+        let fixture = Fixture::new();
+        let root = &fixture.root;
+        add(root, fixture.request("Game")).unwrap();
+        prefs::set_microphone_gain(root, 3).unwrap();
+        let catalog = root.join(CATALOG_FILE);
+        let preferences = root.join(prefs::PREFERENCES_FILE);
+        let original = (fs::read(&catalog).unwrap(), fs::read(&preferences).unwrap());
+        let mut stored = load_stored(root).unwrap();
+        stored.catalog.global_profile.overlay_visible ^= true;
+        let pending = workspace_recovery::Journal::begin(root).unwrap();
+        save(root, &stored).unwrap();
+        fs::write(&preferences, "incomplete").unwrap();
+        drop(pending);
+        load(root).unwrap();
+        assert_eq!(
+            (fs::read(catalog).unwrap(), fs::read(preferences).unwrap()),
+            original
+        );
+        assert!(!root.join(".global-settings-v1.undo").exists());
+    }
+
+    #[test]
+    fn workspace_recovery_retries_failed_restore_and_preserves_first_run() {
+        let fixture = Fixture::new();
+        let root = &fixture.root;
+        let prefs = root.join(crate::replay_preferences::PREFERENCES_FILE);
+        let record = root.join(".global-settings-v1.undo");
+        drop(workspace_recovery::Journal::begin(root).unwrap());
+        fs::write(root.join(CATALOG_FILE), "interrupted").unwrap();
+        fs::create_dir(&prefs).unwrap();
+        assert!(load(root).is_err());
+        assert!(record.exists());
+        fs::remove_dir(&prefs).unwrap();
+        assert_eq!(load(root).unwrap(), GameCatalog::default());
+        assert!(!record.exists() && !prefs.exists() && !root.join(CATALOG_FILE).exists());
+    }
+
+    #[test]
+    fn workspace_recovery_rejects_damaged_record_before_changing_either_file() {
+        let fixture = Fixture::new();
+        let root = &fixture.root;
+        let record = root.join(".global-settings-v1.undo");
+        add(root, fixture.request("Game")).unwrap();
+        let original = fs::read(root.join(CATALOG_FILE)).unwrap();
+        fs::write(&record, "redunar-global-settings-v1 0 3\nbad").unwrap();
+        assert!(load(root).is_err());
+        assert!(crate::replay_preferences::load(root).is_err());
+        assert_eq!(fs::read(root.join(CATALOG_FILE)).unwrap(), original);
+        assert!(record.exists());
+    }
+
+    #[test]
     fn missing_catalog_is_empty_and_added_game_round_trips() {
         let fixture = Fixture::new();
         assert_eq!(
@@ -2277,6 +2435,15 @@ mod tests {
             working_directory: Some(fixture.root.clone()),
         };
         update_launch(&fixture.root, game.id, launch.clone()).expect("update launch");
+        assert!(
+            update_launch_if_current(
+                &fixture.root,
+                game.id,
+                Some(&game.launch),
+                game.launch.clone()
+            )
+            .is_err()
+        );
         let global = GlobalGameProfile {
             capture_metrics: false,
             overlay_visible: true,
