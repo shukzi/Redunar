@@ -41,3 +41,10 @@ Keep unresolved findings visible. Document the scope, evidence, responsible
 maintainer and expiry of any proposed exception before review. A passing
 scan covers known advisories at the time of the check. It cannot establish
 the safety of local patches or system packages.
+
+The GTK3 and GLib macro crates use a [local build dependency
+patch](packaging/THIRD-PARTY-NOTICES.md) for RUSTSEC-2024-0370. Both use
+`proc-macro-error3` for compiler diagnostics. The original crate and its
+unmaintained successor `proc-macro-error2` must stay out of the Tauri graph.
+Run `python3 -m unittest tools.tests.test_dependency_security` to check the
+overrides, lockfile and retained sources when updating either macro crate.
