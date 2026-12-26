@@ -1,5 +1,9 @@
 name: Set up Redunar checks
 description: Install build tools and check locked Rust and frontend dependencies.
+inputs:
+  mode:
+    description: Use advisories to stop before installing frontend packages.
+    default: full
 outputs:
   advisories:
     description: Outcome of the dependency advisory checks
@@ -12,6 +16,7 @@ runs:
         node-version: '22'
         package-manager-cache: false
     - name: Install Linux build dependencies
+      if: inputs.mode != 'advisories'
       shell: bash
       run: |
         sudo apt-get update
@@ -19,6 +24,9 @@ runs:
           libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev \
           libssl-dev libvulkan-dev libgl-dev libegl-dev libgles-dev libx11-dev \
           libopus0 libpulse0 pulseaudio-utils ffmpeg desktop-file-utils appstream podman rpm zstd
+    - name: Install Rust and cargo-deny
+      shell: bash
+      run: |
         rustup toolchain install 1.97.1 --profile minimal --component rustfmt --component clippy
         rustup override set 1.97.1
         cargo install cargo-deny --version 0.20.2 --locked
@@ -32,5 +40,6 @@ runs:
       id: advisories
       run: python3 tools/check-advisories.py
     - name: Install locked frontend dependencies
+      if: inputs.mode != 'advisories'
       shell: bash
       run: npm --prefix output/tauri-redunar ci --no-audit

@@ -50,8 +50,12 @@ cargo check --locked --offline --manifest-path output/tauri-redunar/src-tauri/Ca
 node --test output/tauri-redunar/tests/*.test.mjs
 if [[ "$mode" != quick ]]; then
   # Keep Unix socket fixture paths short. Tests create and clean private children.
-  TMPDIR=/tmp cargo test --locked --offline --workspace --target-dir "$root_target"
-  TMPDIR=/tmp cargo test --locked --offline --manifest-path output/tauri-redunar/src-tauri/Cargo.toml --all-targets --target-dir "$tauri_target"
+  rust_results="$report.rust"
+  TMPDIR=/tmp cargo test --locked --offline --workspace --target-dir "$root_target" \
+    -- --format=pretty --color=never | tee "$rust_results"
+  TMPDIR=/tmp cargo test --locked --offline --manifest-path output/tauri-redunar/src-tauri/Cargo.toml --all-targets --target-dir "$tauri_target" \
+    -- --format=pretty --color=never | tee -a "$rust_results"
+  python3 tools/check-ignored-tests.py "$rust_results"
   cargo clippy --locked --offline --workspace --all-targets --target-dir "$root_target" -- -D warnings
   cargo clippy --locked --offline --manifest-path output/tauri-redunar/src-tauri/Cargo.toml --all-targets --target-dir "$tauri_target" -- -D warnings
 fi

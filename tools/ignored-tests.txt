@@ -1,0 +1,18 @@
+endurance replay_pipeline::tests::recovery::paced_fifteen_minute_pipeline_survives_repeated_storage_stalls paced fifteen-minute recording and storage-pressure endurance run
+host sessions::tests::capture_enabled_vulkan_fixture_runs_through_tauri_session_supervisor requires a local Vulkan display, vkcubepp, and the built capture layer
+host sessions::tests::replay_enabled_vulkan_fixture_saves_clip_through_tauri_session_supervisor requires a local Vulkan display, the generated scene, built capture layer, and a validated hardware encoder
+host steam_discovery::tests::host_flatpak_manifest_discovers_arc_raiders_without_network requires a local Flatpak Steam ARC Raiders installation
+host steam_launch_options::tests::host_native_steam_configuration_is_parseable requires a local native Steam installation; read-only host probe
+integration capture_session::tests::active_session_can_be_failed_after_its_producer_exits requires filesystem Unix sockets allowed by the host
+integration capture_session::tests::replay_release_returns_to_the_socket_that_exported_the_frame requires filesystem Unix sockets allowed by the host
+integration capture_session::tests::session_handle_binds_private_socket_and_cleans_state requires filesystem Unix sockets allowed by the host
+integration fd_transport::tests::named_sender_path_survives_descriptor_transfer requires filesystem Unix sockets allowed by the host
+integration overlay::tests::blend_pipeline_is_accepted_by_headless_vulkan requires a local Vulkan loader and ICD; run explicitly with the headless lvp ICD
+integration replay_matroska::tests::audio_video_matroska_reports_h264_and_opus_streams requires the optional ffprobe executable and local libopus
+integration replay_mp4::tests::audio_video_mp4_reports_h264_and_opus_streams requires the optional ffprobe executable and local libopus
+integration replay_mp4::tests::fragmented_mp4_is_recognized_by_ffprobe requires the optional ffprobe executable
+latency cpu_metrics::tests::cached_cpu_sampling_latency synthetic latency measurement; run explicitly in an optimized build
+latency linux::cpu_metrics::tests::cached_cpu_sampling_latency synthetic latency measurement; run explicitly in an optimized build
+latency linux::cpu_power_reader::tests::cpu_power_ipc_latency synthetic nonblocking IPC measurement; run explicitly in release mode
+latency overlay::tests::metric_canvas_cpu_latency synthetic CPU rasterization measurement; run explicitly in an optimized build
+latency overlay::tests::metric_plan_cpu_latency synthetic CPU plan measurement; run explicitly in an optimized build

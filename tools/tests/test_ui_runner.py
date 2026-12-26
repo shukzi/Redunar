@@ -11,7 +11,7 @@ import tempfile
 import time
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[2]
 SPEC = importlib.util.spec_from_file_location('ui_runner', ROOT/'tools/test-ui.py')
@@ -47,6 +47,26 @@ class UiRunnerTests(unittest.TestCase):
                 child.side_effect = record
                 result = RUNNER.run_suite('player-updates', 'media', directory, 1)
                 self.assertEqual(result['status'], 'passed' if checks == playback and failures == [] else 'failed')
+
+    def test_extended_suites_need_evidence_and_preserve_process_failures(self):
+        for name in ('layout', 'replay', 'game-profile'):
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as root, \
+                    patch.object(RUNNER, 'ROOT', Path(root)), \
+                    patch.object(RUNNER, 'private_display', return_value=nullcontext({})), \
+                    patch.object(RUNNER, 'run_child') as child:
+                directory = Path(root) / name
+                child.return_value = {'status': 'passed'}
+                self.assertEqual(RUNNER.run_suite(name, 'generic', directory, 1)['status'], 'failed')
+                for i, contents in enumerate(('{', '{"status":"failed","checks":[]}')):
+                    target = directory / str(i)
+
+                    def record(*args):
+                        (target / 'fixture-result.json').write_text(contents)
+                        return {'status': 'failed', 'reason': 'Suite deadline exceeded'}
+
+                    child.side_effect = record
+                    self.assertEqual(RUNNER.run_suite(name, 'generic', target, 1)['reason'],
+                                     'Suite deadline exceeded')
 
     def test_missing_cairo_blocks_screenshots(self):
         with tempfile.TemporaryDirectory() as root, patch.object(RUNNER, 'ROOT', Path(root)), \
@@ -85,7 +105,7 @@ class UiRunnerTests(unittest.TestCase):
     def test_private_x11_requires_a_live_server_and_complete_display_number(self):
         for reply, status in [(b'', None), (b'bad\n', None), (b'3', None), (b'3\n', 1), (b'42\n', None)]:
             with self.subTest(reply=reply, status=status), patch.object(subprocess, 'Popen') as launch, \
-                    patch.object(RUNNER, 'stop_process') as stop:
+                    patch.dict(RUNNER.start_owned.__globals__, stop_process=Mock()) as owned:
                 def start(args, **kwargs):
                     self.assertIn('-noreset', args)
                     RUNNER.os.write(kwargs['pass_fds'][0], reply)
@@ -98,18 +118,18 @@ class UiRunnerTests(unittest.TestCase):
                 else:
                     with self.assertRaises(RuntimeError), RUNNER.private_display('pointer', None):
                         self.fail('Invalid private display reached a suite')
-                stop.assert_called_once()
+                owned['stop_process'].assert_called_once()
 
     def test_broadway_exit_after_socket_creation_blocks_the_suite(self):
         def start(command, **kwargs):
             Path(kwargs['env']['XDG_RUNTIME_DIR'], 'http.sock').touch()
             return SimpleNamespace(poll=lambda: 1)
 
-        with patch.object(subprocess, 'Popen', side_effect=start), patch.object(RUNNER, 'stop_process') as stop:
+        with patch.object(subprocess, 'Popen', side_effect=start), patch.dict(RUNNER.start_owned.__globals__, stop_process=Mock()) as owned:
             with self.assertRaisesRegex(RuntimeError, 'Broadway display exited'), \
                     RUNNER.private_display('generic', None):
                 self.fail('Suite started after the display exited')
-            stop.assert_called_once()
+            owned['stop_process'].assert_called_once()
 
     def test_split_display_number_uses_one_deadline(self):
         with patch.object(RUNNER.select, 'select', return_value=([1], [], [])) as ready, \
@@ -191,6 +211,37 @@ sys.exit(runner['cli']())
                 child = int(runner.stdout.readline())
                 runner.terminate()
                 self.assertEqual(runner.wait(timeout=6), 130)
+                with self.assertRaises(ProcessLookupError):
+                    os.kill(child, 0)
+            finally:
+                runner.kill()
+
+    def test_signal_and_numeric_exit_are_distinct(self):
+        for command, code, message in [('import os; os.kill(os.getpid(), 15)', -15, 'signal 15'),
+                                       ('raise SystemExit(143)', 143, 'status 143')]:
+            with self.subTest(code=code):
+                result = RUNNER.run_child([sys.executable, '-c', command], {}, None, 5)
+                self.assertEqual(result['exit_code'], code)
+                self.assertIn(message, result['reason'])
+
+    def test_second_interruption_cannot_skip_cleanup(self):
+        script = """
+import os, runpy, sys
+runner = runpy.run_path('tools/test-ui.py')
+command = [sys.executable, '-c', 'import os,signal,time;signal.signal(signal.SIGTERM,signal.SIG_IGN);print(os.getpid(),flush=True);time.sleep(12)']
+runner['cli'].__globals__['main'] = lambda: runner['run_child'](command, os.environ, None, 15)
+sys.exit(runner['cli']())
+"""
+        with subprocess.Popen([sys.executable, '-c', script], cwd=ROOT, stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE, text=True) as runner:
+            try:
+                import select
+                self.assertTrue(select.select([runner.stdout], [], [], 5)[0])
+                child = int(runner.stdout.readline())
+                runner.send_signal(RUNNER.signal.SIGINT)
+                time.sleep(.15)
+                runner.terminate()
+                self.assertEqual(runner.wait(timeout=7), 130)
                 with self.assertRaises(ProcessLookupError):
                     os.kill(child, 0)
             finally:
