@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run synthetic UI suites on a private display, using verified production assets."""
 import argparse
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from datetime import datetime, timezone
 import fcntl
 import hashlib
@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 import runpy
+import select
 import shutil
 import signal
 import subprocess
@@ -25,7 +26,10 @@ GROUPS = {
     'media': ('audio-controls', 'clip-naming', 'player-updates', 'replay'),
     'pointer': ('overview-wheel', 'regular-usage', 'ui-polish'),
 }
-SCREENSHOT_SUITES = ('game-profile', 'replay-inventory', 'startup-inventory')
+# These four suites only capture diagnostic screenshots on failure.
+SCREENSHOT_SUITES = {name for names in GROUPS.values() for name in names} - {
+    'clip-scrolling', 'layout', 'player-updates', 'trash-bin',
+}
 # Require the behaviors behind each CI selection, even if a suite exits early.
 INTEGRATION = {
     'game-profile': ('Discard restores the inherited value and keeps it editable',
@@ -65,6 +69,12 @@ def build_problem(snapshot):
     return None
 
 
+def isolated_environment():
+    # GTK can initialize on import, before the private server is available.
+    return {name: value for name, value in os.environ.items()
+            if name not in {'DISPLAY', 'WAYLAND_DISPLAY', 'WAYLAND_SOCKET', 'BROADWAY_DISPLAY', 'XAUTHORITY'}}
+
+
 def prerequisites(group):
     missing = []
     display = 'Xvfb' if group == 'pointer' else 'broadwayd'
@@ -72,8 +82,8 @@ def prerequisites(group):
         if shutil.which(name) is None:
             missing.append(name+' is unavailable')
     result = subprocess.run([sys.executable, '-c',
-                             "import gi; gi.require_version('Gtk','3.0'); gi.require_version('WebKit2','4.1'); from gi.repository import Gtk, WebKit2"],
-                            capture_output=True, text=True, timeout=10)
+                             "import gi; gi.disable_legacy_autoinit(); gi.require_version('Gtk','3.0'); gi.require_version('WebKit2','4.1'); from gi.repository import Gtk, WebKit2"],
+                            env=isolated_environment(), capture_output=True, text=True, timeout=10)
     if result.returncode:
         missing.append('Python GI, GTK3 and WebKitGTK 4.1 are required: '+result.stderr.strip())
     return missing
@@ -96,55 +106,92 @@ def stop_process(process):
     process.wait(timeout=3)
 
 
+def start_owned(cleanup, command, **options):
+    # Defer interruption until cleanup owns the new session. Blocking the
+    # signals with a thread mask would also block them in the child.
+    interrupted = []
+
+    def defer(signum, _frame):
+        interrupted.append(signum)
+
+    with ExitStack() as restore:
+        for signum in (signal.SIGINT, signal.SIGTERM):
+            previous = signal.signal(signum, defer)
+            restore.callback(signal.signal, signum, previous)
+        process = subprocess.Popen(command, start_new_session=True, **options)
+        cleanup.callback(stop_process, process)
+    if interrupted:
+        raise KeyboardInterrupt
+    return process
+
+
+def read_display_number(fd):
+    # Xvfb can write the digits and newline separately.
+    deadline = time.monotonic() + 5
+    reply = b''
+    while len(reply) < 32:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0 or not select.select([fd], [], [], remaining)[0]:
+            raise TimeoutError('Private X11 display did not start')
+        chunk = os.read(fd, 32 - len(reply))
+        if not chunk:
+            break
+        reply += chunk
+        display, newline, _ = reply.partition(b'\n')
+        if newline:
+            if display.isdigit():
+                return display.decode('ascii')
+            break
+    raise RuntimeError('Private X11 display did not report a display number')
+
+
 @contextmanager
 def private_display(group, log):
-    with tempfile.TemporaryDirectory(prefix='rd-webview-') as temporary:
+    with tempfile.TemporaryDirectory(prefix='rd-webview-') as temporary, ExitStack() as cleanup:
         private = Path(temporary)
         private.chmod(0o700)
-        environment = dict(os.environ, XDG_RUNTIME_DIR=temporary, XDG_CONFIG_HOME=str(private/'config'),
+        environment = dict(isolated_environment(), XDG_RUNTIME_DIR=temporary, XDG_CONFIG_HOME=str(private/'config'),
                            XDG_CACHE_HOME=str(private/'cache'), XDG_STATE_HOME=str(private/'state'),
                            DBUS_SESSION_BUS_ADDRESS='unix:path='+str(private/'no-bus'), XAUTHORITY=str(private/'Xauthority'),
                            GSETTINGS_BACKEND='memory', GIO_USE_VFS='local', GTK_USE_PORTAL='0', REDUNAR_PRIVATE_DESKTOP_FIXTURE='1')
         if group == 'pointer':
             # -displayfd chooses a free display. No host display or input is used.
             read_fd, write_fd = os.pipe()
-            daemon = subprocess.Popen(['Xvfb', '-displayfd', str(write_fd), '-screen', '0', '2560x1600x24', '-nolisten', 'tcp'],
-                                      env=environment, stdout=log, stderr=log, pass_fds=(write_fd,), start_new_session=True)
-            os.close(write_fd)
-            import select
-            if not select.select([read_fd], [], [], 5)[0]:
-                os.close(read_fd)
-                stop_process(daemon)
-                raise TimeoutError('Private X11 display did not start')
-            display = os.read(read_fd, 32).decode().strip()
-            os.close(read_fd)
+            # Keep the read end open until shutdown. Some servers announce
+            # the display again when the last probe client disconnects.
+            cleanup.callback(os.close, read_fd)
+            try:
+                daemon = start_owned(cleanup,
+                    ['Xvfb', '-noreset', '-displayfd', str(write_fd), '-screen', '0',
+                     '2560x1600x24', '-nolisten', 'tcp'], env=environment, stdout=log,
+                    stderr=log, pass_fds=(write_fd,))
+            finally:
+                os.close(write_fd)
+            display = read_display_number(read_fd)
+            if daemon.poll() is not None:
+                raise RuntimeError('Private X11 display exited during startup')
             environment.update(GDK_BACKEND='x11', DISPLAY=':'+display)
         else:
             environment.update(GDK_BACKEND='broadway', BROADWAY_DISPLAY=':1')
             socket = private/'http.sock'
-            daemon = subprocess.Popen(['broadwayd', '--unixsocket='+str(socket), ':1'], env=environment,
-                                      stdout=log, stderr=log, start_new_session=True)
+            daemon = start_owned(cleanup, ['broadwayd', '--unixsocket='+str(socket), ':1'], env=environment,
+                                      stdout=log, stderr=log)
             deadline = time.monotonic()+5
             while not socket.exists():
                 if daemon.poll() is not None or time.monotonic() >= deadline:
-                    stop_process(daemon)
                     raise RuntimeError('Private Broadway display did not start')
                 time.sleep(.05)
-        try:
-            yield environment
-        finally:
-            stop_process(daemon)
+        yield environment
 
 
 def run_child(command, environment, log, timeout):
-    process = subprocess.Popen(command, cwd=ROOT, env=environment, stdout=log, stderr=log, start_new_session=True)
-    try:
-        result = process.wait(timeout=timeout)
-        return {'status': 'passed' if result == 0 else 'failed', 'exit_code': result}
-    except subprocess.TimeoutExpired:
-        return {'status': 'failed', 'reason': 'Suite deadline exceeded', 'timeout_seconds': timeout}
-    finally:
-        stop_process(process)
+    with ExitStack() as cleanup:
+        process = start_owned(cleanup, command, cwd=ROOT, env=environment, stdout=log, stderr=log)
+        try:
+            result = process.wait(timeout=timeout)
+            return {'status': 'passed' if result == 0 else 'failed', 'exit_code': result}
+        except subprocess.TimeoutExpired:
+            return {'status': 'failed', 'reason': 'Suite deadline exceeded', 'timeout_seconds': timeout}
 
 
 def run_suite(name, group, directory, timeout):
@@ -191,7 +238,7 @@ def main():
         for group, names in GROUPS.items():
             print(group+': '+', '.join(names))
         print('Integration suites: '+', '.join(INTEGRATION))
-        print('Integration screenshots require Python GI Cairo bindings.')
+        print('Screenshot suites require Python GI Cairo bindings.')
         print('All groups require Python GI, GTK3, WebKitGTK 4.1 and a verified production UI build.')
         print('generic/media use broadwayd. media also requires FFmpeg/FFprobe and WebKit video codecs.')
         print('pointer requires Xvfb, FFmpeg/FFprobe and X11 input libraries. Host displays are never used.')
@@ -217,7 +264,7 @@ def main():
         required = {group: prerequisites(group) for group, names in GROUPS.items() if set(names) & selected}
         if selected.intersection(SCREENSHOT_SUITES):
             cairo = subprocess.run([sys.executable, '-c', 'import gi; gi.require_foreign("cairo")'],
-                                   capture_output=True, timeout=10)
+                                   env=isolated_environment(), capture_output=True, timeout=10)
             if cairo.returncode:
                 for name in selected.intersection(SCREENSHOT_SUITES):
                     required[name] = ['Python GI Cairo bindings are required for screenshots']
@@ -259,5 +306,15 @@ def main():
         return 2 if 'blocked' in statuses else 0
 
 
+def cli():
+    # The display and suite have their own sessions. Unwind their cleanup
+    # handlers even when the caller terminates only this process.
+    signal.signal(signal.SIGTERM, signal.default_int_handler)
+    try:
+        return main()
+    except KeyboardInterrupt:
+        return 130
+
+
 if __name__ == '__main__':
-    raise SystemExit(main())
+    raise SystemExit(cli())

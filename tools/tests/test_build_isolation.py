@@ -96,6 +96,14 @@ if sys.argv[1] == 'run':
         return subprocess.run(['bash', 'tools/build-linux-release.sh'], cwd=self.root,
                               env=dict(self.environment, **extra), capture_output=True, text=True)
 
+    def test_missing_frontend_dependencies_explain_locked_install(self):
+        modules = self.root / 'output/tauri-redunar/node_modules'
+        modules.rename(modules.with_name('unavailable'))
+        result = self.build()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('npm --prefix output/tauri-redunar ci', result.stderr)
+        self.assertNotIn('realpath:', result.stderr)
+
     def test_success_preserves_host_cache_and_records_completed_payload(self):
         result = self.build()
         self.assertEqual(result.returncode, 0, result.stderr)

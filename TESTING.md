@@ -193,7 +193,8 @@ python3 tools/test-ui.py --suite overlay-metrics --suite player-updates
 
 Generic and media groups use a private Broadway display. Media checks also need
 FFmpeg, FFprobe and WebKit codecs. Trusted-pointer tests use a private Xvfb
-server and never fall back to the host display. The runner creates private
+server and never fall back to the host display. Suites that capture screenshots
+require Python GI Cairo bindings. The runner creates private
 configuration, cache and runtime directories for each suite. It does not install
 dependencies, contact an update service, open a microphone or launch the app.
 

@@ -518,6 +518,10 @@ with WebviewFixture(__file__) as harness:
             click('[data-action=discard-global]');check(q('.settings-save-bar').hidden,'Discard clears remaining owner');
         """)
 
+        # Some Xvfb servers clamp trusted pointer input at x=1279 even on
+        # a wider screen. Keep the picker inside the reachable area.
+        window.resize(1200, 960)
+        pump(400)
         route('library')
         wait_for("q('#choose-game')")
         native_click('#choose-game')
@@ -532,7 +536,10 @@ with WebviewFixture(__file__) as harness:
         x, y, height = json.loads(js("""
             const list=q('#library-list'), r=list.getBoundingClientRect();
             const gutter=list.offsetWidth-list.clientWidth;
-            return JSON.stringify([r.right-(gutter/2||5), r.top, r.height]);
+            const x=r.right-gutter/2;
+            check(gutter>0&&list.scrollHeight>list.clientHeight,'picker has a scrollbar');
+            check(document.elementFromPoint(x,r.bottom-12)===list,'track is clear of game rows');
+            return JSON.stringify([x, r.top, r.height]);
         """))
         move_pointer((x, y+height-12))
         press_pointer(1, 0)
@@ -590,7 +597,10 @@ with WebviewFixture(__file__) as harness:
             check(row.querySelector('small').textContent.includes('Local game'),'launcher shown');
             const custom=q('[data-pick-game="2"] [data-profile-status]');
             check(polish.visible(custom)&&/custom/i.test(custom.textContent),'saved custom profile is visible');
-            click('[data-pick-game="3"]');
+        """)
+        native_click('[data-pick-game="3"]')
+        test('A pointer click selects a game and closes the picker', r"""
+            check(q('#game-picker').hidden&&q('#choose-game').dataset.gameId==='3','row selects game and closes picker');
             check(!q('[data-game-field=overlay]').disabled&&q('.game-save-bar').hidden,'ready to edit without a draft');
         """)
         test('Editing a default game marks its draft in the picker', r"""

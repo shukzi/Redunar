@@ -3,6 +3,7 @@ from contextlib import nullcontext, redirect_stdout
 import importlib.util
 import io
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -49,7 +50,7 @@ class UiRunnerTests(unittest.TestCase):
 
     def test_missing_cairo_blocks_screenshots(self):
         with tempfile.TemporaryDirectory() as root, patch.object(RUNNER, 'ROOT', Path(root)), \
-                patch.object(sys, 'argv', ['test-ui.py', '--integration', '--preflight']), \
+                patch.object(sys, 'argv', ['test-ui.py', '--group', 'generic', '--group', 'pointer', '--group', 'media', '--preflight']), \
                 patch.object(RUNNER, 'source_snapshot', return_value={}), \
                 patch.object(RUNNER, 'build_problem', return_value=None), \
                 patch.object(RUNNER, 'prerequisites', return_value=[]), \
@@ -58,6 +59,9 @@ class UiRunnerTests(unittest.TestCase):
             self.assertEqual(RUNNER.main(), 2)
             required = json.loads(output.getvalue())['prerequisites']
             self.assertIn('Cairo', required['game-profile'][0])
+            for name in ('ui-polish', 'overview-wheel', 'regular-usage', 'replay'):
+                self.assertIn('Cairo', required[name][0])
+            self.assertNotIn('player-updates', required)
             self.assertFalse(required['media'])
 
     def test_build_identity_rejects_changed_source_and_tampered_assets(self):
@@ -77,10 +81,78 @@ class UiRunnerTests(unittest.TestCase):
                 (assets/'index.html').write_text('stale replacement')
                 self.assertIn('Served assets differ', RUNNER.build_problem(snapshot))
 
+    def test_private_x11_requires_a_live_server_and_complete_display_number(self):
+        for reply, status in [(b'', None), (b'bad\n', None), (b'3', None), (b'3\n', 1), (b'42\n', None)]:
+            with self.subTest(reply=reply, status=status), patch.object(subprocess, 'Popen') as launch, \
+                    patch.object(RUNNER, 'stop_process') as stop:
+                def start(args, **kwargs):
+                    self.assertIn('-noreset', args)
+                    RUNNER.os.write(kwargs['pass_fds'][0], reply)
+                    return SimpleNamespace(poll=lambda: status)
+
+                launch.side_effect = start
+                if reply == b'42\n':
+                    with RUNNER.private_display('pointer', None) as env:
+                        self.assertEqual(env['DISPLAY'], ':42')
+                else:
+                    with self.assertRaises(RuntimeError), RUNNER.private_display('pointer', None):
+                        self.fail('Invalid private display reached a suite')
+                stop.assert_called_once()
+
+    def test_split_display_number_uses_one_deadline(self):
+        with patch.object(RUNNER.select, 'select', return_value=([1], [], [])) as ready, \
+                patch.object(RUNNER.os, 'read', side_effect=[b'87', b'\n']), \
+                patch.object(time, 'monotonic', side_effect=[10, 11, 13]):
+            self.assertEqual(RUNNER.read_display_number(1), '87')
+            self.assertEqual([call.args[-1] for call in ready.call_args_list], [4, 2])
+
+    def test_prerequisite_probe_cannot_initialize_the_desktop(self):
+        desktop = dict(DISPLAY=':48', WAYLAND_DISPLAY='wayland-7', WAYLAND_SOCKET='4',
+                       BROADWAY_DISPLAY=':8', XAUTHORITY='/unused')
+        with patch.dict(os.environ, desktop), patch.object(subprocess, 'run') as probe:
+            probe.return_value.returncode = 0
+            RUNNER.prerequisites('pointer')
+            self.assertFalse(desktop.keys() & probe.call_args.kwargs['env'].keys())
+            self.assertIn('disable_legacy_autoinit()', probe.call_args.args[0][-1])
+
     def test_missing_pointer_display_is_blocked_without_using_the_host_display(self):
         with patch.object(RUNNER.shutil, 'which', return_value=None), \
                 patch.object(RUNNER.subprocess, 'run', return_value=SimpleNamespace(returncode=0)):
             self.assertIn('Xvfb is unavailable', RUNNER.prerequisites('pointer'))
+
+    def test_termination_during_launch_reaps_the_new_session(self):
+        launch = subprocess.Popen
+        children = []
+
+        def interrupt(*args, **kwargs):
+            children.append(launch(*args, **kwargs))
+            RUNNER.signal.raise_signal(RUNNER.signal.SIGTERM)
+            return children[0]
+
+        with patch.object(subprocess, 'Popen', side_effect=interrupt), self.assertRaises(KeyboardInterrupt):
+            RUNNER.run_child([sys.executable, '-c', 'import time; time.sleep(10)'], {}, None, 15)
+        self.assertIsNotNone(children[0].poll())
+
+    def test_termination_reaps_the_active_suite(self):
+        script = """
+import os, runpy, sys
+runner = runpy.run_path('tools/test-ui.py')
+command = [sys.executable, '-c', 'import os,time;print(os.getpid(),flush=True);time.sleep(10)']
+runner['cli'].__globals__['main'] = lambda: runner['run_child'](command, os.environ, None, 15)
+sys.exit(runner['cli']())
+"""
+        with subprocess.Popen([sys.executable, '-c', script], cwd=ROOT, stdout=subprocess.PIPE,
+                              text=True) as runner:
+            try:
+                import select
+                self.assertTrue(select.select([runner.stdout], [], [], 5)[0])
+                child = int(runner.stdout.readline())
+                runner.terminate()
+                self.assertEqual(runner.wait(timeout=6), 130)
+                with self.assertRaises(ProcessLookupError):
+                    os.kill(child, 0)
+            finally:
+                runner.kill()
 
     def test_timed_out_child_is_stopped(self):
         with tempfile.TemporaryFile(mode='w+') as log:

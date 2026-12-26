@@ -19,11 +19,12 @@ for command_name in podman objdump sha256sum flock python3; do
     exit 1
   fi
 done
-node_modules=$(realpath -e "$workspace_root/output/tauri-redunar/node_modules")
+node_modules="$workspace_root/output/tauri-redunar/node_modules"
 if [[ ! -d "$node_modules" ]]; then
-  printf '%s\n' 'frontend dependencies are missing; run npm install in output/tauri-redunar first' >&2
+  printf '%s\n' 'Frontend dependencies are missing. Run npm --prefix output/tauri-redunar ci from the repository root.' >&2
   exit 1
 fi
+node_modules=$(realpath -e "$node_modules")
 if [[ ! -d "$cargo_home/registry" ]]; then
   printf '%s\n' 'the local Cargo registry is missing; fetch locked dependencies before building offline' >&2
   exit 1
