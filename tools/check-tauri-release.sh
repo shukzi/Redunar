@@ -83,6 +83,14 @@ node --test output/tauri-redunar/tests/*.test.mjs
 node --check output/tauri-redunar/ui/app.js
 python3 -m py_compile output/tauri-redunar/build-native.py output/tauri-redunar/install-desktop.py
 
+# Keep the compatibility lock while the private copy supplies every package
+# script, policy, icon and notice. Only the verified runtime comes from the build.
+source tools/lib/release-assets.sh
+package_source="$release_check_root/source"
+freeze_package_source "$workspace_root" "$package_source" "$workspace_root/.redunar-build/linux/source-manifest.json"
+verify_release_artifacts
+export REDUNAR_RELEASE_ROOT="$release_root"
+cd -- "$package_source"
 desktop-file-validate packaging/com.redunar.Redunar.desktop
 appstream_status=0
 appstreamcli validate --no-net packaging/com.redunar.Redunar.metainfo.xml || appstream_status=$?
@@ -212,9 +220,15 @@ grep -Fq '/usr/bin/udevadm trigger --subsystem-match=input --sysname-match=event
 grep -Fq '/usr/bin/udevadm trigger --subsystem-match=input --sysname-match=event* --property-match=ID_INPUT_MOUSE=1 --action=change' <<<"$rpm_scripts"
 check_rpm_exclusions "$rpm_requirements" "$rpm_conflicts" "$rpm_scripts"
 
+cd -- "$workspace_root"
+unset REDUNAR_RELEASE_ROOT
+verify_release_artifacts
 if [[ -n ${1:-} ]]; then
   retain_qualified_assets "$installer_output" "$1" "$digest"
   cp .redunar-build/linux/source-manifest.json .redunar-build/linux/linux-release-baseline.txt "$1/"
+  if [[ ${REDUNAR_REPORT_DIGEST:-} == 1 ]]; then
+    printf '%s\n' "$digest" >&3
+  fi
 else
   check_qualified_assets "$installer_output" "$digest"
 fi

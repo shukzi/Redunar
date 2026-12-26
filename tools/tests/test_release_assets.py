@@ -76,6 +76,8 @@ test "$1" = release
 source tools/lib/release-assets.sh
 digest=$(sha256sum SHA256SUMS)
 retain_qualified_assets . "$2" "${digest%% *}"
+test "$REDUNAR_REPORT_DIGEST" = 1
+echo "${digest%% *}" >&3
 if [[ $CHANGE_AFTER_CHECK == source ]]; then
   cp tools/validate.sh .redunar-build/original
   echo '# temporary edit' >>tools/validate.sh
@@ -88,6 +90,7 @@ if [[ $CHANGE_AFTER_CHECK == yes ]]; then
   echo replaced >"$2/${release_packages[0]}"
   write_package_checksums "$2"
   release_manifest "$2" >"$2/SHA256SUMS"
+  sha256sum "$2/SHA256SUMS" | cut -d' ' -f1 >"$2.sha256"
 fi
 """)
         validate.chmod(0o755)
@@ -96,9 +99,20 @@ fi
                             '-c', 'commit.gpgsign=false', '-c', 'tag.gpgsign=false', *args],
                            cwd=self.root, env=self.env, check=True)
         def prepare(change):
-            return subprocess.run([tools / 'prepare-release.sh', 'v1.2.3'], cwd=self.root,
+            return subprocess.run([tools / 'prepare-release.sh', 'v1.2.3', '--print-digest'], cwd=self.root,
                                   env={**self.env, 'CHANGE_AFTER_CHECK': change},
                                   capture_output=True, text=True, timeout=10)
+
+        frozen = self.root / '.redunar-build/frozen'
+        frozen.parent.mkdir(exist_ok=True)
+        manifest = frozen.parent/'inputs.json'
+        subprocess.run(['python3', tools/'source-snapshot.py', '--manifest-only', self.root, manifest],
+                       check=True, env=self.env)
+        self.check('freeze_package_source', self.root, frozen, manifest)
+        check.write_text('changed during packaging')
+        self.assertEqual((frozen/'tools/check-release-inputs.sh').read_text(), '#!/bin/sh\nexit 0\n')
+        self.check('freeze_package_source', self.root, frozen.parent/'changed', manifest, valid=False)
+        shutil.copy2(frozen/'tools/check-release-inputs.sh', check)
 
         result = prepare('yes')
         self.assertNotEqual(result.returncode, 0)
@@ -113,6 +127,7 @@ fi
         candidates.rename(self.root / '.redunar-build/source-mismatch')
         result = prepare('no')
         self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), self.digest)
         retained, = candidates.glob('*/RELEASE_TAG')
         self.check('check_qualified_assets', retained.parent, self.digest)
         self.assertNotEqual(prepare('no').returncode, 0)

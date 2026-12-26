@@ -53,8 +53,8 @@ jobs:
             exit 1
           fi
           source tools/lib/release-assets.sh
-          if ! declare -F retain_qualified_assets >/dev/null; then
-            echo 'This tag predates retained package qualification. Use a new integrated release tag.' >&2
+          if ! declare -F freeze_package_source >/dev/null; then
+            echo 'This tag predates isolated package qualification. Use a new integrated release tag.' >&2
             exit 1
           fi
           tools/check-release-inputs.sh "$RELEASE_TAG"
@@ -86,10 +86,10 @@ jobs:
         env:
           RELEASE_TAG: ${{ inputs.release_tag }}
         run: |
-          tools/prepare-release.sh "$RELEASE_TAG"
+          digest=$(tools/prepare-release.sh "$RELEASE_TAG" --print-digest)
+          [[ "$digest" =~ ^[0-9a-f]{64}$ ]]
           assets="$GITHUB_WORKSPACE/.redunar-build/candidates/$RELEASE_TAG-$(git rev-parse HEAD)"
           source tools/lib/release-assets.sh
-          digest=$(cat "$assets.sha256")
           check_qualified_assets "$assets" "$digest"
           printf 'assets=%s\ndigest=%s\n' "$assets" "$digest" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4

@@ -32,15 +32,19 @@ tools/prepare-release.sh vMAJOR.MINOR.PATCH
 This requires a clean source tree with the specified tag at HEAD, runs full
 validation and the release gate, and prepares unsigned packages under
 `.redunar-build/candidates/<tag>-<commit>/`. Existing candidates are not overwritten.
-The release gate builds each package once and records the manifest digest
+The release gate copies the packaging scripts and resources into a private
+directory and compares that copy with the compatibility build manifest.
+It builds each package once from the verified copy and records the manifest digest
 before inspecting the packages. It tests signing with a temporary key, then
 copies the verified packages, checksums, version and unsigned manifest into
 the candidate directory. The test signature and key stay outside it.
 
 The adjacent `<tag>-<commit>.sha256` file holds the original manifest digest.
-Preparation verifies the retained files against it and compares the build
-source manifest with the initial checkout before writing the commit and tag. Keep the directory and digest together. After a
-failure, preserve any incomplete output for inspection before a retry.
+Preparation receives the digest directly from the release gate and checks
+both the retained files and the adjacent digest against it. It compares the
+build source manifest with the initial checkout before writing the commit and
+tag. Keep the directory and digest together. After a failure, preserve any
+incomplete output for inspection before a retry.
 
 Record the exact commit, source-manifest hash, environment, artifact hashes,
 automated results, manual acceptance scope, known limitations, and state-format
@@ -77,11 +81,14 @@ the same qualification, then waits for the configured `release` environment's
 required review before signing and publishing.
 
 The workflow runs `tools/bootstrap-release-images.sh` before qualification.
-The tag must include that script and the retained package checks in
-`tools/lib/release-assets.sh` and `tools/prepare-release.sh`. Older
-tags lack these checks. Leave them unchanged and qualify a new version.
+The tag must include that script, the `freeze_package_source` check in
+`tools/lib/release-assets.sh`, and the retained package checks and
+`--print-digest` option in `tools/prepare-release.sh`. Leave older tags
+unchanged and qualify a new version if any prerequisite is missing.
 
-Qualification records a digest of `SHA256SUMS` separately from the candidate.
+The workflow captures the original `SHA256SUMS` digest from preparation
+with `--print-digest` and passes it to the signing job as a separate output.
+Use an isolated runner with exclusive access to its build and output directories.
 The manifest covers the five [packages](../packaging/README.md) and `VERSION`.
 Before signing and again before publication, the workflow checks the package
 names, adjacent checksums, manifest digest and current tag target. A missing

@@ -89,3 +89,14 @@ retain_qualified_assets() (
   set -C
   printf '%s\n' "$expected" >"$destination.sha256"
 )
+
+# Every packager must read the same files as the compatibility build. Verify
+# the copy, then stage from it even if the working checkout changes later.
+freeze_package_source() {
+  local checkout=$1 destination=$2 manifest=$3
+  python3 "$checkout/tools/source-snapshot.py" "$checkout" "$destination" "$destination.json" || return 1
+  if ! cmp -s "$manifest" "$destination.json"; then
+    echo 'Package inputs differ from the compatibility build.' >&2
+    return 1
+  fi
+}
