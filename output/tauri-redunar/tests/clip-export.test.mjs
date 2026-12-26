@@ -297,3 +297,34 @@ test('compression estimates keep the same size steps at different offsets',()=>{
  assert.equal(compressionSizePlan({...late,sourceBytes:10800000000}).available,true);
  assert.equal(compressionSizePlan({sourceBytes:99999,compression:true}).available,false);
 });
+
+test('drag offsets and large products keep exact compression steps',()=>{
+ for(const [bytes,sourceDuration,start,duration,maximum] of [
+  [10000000,10,401/1001*10,.1,.1],
+  [100000000,10,401/1001*10,.1,1],
+  [1442100000,600.000003,0,200.000001,480.7],
+  [128000000,5,0,.3203125,8.2],
+ ]){
+  const plan=sourceBytes=>compressionSizePlan({sourceBytes,sourceDuration,start,end:start+duration});
+  assert.equal(plan(bytes).maxMb,maximum);
+  assert.equal(plan(bytes-1).maxMb,(maximum*10-1)/10);
+  assert.equal(plan(bytes+1).maxMb,maximum);
+  assert.ok(plan(bytes+1).baselineBytes>maximum*1000000);
+  assert.equal(plan(bytes).available,true);
+ }
+});
+
+test('selection estimates stay below the source ceiling and equal decimal caps cannot submit',()=>{
+ for(const [sourceBytes,sourceDuration] of [[8200000,900034/90000],[8000000,900006/90000],[10000000,13.422088888888888]]){
+  for(const end of [sourceDuration,sourceDuration+.001]){
+   assert.equal(compressionSizePlan({sourceBytes,sourceDuration,end}).baselineBytes,sourceBytes);
+  }
+ }
+ for(const copyRange of ['selection','entire']){
+  const form=mountedForm({...context,sourceBytes:8200000,sourceDuration:5,start:0,end:5,copyRange});
+  change(form,'limitSize',true);
+  form.elements.maxSizeMb.value='8.2';form.elements.maxSizeMb.fire('input');
+  assert.equal(form.querySelector('[type=submit]').disabled,true);
+  assert.throws(()=>readClipExportOptions(form),/Already under/);
+ }
+});

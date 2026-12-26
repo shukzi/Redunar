@@ -24,22 +24,30 @@ export function normalizeExportOptions({outputFormat='mp4',maxSizeMb=null,compre
  return {outputFormat,maxSizeMb:maxSizeMb===null?null:Number(maxSizeMb),compression:Boolean(compression)};
 }
 
+function selectionBytes(bytes,total,start,end) {
+ // A drag can start between microseconds while its duration is exactly
+ // representable at the encoder's precision. Normalize only subtraction noise.
+ const duration=end-start;
+ if(duration>=total)return bytes;
+ const spanUs=Math.round(duration*1e6),totalUs=Math.round(total*1e6);
+ if([bytes,spanUs,totalUs].every(Number.isSafeInteger)&&totalUs>0
+   &&Math.abs(totalUs/1e6-total)<=2*Number.EPSILON*total
+   &&Math.abs(spanUs/1e6-duration)<=2*Number.EPSILON*end){
+  // The product can exceed the exact integer range of Number. Divide first
+  // in integer arithmetic so a whole byte is never lost at a size boundary.
+  const numerator=BigInt(bytes)*BigInt(spanUs),denominator=BigInt(totalUs);
+  return Number(numerator/denominator)+Number(numerator%denominator)/totalUs;
+ }
+ return Math.min(bytes,bytes*duration/total);
+}
+
 // Range bytes are a duration-based estimate, never a measured trimmed file.
 export function compressionSizePlan({sourceBytes=null,sourceDuration=null,start=0,end=0,compression=false,maxSizeMb=null}={}) {
  const measured=typeof sourceBytes==='number'&&Number.isFinite(sourceBytes)&&sourceBytes>0;
  const range=Number.isFinite(sourceDuration)&&sourceDuration>0&&Number.isFinite(start)&&Number.isFinite(end)&&start>=0&&end>start&&end<=sourceDuration+.05;
- // Subtract exact microsecond endpoints as integers when possible. Rounding
- // the byte estimate instead can promote a genuinely smaller source.
- const micros=seconds=>Math.round(seconds*1e6);
- const exact=seconds=>Number.isSafeInteger(micros(seconds))
-  &&Math.abs(micros(seconds)/1e6-seconds)<=2*Number.EPSILON*seconds;
  let baselineBytes=null;
  if(measured&&compression)baselineBytes=sourceBytes;
- else if(measured&&range){
-  const [first,last,total]=[start,end,sourceDuration].every(exact)
-   ?[start,end,sourceDuration].map(micros):[start,end,sourceDuration];
-  baselineBytes=Math.min(sourceBytes,sourceBytes*(last-first)/total);
- }
+ else if(measured&&range)baselineBytes=selectionBytes(sourceBytes,sourceDuration,start,end);
  // Round down to the control's tenth-MB step, so its maximum cannot exceed
  // either the source/selection baseline or the encoder's existing ceiling.
  const maxMb=baselineBytes===null?null:Math.min(500,Math.floor(baselineBytes/100000)/10);
@@ -152,7 +160,7 @@ export function bindClipExportForm(form,paintSlider=()=>{}) {
   const controls=form.querySelector('[data-export-size-controls]');controls.inert=!limited;controls.setAttribute('aria-hidden',String(!limited));
   fields.maxSizeMb.style.setProperty('--size-digits',Math.max(2,fields.maxSizeMb.value.length));
   slider.value=fields.maxSizeMb.value;slider.setAttribute('aria-valuetext',`${fields.maxSizeMb.value} MB`);paintSlider(slider);
-  const mb=numericField(fields.maxSizeMb),fits=available&&mb!==null&&mb*1000000>=baseline;
+  const mb=numericField(fields.maxSizeMb),fits=available&&mb!==null&&mb>=baseline/1000000;
   const invalid=mb===null||!Number.isFinite(mb)||mb<.1||mb>Number(slider.max);
   form.querySelector('[data-export-maximum]').textContent=available?`${plan.maxMb} MB`:'—';
   form.querySelector('[data-export-baseline]').textContent=baseline===null?'Size unavailable':whole?'0.1 MB':`Selection ≈ ${clipExportSize(baseline)}`;
@@ -179,7 +187,7 @@ export function readClipExportRequest(form) {
   const plan=compressionSizePlan({...snapshot,start,end,compression:whole,maxSizeMb});
   if(!plan.available)throw Error('Size unavailable for compression. Export without compression.');
   if(maxSizeMb===null||!Number.isFinite(maxSizeMb)||maxSizeMb<.1||maxSizeMb>plan.maxMb)throw Error(`Choose a maximum size between 0.1 and ${plan.maxMb} MB.`);
-  if(maxSizeMb*1000000>=plan.baselineBytes)throw Error('Already under this limit. Choose a smaller size.');
+  if(maxSizeMb>=plan.baselineBytes/1000000)throw Error('Already under this limit. Choose a smaller size.');
  }
  // Native compression means inspected WHOLE source, not "enable a size cap".
  // Uncapped whole copies use the validated duration; selected caps must stay false.
