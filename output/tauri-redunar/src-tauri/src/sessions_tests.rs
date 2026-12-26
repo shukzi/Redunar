@@ -1,6 +1,8 @@
 use super::*;
 #[path = "sessions_background_tests.rs"]
 mod background;
+#[path = "sessions_frame_privacy_tests.rs"]
+mod frame_privacy;
 use redunar_core::{
     CpuSnapshot, GameProcess, GlobalGameProfile, GpuSnapshot, PerGameProfile, SystemSnapshot,
 };
@@ -243,10 +245,8 @@ fn long_session_timeline_keeps_both_ends_with_bounded_storage() {
     assert_eq!(timeline.cadence_seconds, 2);
 }
 
-#[test]
-fn session_timeline_without_game_identity_records_cpu_and_omits_gpu() {
-    let mut timeline = SessionTimeline::default();
-    let monitor = MonitorSnapshot {
+fn hardware_monitor() -> MonitorSnapshot {
+    MonitorSnapshot {
         hardware: Some(Arc::new(SystemSnapshot {
             memory: None,
             cpu: CpuSnapshot {
@@ -277,8 +277,14 @@ fn session_timeline_without_game_identity_records_cpu_and_omits_gpu() {
             }],
         })),
         ..MonitorSnapshot::default()
-    };
-    timeline.record(Duration::from_secs(12), None, &monitor);
+    }
+}
+
+#[test]
+fn session_timeline_without_game_identity_records_cpu_and_omits_gpu() {
+    let mut timeline = SessionTimeline::default();
+    let monitor = hardware_monitor();
+    timeline.record(Duration::from_secs(12), None, true, &monitor);
     let sample = timeline.samples.first().unwrap();
     assert_eq!(sample.elapsed_seconds, 12);
     assert_eq!(sample.cpu_temperature_celsius, Some(61.5));

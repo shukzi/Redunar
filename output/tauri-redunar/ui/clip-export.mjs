@@ -1,7 +1,14 @@
 import {icon} from './icons.mjs';
 // Unified copy form. The native host validates and owns all media work.
 const escape = value => String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const clock = value => Number.isFinite(value)?`${Math.floor(value/60).toString().padStart(2,'0')}:${Math.floor(value%60).toString().padStart(2,'0')}`:'—';
+function clock(value) {
+ if(!Number.isFinite(value))return '—';
+ const ms=Math.round(value*1000);
+ const minutes=String(Math.floor(ms/60000)).padStart(2,'0');
+ const seconds=String(Math.floor(ms/1000)%60).padStart(2,'0');
+ const fraction=String(ms%1000).padStart(3,'0').replace(/0+$/,'');
+ return minutes+':'+seconds+(fraction?'.'+fraction:'');
+}
 const choices = (entries,value) => entries.map(([key,label])=>`<option value="${key}" ${String(value)===key?'selected':''}>${label}</option>`).join('');
 
 export const clipExportSize = bytes => typeof bytes==='number'&&Number.isFinite(bytes)&&bytes>=0?`${(bytes/1000000).toFixed(2)} MB`:null;
@@ -17,11 +24,30 @@ export function normalizeExportOptions({outputFormat='mp4',maxSizeMb=null,compre
  return {outputFormat,maxSizeMb:maxSizeMb===null?null:Number(maxSizeMb),compression:Boolean(compression)};
 }
 
+function selectionBytes(bytes,total,start,end) {
+ // A drag can start between microseconds while its duration is exactly
+ // representable at the encoder's precision. Normalize only subtraction noise.
+ const duration=end-start;
+ if(duration>=total)return bytes;
+ const spanUs=Math.round(duration*1e6),totalUs=Math.round(total*1e6);
+ if([bytes,spanUs,totalUs].every(Number.isSafeInteger)&&totalUs>0
+   &&Math.abs(totalUs/1e6-total)<=2*Number.EPSILON*total
+   &&Math.abs(spanUs/1e6-duration)<=2*Number.EPSILON*end){
+  // The product can exceed the exact integer range of Number. Divide first
+  // in integer arithmetic so a whole byte is never lost at a size boundary.
+  const numerator=BigInt(bytes)*BigInt(spanUs),denominator=BigInt(totalUs);
+  return Number(numerator/denominator)+Number(numerator%denominator)/totalUs;
+ }
+ return Math.min(bytes,bytes*duration/total);
+}
+
 // Range bytes are a duration-based estimate, never a measured trimmed file.
 export function compressionSizePlan({sourceBytes=null,sourceDuration=null,start=0,end=0,compression=false,maxSizeMb=null}={}) {
  const measured=typeof sourceBytes==='number'&&Number.isFinite(sourceBytes)&&sourceBytes>0;
  const range=Number.isFinite(sourceDuration)&&sourceDuration>0&&Number.isFinite(start)&&Number.isFinite(end)&&start>=0&&end>start&&end<=sourceDuration+.05;
- const baselineBytes=measured&&(compression||range)?sourceBytes*(compression?1:Math.min(1,(end-start)/sourceDuration)):null;
+ let baselineBytes=null;
+ if(measured&&compression)baselineBytes=sourceBytes;
+ else if(measured&&range)baselineBytes=selectionBytes(sourceBytes,sourceDuration,start,end);
  // Round down to the control's tenth-MB step, so its maximum cannot exceed
  // either the source/selection baseline or the encoder's existing ceiling.
  const maxMb=baselineBytes===null?null:Math.min(500,Math.floor(baselineBytes/100000)/10);
@@ -41,10 +67,19 @@ export function clipExportSnapshot({fileName,thumbnail='',sourceBytes=null,sourc
  return Object.freeze({fileName,thumbnail,sourceBytes,sourceDuration:known?sourceDuration:null,selectionStart,selectionEnd,copyRange:mode});
 }
 
+export const minimumTrimSeconds = 0.1;
+
+export function validTrimRange(start,end) {
+ // Match validate_trim_range. Subtracting two large timestamps can shorten
+ // an exact 100 ms selection by a few floating-point steps.
+ return Number.isFinite(start)&&Number.isFinite(end)&&start>=0&&end<=86400
+  &&end-start+2*Number.EPSILON*end>=minimumTrimSeconds;
+}
+
 function exportRange(snapshot,mode) {
  if(!['entire','selection'].includes(mode))throw Error('Choose the entire clip or selected range.');
  const start=mode==='entire'?0:snapshot.selectionStart,end=mode==='entire'?snapshot.sourceDuration:snapshot.selectionEnd;
- if(!Number.isFinite(start)||!Number.isFinite(end)||start<0||end>86400||end-start<.1
+ if(!validTrimRange(start,end)
   ||(snapshot.sourceDuration!==null&&end>snapshot.sourceDuration+.05))throw Error('Wait for a valid clip range of at least 0.1 seconds.');
  return {start,end};
 }
@@ -125,7 +160,7 @@ export function bindClipExportForm(form,paintSlider=()=>{}) {
   const controls=form.querySelector('[data-export-size-controls]');controls.inert=!limited;controls.setAttribute('aria-hidden',String(!limited));
   fields.maxSizeMb.style.setProperty('--size-digits',Math.max(2,fields.maxSizeMb.value.length));
   slider.value=fields.maxSizeMb.value;slider.setAttribute('aria-valuetext',`${fields.maxSizeMb.value} MB`);paintSlider(slider);
-  const mb=numericField(fields.maxSizeMb),fits=available&&mb!==null&&mb*1000000>=baseline;
+  const mb=numericField(fields.maxSizeMb),fits=available&&mb!==null&&mb>=baseline/1000000;
   const invalid=mb===null||!Number.isFinite(mb)||mb<.1||mb>Number(slider.max);
   form.querySelector('[data-export-maximum]').textContent=available?`${plan.maxMb} MB`:'—';
   form.querySelector('[data-export-baseline]').textContent=baseline===null?'Size unavailable':whole?'0.1 MB':`Selection ≈ ${clipExportSize(baseline)}`;
@@ -152,7 +187,7 @@ export function readClipExportRequest(form) {
   const plan=compressionSizePlan({...snapshot,start,end,compression:whole,maxSizeMb});
   if(!plan.available)throw Error('Size unavailable for compression. Export without compression.');
   if(maxSizeMb===null||!Number.isFinite(maxSizeMb)||maxSizeMb<.1||maxSizeMb>plan.maxMb)throw Error(`Choose a maximum size between 0.1 and ${plan.maxMb} MB.`);
-  if(maxSizeMb*1000000>=plan.baselineBytes)throw Error('Already under this limit. Choose a smaller size.');
+  if(maxSizeMb>=plan.baselineBytes/1000000)throw Error('Already under this limit. Choose a smaller size.');
  }
  // Native compression means inspected WHOLE source, not "enable a size cap".
  // Uncapped whole copies use the validated duration; selected caps must stay false.

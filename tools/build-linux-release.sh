@@ -9,7 +9,7 @@ if [[ -n ${REDUNAR_RELEASE_ROOT:-} ]]; then
   exit 2
 fi
 containerfile="$workspace_root/packaging/build-images/glibc-2.36.Containerfile"
-image_name=localhost/redunar-build-glibc-2.36:bookworm
+source "$workspace_root/tools/lib/release-images.sh"
 maximum_glibc=2.36
 cargo_home=${CARGO_HOME:-"$HOME/.cargo"}
 
@@ -19,11 +19,12 @@ for command_name in podman objdump sha256sum flock python3; do
     exit 1
   fi
 done
-node_modules=$(realpath -e "$workspace_root/output/tauri-redunar/node_modules")
+node_modules="$workspace_root/output/tauri-redunar/node_modules"
 if [[ ! -d "$node_modules" ]]; then
-  printf '%s\n' 'frontend dependencies are missing; run npm install in output/tauri-redunar first' >&2
+  printf '%s\n' 'Frontend dependencies are missing. Run npm --prefix output/tauri-redunar ci from the repository root.' >&2
   exit 1
 fi
+node_modules=$(realpath -e "$node_modules")
 if [[ ! -d "$cargo_home/registry" ]]; then
   printf '%s\n' 'the local Cargo registry is missing; fetch locked dependencies before building offline' >&2
   exit 1
@@ -59,17 +60,23 @@ trap 'exit 143' TERM
 python3 "$workspace_root/tools/source-snapshot.py" "$workspace_root" "$snapshot" "$local_build_root/source-manifest.json"
 cp -a "$node_modules" "$snapshot/output/tauri-redunar/node_modules"
 
-podman build --pull=never --network=none --tag "$image_name" \
+podman build --pull=never --network=none --tag "$compatibility_image" \
   --iidfile "$snapshot/image.id" --file "$containerfile" \
   "$(dirname -- "$containerfile")" &
 child_pid=$!
-wait "$child_pid"
+wait "$child_pid" || {
+  status=$?
+  child_pid=
+  printf '%s\n' 'Offline compatibility build failed. If the base image or layers are missing, run tools/bootstrap-release-images.sh with network access.' >&2
+  exit "$status"
+}
 child_pid=
 image_id=$(cat "$snapshot/image.id")
 
 container_arguments=(
   --rm
   --cidfile "$snapshot/container.id"
+  --pull=never
   --network=none
   --volume "$snapshot:/workspace:Z"
   --volume "$local_build_root:/build:Z"
@@ -102,7 +109,7 @@ report="$local_build_root/linux-release-baseline.txt"
   printf 'source_commit=%s\n' "$(git -C "$workspace_root" rev-parse HEAD)"
   printf 'build_environment=Debian 12\n'
   printf 'maximum_glibc=%s\n' "$maximum_glibc"
-  printf 'container_image=%s\n' "$image_name"
+  printf 'container_image=%s\n' "$compatibility_image"
   printf 'container_image_id=%s\n' "$image_id"
 } >"$report"
 

@@ -6,6 +6,8 @@ is `redunar-app`, with its version and release defined in
 
 ## Build and verify
 
+[Prepare the release images](../CONTRIBUTING.md#prepare-release-images)
+before building compatibility binaries or an Arch package.
 Use [the release procedure](../docs/RELEASING.md) for qualification before
 publication. Compatibility binaries live under
 `.redunar-build/linux/native/tauri/release` and their source/hash records under
@@ -14,7 +16,9 @@ staging. `REDUNAR_RELEASE_ROOT` accepts an absolute path to a deliberately selec
 alternative payload. Using it does not establish compatibility validation.
 
 
-From the repository root:
+These commands exercise individual build and verification steps from the
+repository root. For publication, use the [release procedure](../docs/RELEASING.md#qualify-before-publication)
+to retain the exact packages that passed qualification.
 
 ```sh
 tools/build-linux-release.sh
@@ -24,8 +28,14 @@ tools/build-tauri-deb.sh target/packages
 tools/build-tauri-arch-package.sh target/packages
 tools/build-tauri-opensuse-rpm.sh target/packages
 tools/build-tauri-portable.sh target/packages
-REDUNAR_RELEASE_SIGNING_KEY=/absolute/private.pem tools/build-install-assets.sh target/install-assets
 tools/check-tauri-release.sh
+```
+
+For a separate installer test, use a disposable key pair. This command builds
+and signs a fresh set of files. It cannot certify or replace a retained candidate.
+
+```sh
+tools/build-install-assets.sh target/install-assets /absolute/test-private.pem /absolute/test-public.pem
 ```
 
 Staging and building do not install or run the app. Local development uses one

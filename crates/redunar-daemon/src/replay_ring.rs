@@ -452,7 +452,7 @@ mod tests {
             storage_limit: ReplayStorageLimit::Unlimited,
         };
         let ring = ReplayRing::new(settings);
-        assert_eq!(ring.byte_capacity(), MAX_IN_MEMORY_REPLAY_BYTES);
+        assert_eq!(ring.byte_capacity(), 256 * 1024 * 1024);
     }
 
     #[test]

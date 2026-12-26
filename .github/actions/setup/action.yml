@@ -1,5 +1,9 @@
 name: Set up Redunar checks
-description: Install build dependencies and fetch locked dependencies for both Rust workspaces.
+description: Install build tools and check locked Rust and frontend dependencies.
+outputs:
+  advisories:
+    description: Outcome of the dependency advisory checks
+    value: ${{ steps.advisories.outcome }}
 runs:
   using: composite
   steps:
@@ -20,6 +24,12 @@ runs:
     - name: Fetch locked dependencies
       shell: bash
       run: |
-        npm --prefix output/tauri-redunar ci
         cargo fetch --locked --manifest-path Cargo.toml
         cargo fetch --locked --manifest-path output/tauri-redunar/src-tauri/Cargo.toml
+    - name: Check locked Rust and frontend dependencies for advisories
+      shell: bash
+      id: advisories
+      run: python3 tools/check-advisories.py
+    - name: Install locked frontend dependencies
+      shell: bash
+      run: npm --prefix output/tauri-redunar ci --no-audit

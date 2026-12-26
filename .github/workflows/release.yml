@@ -24,6 +24,7 @@ jobs:
     timeout-minutes: 90
     outputs:
       commit: ${{ steps.source.outputs.commit }}
+      digest: ${{ steps.prepare.outputs.digest }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -43,9 +44,28 @@ jobs:
           fi
           [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           git merge-base --is-ancestor HEAD origin/main
+          if [[ ! -f tools/lib/release-assets.sh ]]; then
+            echo 'This tag predates release manifest verification. Use a new integrated release tag.' >&2
+            exit 1
+          fi
+          if [[ ! -x tools/bootstrap-release-images.sh ]]; then
+            echo 'This tag predates offline package qualification. Use a new integrated release tag.' >&2
+            exit 1
+          fi
+          source tools/lib/release-assets.sh
+          if ! declare -F freeze_package_source >/dev/null; then
+            echo 'This tag predates isolated package qualification. Use a new integrated release tag.' >&2
+            exit 1
+          fi
           tools/check-release-inputs.sh "$RELEASE_TAG"
           printf 'commit=%s\n' "$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - uses: ./.github/actions/setup
+        id: setup
+      - name: Require advisory checks from the tagged setup
+        if: steps.setup.outputs.advisories != 'success'
+        run: |
+          echo 'This tag did not complete dependency advisory checks. Qualify a new version.' >&2
+          exit 1
       # The workflow runs from main even when checkout uses an older release tag.
       # Provision gate tools here so the immutable candidate stays unchanged.
       - name: Install and check release verification tools
@@ -59,19 +79,19 @@ jobs:
               exit 1
             }
           done
-      - name: Bootstrap compatibility image
-        run: |
-          podman build --pull=always --network=host \
-            --tag localhost/redunar-build-glibc-2.36:bookworm \
-            --file packaging/build-images/glibc-2.36.Containerfile \
-            packaging/build-images
+      - name: Bootstrap release images
+        run: tools/bootstrap-release-images.sh
       - name: Validate and prepare unsigned packages
         id: prepare
         env:
           RELEASE_TAG: ${{ inputs.release_tag }}
         run: |
-          tools/prepare-release.sh "$RELEASE_TAG"
-          printf 'assets=%s/.redunar-build/candidates/%s-%s\n' "$GITHUB_WORKSPACE" "$RELEASE_TAG" "$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          digest=$(tools/prepare-release.sh "$RELEASE_TAG" --print-digest)
+          [[ "$digest" =~ ^[0-9a-f]{64}$ ]]
+          assets="$GITHUB_WORKSPACE/.redunar-build/candidates/$RELEASE_TAG-$(git rev-parse HEAD)"
+          source tools/lib/release-assets.sh
+          check_qualified_assets "$assets" "$digest"
+          printf 'assets=%s\ndigest=%s\n' "$assets" "$digest" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
           name: candidate-${{ github.run_id }}
@@ -96,6 +116,10 @@ jobs:
     # Configure required maintainer review and keep the signing secret here, not
     # in repository-wide secrets. See docs/RELEASING.md before enabling.
     environment: release
+    env:
+      QUALIFIED_DIGEST: ${{ needs.candidate.outputs.digest }}
+      SOURCE_COMMIT: ${{ needs.candidate.outputs.commit }}
+      RELEASE_TAG: ${{ inputs.release_tag }}
     permissions:
       contents: write
     steps:
@@ -108,19 +132,20 @@ jobs:
           name: candidate-${{ github.run_id }}
           path: candidate
       - name: Check candidate identity and release notes
-        env:
-          RELEASE_TAG: ${{ inputs.release_tag }}
-          SOURCE_COMMIT: ${{ needs.candidate.outputs.commit }}
         run: |
+          source tools/lib/release-assets.sh
+          check_release_tag "$RELEASE_TAG" "$SOURCE_COMMIT"
           test "$(cat candidate/SOURCE_COMMIT)" = "$SOURCE_COMMIT"
           test "$(cat candidate/RELEASE_TAG)" = "$RELEASE_TAG"
           test "$(cat candidate/VERSION)" = "${RELEASE_TAG#v}"
           test -s "docs/releases/$RELEASE_TAG.md"
-          (cd candidate; sha256sum --check ./*.sha256)
+          check_qualified_assets candidate "$QUALIFIED_DIGEST"
       - name: Sign and verify packages
         env:
           REDUNAR_RELEASE_SIGNING_KEY: ${{ secrets.REDUNAR_RELEASE_SIGNING_KEY }}
         run: |
+          source tools/lib/release-assets.sh
+          check_release_tag "$RELEASE_TAG" "$SOURCE_COMMIT"
           umask 077
           key_file="$RUNNER_TEMP/redunar-release-private.pem"
           trap 'rm -f -- "$key_file"' EXIT
@@ -130,8 +155,12 @@ jobs:
       - name: Publish the reviewed release notes and qualified assets
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ inputs.release_tag }}
         run: |
+          source tools/lib/release-assets.sh
+          check_qualified_assets candidate "$QUALIFIED_DIGEST"
+          openssl dgst -sha256 -verify packaging/release-signing-public.pem \
+            -signature candidate/SHA256SUMS.sig candidate/SHA256SUMS
+          check_release_tag "$RELEASE_TAG" "$SOURCE_COMMIT"
           gh release create "$RELEASE_TAG" --verify-tag \
             --title "$RELEASE_TAG" --notes-file "docs/releases/$RELEASE_TAG.md" \
             candidate/redunar-app-linux-* candidate/VERSION \

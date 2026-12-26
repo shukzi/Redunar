@@ -119,7 +119,7 @@ with tempfile.TemporaryDirectory(prefix="redunar-replay-ui-") as temporary:
       }
       if(command==='clip_export_status'&&bridge.failStatus)throw Error('Fixture status unavailable');
       if(command==='clip_export_status'){if(bridge.holdStatus){bridge.holdStatus=false;return new Promise(resolve=>bridge.releaseOldStatus=resolve);}return {active:Boolean(bridge.rejectExport),progress:10,phase:bridge.exportPhase||'analysing',output_bytes:bridge.exportBytes??null};}
-      if(command==='cancel_clip_export'){bridge.cancelCalls=(bridge.cancelCalls||0)+1;if(bridge.failCancel)throw Error('Fixture cancellation unavailable');const reject=bridge.rejectExport;if(!reject)throw Error('No clip export is running');bridge.acceptedCancellations=(bridge.acceptedCancellations||0)+1;bridge.rejectExport=null;reject(Error('Clip export was cancelled'));return {};}
+      if(command==='cancel_clip_export'){bridge.cancelCalls=(bridge.cancelCalls||0)+1;if(bridge.saving)throw Error('The clip is already being saved');if(bridge.failCancel)throw Error('Fixture cancellation unavailable');const reject=bridge.rejectExport;if(!reject)throw Error('No clip export is running');bridge.acceptedCancellations=(bridge.acceptedCancellations||0)+1;bridge.rejectExport=null;reject(Error('Clip export was cancelled'));return {};}
       if(command==='export_replay_clip'&&bridge.holdExport){bridge.exported=args;return new Promise((resolve,reject)=>{bridge.rejectPendingExport=reject;if(bridge.holdAdmission)bridge.admitExport=()=>{bridge.rejectExport=reject;};else bridge.rejectExport=reject;});}
       if(command==='export_replay_clip'){
         bridge.exported=args;if(bridge.failExport)throw Error('A clip with that filename already exists');
@@ -542,7 +542,19 @@ with tempfile.TemporaryDirectory(prefix="redunar-replay-ui-") as temporary:
         pump(350)
         js("check(bridge.cancelCalls===6&&bridge.rejectExport,'old admission retry cannot cancel a later export');document.querySelector('[data-export-cancel]').click()")
         pump(200)
-        js("check(bridge.cancelCalls===7&&bridge.acceptedCancellations===4,'later export receives only its own explicit cancellation');bridge.holdExport=false;document.querySelector('#trim-export-form').requestSubmit()")
+        js("check(bridge.cancelCalls===7&&bridge.acceptedCancellations===4,'later export receives only its own explicit cancellation');bridge.saving=true;bridge.holdStatus=true;document.querySelector('#trim-export-form').requestSubmit()")
+        pump(150)
+        js("document.querySelector('[data-export-cancel]').click()")
+        pump(150)
+        js("bridge.releaseOldStatus({active:false,phase:'preparing',progress:0})")
+        pump(150)
+        js("check(document.querySelector('#clip-export-output').textContent==='Saving clip','old status cannot undo saving');check(document.querySelector('[data-export-cancel]').disabled&&document.querySelector('[data-export-cancel]').textContent==='Saving…','late cancellation cannot be retried');bridge.rejectExport(Error('Fixture save failed'))")
+        pump(150)
+        js("bridge.exportPhase='saving';document.querySelector('#trim-export-form').requestSubmit()")
+        pump(350)
+        js("check(document.querySelector('[data-export-cancel]').disabled,'saving disables cancellation before a click');bridge.rejectExport(Error('Fixture save failed'))")
+        pump(150)
+        js("bridge.saving=false;bridge.exportPhase='analysing';bridge.holdExport=false;document.querySelector('#trim-export-form').requestSubmit()")
         pump(350)
         js("check(document.querySelector('#dialog-title').textContent==='Clip compressed','legacy compression completion heading');check(document.querySelector('[data-action=show-export-folder]')&&document.querySelector('[data-action=open-exported-clip]'),'compression completion actions');document.querySelector('#dialog [data-close]').click()")
         # Exercise actual decoded display dimensions, including a landscape

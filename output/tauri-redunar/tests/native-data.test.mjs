@@ -16,10 +16,13 @@ test('ended unlocked sessions are hidden from the live Overview while pending se
 test('release assets publish the VERSION metadata consumed by the updater',()=>{
  const workflow=readFileSync(new URL('../../../.github/workflows/release.yml',import.meta.url),'utf8');
  const candidate=readFileSync(new URL('../../../tools/prepare-release.sh',import.meta.url),'utf8');
- const signer=readFileSync(new URL('../../../tools/sign-release-assets.sh',import.meta.url),'utf8');
+ const gate=readFileSync(new URL('../../../tools/check-tauri-release.sh',import.meta.url),'utf8');
+ const manifest=readFileSync(new URL('../../../tools/lib/release-assets.sh',import.meta.url),'utf8');
  assert.match(workflow,/candidate\/VERSION/);
- assert.match(candidate,/tools\/write-release-version\.sh "\$assets"/);
- assert.match(signer,/sha256sum VERSION/);
+ assert.match(gate,/tools\/write-release-version\.sh "\$installer_output"/);
+ assert.match(candidate,/tools\/validate\.sh release "\$assets"/);
+ assert.doesNotMatch(candidate,/tools\/(?:build-|write-release-version)/);
+ assert.match(manifest,/sha256sum VERSION/);
 });
 
 test('an empty backend remains empty; unknown measurements never become zero',()=>{

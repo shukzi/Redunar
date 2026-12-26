@@ -6,3 +6,7 @@ packaging/DEPENDENCY-LICENSES.md -text -whitespace
 output/tauri-redunar/licenses/** -text -whitespace
 # Preserve this upstream license verbatim, including its final blank line.
 vendor/glib/LICENSE whitespace=-blank-at-eof
+vendor/glib-macros/LICENSE whitespace=-blank-at-eof
+vendor/gtk3-macros/LICENSE whitespace=-blank-at-eof
+# Preserve the upstream example indentation checked by the source hashes.
+vendor/glib-macros/src/lib.rs whitespace=-blank-at-eol

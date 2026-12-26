@@ -34,6 +34,20 @@ records the archive checksum, upstream fix, modifications and regression
 command. Its unchanged upstream license and copyright are included in the
 generated dependency inventory shipped by every package.
 
+Redunar also builds two MIT-licensed gtk-rs macro crates from their published
+sources. The following SHA-256 digests identify the original archives.
+
+- [glib-macros 0.18.5](https://crates.io/crates/glib-macros/0.18.5)
+  `0bb0228f477c0900c880fd78c8759b95c7636dbd7842707f49e132378aa2acdc`
+- [gtk3-macros 0.18.2](https://crates.io/crates/gtk3-macros/0.18.2)
+  `52ff3c5b21f14f0736fed6dcfc0bfb4225ebf5725f3c0209edeec181e4d73e9d`
+
+Each directory under `vendor/` for these crates retains the library sources,
+both published manifests, `LICENSE` and `COPYRIGHT`. Redunar changes the active
+manifest to use `proc-macro-error3` with Syn 2 support and adds a crate alias
+in `src/lib.rs` to preserve the original imports. The upstream file hashes in
+each directory cover the retained files before these changes.
+
 Rust, JavaScript, and system-library dependencies retain their own licenses.
 `DEPENDENCY-LICENSES.md` is generated from both exact locked Cargo workspaces
 for the supported x86_64 Linux target and from the Tauri npm lockfile. It

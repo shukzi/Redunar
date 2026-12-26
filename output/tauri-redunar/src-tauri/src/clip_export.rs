@@ -61,6 +61,35 @@ impl ExportJob {
         }
     }
 
+    // Serialize cancellation with the handoff to the atomic store. Once the
+    // store owns the copy, cancellation can no longer prevent publication.
+    fn begin_save(&self, bytes: u64) -> Result<(), String> {
+        let mut output = self
+            .output
+            .lock()
+            .map_err(|_| "Clip export is unavailable")?;
+        if self.cancelled.load(Ordering::Acquire) {
+            return Err("Clip export was cancelled".into());
+        }
+        *output = ExportOutput {
+            phase: ExportPhase::Saving,
+            bytes: Some(bytes),
+        };
+        Ok(())
+    }
+
+    fn cancel(&self) -> Result<(), String> {
+        let output = self
+            .output
+            .lock()
+            .map_err(|_| "Clip export is unavailable")?;
+        if matches!(output.phase, ExportPhase::Saving) {
+            return Err("The clip is already being saved".into());
+        }
+        self.cancelled.store(true, Ordering::Release);
+        Ok(())
+    }
+
     fn status(&self) -> ClipExportStatus {
         let output = self.output.lock().map(|output| *output).unwrap_or_default();
         ClipExportStatus {
@@ -131,7 +160,7 @@ impl ClipExports {
     pub fn shutdown(&self) {
         if let Ok(active) = self.0.lock() {
             if let Some(export) = active.as_ref() {
-                export.job.cancelled.store(true, Ordering::Release);
+                let _ = export.job.cancel();
             }
         }
     }
@@ -167,8 +196,7 @@ pub fn clip_export_status(exports: tauri::State<'_, ClipExports>) -> ClipExportS
 pub fn cancel_clip_export(exports: tauri::State<'_, ClipExports>) -> Result<(), String> {
     let active = exports.0.lock().map_err(|_| "Clip export is unavailable")?;
     let export = active.as_ref().ok_or("No clip export is running")?;
-    export.job.cancelled.store(true, Ordering::Release);
-    Ok(())
+    export.job.cancel()
 }
 
 #[tauri::command]
@@ -197,7 +225,7 @@ pub async fn export_replay_clip(
     exports: tauri::State<'_, ClipExports>,
 ) -> Result<ExportedClip, String> {
     crate::backend::ensure_write_access()?;
-    let duration = validate_trim_range(start_seconds, end_seconds)?;
+    validate_trim_range(start_seconds, end_seconds)?;
     let options = options.unwrap_or_default();
     options.size_limit()?;
     let exports = exports.inner().clone();
@@ -216,7 +244,7 @@ pub async fn export_replay_clip(
             opened.game_name,
             ExportRequest {
                 start_seconds,
-                duration_seconds: duration,
+                end_seconds,
                 output_name: if automatic_name.unwrap_or(false) {
                     None
                 } else {
@@ -241,37 +269,63 @@ fn validate_trim_range(start_seconds: f64, end_seconds: f64) -> Result<f64, Stri
         return Err("The selected trim range is outside the supported clip duration".into());
     }
     let duration = end_seconds - start_seconds;
-    if duration < MINIMUM_TRIM_SECONDS {
+    // Match validTrimRange in the editor. Allow for rounding at both
+    // endpoints, less than one nanosecond even at the 24-hour limit.
+    let tolerance = 2.0 * f64::EPSILON * end_seconds;
+    if duration + tolerance < MINIMUM_TRIM_SECONDS {
         return Err("Select at least 0.1 seconds to export".into());
     }
-    Ok(duration)
+    Ok(duration.max(MINIMUM_TRIM_SECONDS))
 }
 
 struct ExportRequest {
     start_seconds: f64,
-    duration_seconds: f64,
+    end_seconds: f64,
     output_name: Option<String>,
     options: ExportOptions,
 }
 
-fn export_clip(
-    source: File,
-    source_bytes: u64,
-    source_game_name: Option<String>,
-    request: ExportRequest,
-    job: &ExportJob,
-) -> Result<ExportedClip, String> {
-    let started = Instant::now();
-    let info = encoding::probe(&source, job, started)?;
-    let (start_seconds, duration_seconds) = if request.options.compression {
-        // Whole-clip requests use inspected native duration, never a UI trim.
-        (0.0, validate_trim_range(0.0, info.duration)?)
-    } else {
-        if request.start_seconds + request.duration_seconds > info.duration + 0.05 {
+impl ExportRequest {
+    fn encoding_range(&self, source_duration: f64) -> Result<(f64, f64), String> {
+        if self.options.compression {
+            // Whole-clip requests use the duration inspected by the native host.
+            return Ok((0.0, validate_trim_range(0.0, source_duration)?));
+        }
+        // Reconstructing the endpoint from a rounded duration can push an
+        // accepted selection just past the source allowance.
+        if self.end_seconds > source_duration + 0.05 {
             return Err("The selected range is outside this recording".into());
         }
-        (request.start_seconds, request.duration_seconds)
+        Ok((
+            self.start_seconds,
+            validate_trim_range(self.start_seconds, self.end_seconds)?,
+        ))
+    }
+}
+
+fn duration_matches(duration_seconds: f64, actual_duration: f64, compression: bool) -> bool {
+    // A fixed muxing allowance can exceed the entire selection on short cuts.
+    let allowance = if compression {
+        f64::INFINITY
+    } else {
+        duration_seconds / 4.0
     };
+    let minimum_expected = (duration_seconds - allowance.min(0.35)).max(MINIMUM_TRIM_SECONDS * 0.5);
+    // Both FFmpeg arguments and probe results have microsecond precision.
+    let tolerance = 0.000_000_5;
+    actual_duration + tolerance >= minimum_expected
+        && actual_duration <= duration_seconds + (2.0 * allowance).min(0.75) + tolerance
+}
+
+fn render_checked(
+    source: File,
+    source_bytes: u64,
+    request: &ExportRequest,
+    job: &ExportJob,
+) -> Result<(TemporaryExport, u64, u64, f64), String> {
+    let started = Instant::now();
+    let info = encoding::probe(&source, job, started)?;
+    let (start_seconds, duration_seconds) = request.encoding_range(info.duration)?;
     let temporary = TemporaryExport::new().map_err(|error| {
         format!("A private temporary export file could not be created: {error}")
     })?;
@@ -307,10 +361,13 @@ fn export_clip(
     if job.cancelled.load(Ordering::Acquire) {
         return Err("Clip export was cancelled".into());
     }
-    let minimum_expected = (duration_seconds - 0.35).max(MINIMUM_TRIM_SECONDS * 0.5);
-    if actual_duration < minimum_expected || actual_duration > duration_seconds + 0.75 {
+    if !duration_matches(
+        duration_seconds,
+        actual_duration,
+        request.options.compression,
+    ) {
         return Err(format!(
-            "The exported clip duration was unexpected ({actual_duration:.2}s instead of {duration_seconds:.2}s)"
+            "The exported clip duration was unexpected ({actual_duration:.2}s instead of {duration_seconds:.2}s). Try a longer range."
         ));
     }
     let bytes = temporary
@@ -326,16 +383,28 @@ fn export_clip(
     if bytes > output_limit {
         return Err("The exported clip exceeded its maximum file size".into());
     }
+    Ok((temporary, bytes, output_limit, actual_duration))
+}
+
+fn export_clip(
+    source: File,
+    source_bytes: u64,
+    source_game_name: Option<String>,
+    request: ExportRequest,
+    job: &ExportJob,
+) -> Result<ExportedClip, String> {
+    let (temporary, bytes, output_limit, actual_duration) =
+        render_checked(source, source_bytes, &request, job)?;
     let store = crate::backend::service()
         .prepare_replay_store()
         .map_err(|error| error.to_string())?
         .with_readable_names(source_game_name.as_deref());
-    job.set_output(ExportPhase::Saving, Some(bytes));
     store
         .ensure_free_space_for_export(bytes)
         .map_err(|error| error.to_string())?;
     let mut rendered = File::open(&temporary.path)
         .map_err(|error| format!("The trimmed clip could not be reopened: {error}"))?;
+    job.begin_save(bytes)?;
     let saved = store
         .save_export_preserving_existing_with_limit(
             &mut rendered,
@@ -467,6 +536,32 @@ mod tests {
     }
 
     #[test]
+    fn trim_range_checks_the_original_endpoint_against_the_source() {
+        let mut request = ExportRequest {
+            start_seconds: 0.135,
+            end_seconds: 0.235,
+            output_name: None,
+            options: ExportOptions::default(),
+        };
+        assert_eq!(request.encoding_range(0.185).unwrap(), (0.135, 0.1));
+        request.end_seconds = 0.235_001;
+        assert!(request.encoding_range(0.185).is_err());
+    }
+
+    #[test]
+    fn trim_range_matches_the_export_form() {
+        let cases: Vec<(f64, f64, bool)> =
+            serde_json::from_str(include_str!("../../tests/trim-ranges.json")).unwrap();
+        for (start, end, valid) in cases {
+            let result = validate_trim_range(start, end);
+            assert_eq!(result.is_ok(), valid, "{start} to {end}");
+            if let Ok(duration) = result {
+                assert!(duration >= MINIMUM_TRIM_SECONDS);
+            }
+        }
+    }
+
+    #[test]
     fn trim_range_rejects_invalid_or_empty_intervals() {
         for (start, end) in [
             (f64::NAN, 1.0),
@@ -479,6 +574,27 @@ mod tests {
             assert!(validate_trim_range(start, end).is_err());
         }
         assert_eq!(validate_trim_range(1.0, 2.5).unwrap(), 1.5);
+    }
+
+    #[test]
+    fn duration_limits_include_exact_boundaries_after_subtraction() {
+        for duration in [4.1 - 3.9, 4.2 - 4.0] {
+            assert!(duration_matches(duration, 0.15, false));
+            assert!(duration_matches(duration, 0.30, false));
+            assert!(!duration_matches(duration, 0.149999, false));
+            assert!(!duration_matches(duration, 0.300001, false));
+        }
+    }
+
+    #[test]
+    fn cancellation_and_saving_are_mutually_exclusive() {
+        let job = ExportJob::default();
+        job.cancel().unwrap();
+        assert!(job.begin_save(25).is_err());
+        let job = ExportJob::default();
+        job.begin_save(25).unwrap();
+        assert!(job.cancel().is_err());
+        assert!(!job.cancelled.load(Ordering::Acquire));
     }
 
     #[test]

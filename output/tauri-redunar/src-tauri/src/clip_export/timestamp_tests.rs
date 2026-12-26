@@ -170,3 +170,105 @@ fn sparse_video_keeps_selected_duration_frame_holds_and_relative_audio_timing() 
         "private pass and output files must be removed"
     );
 }
+
+#[test]
+fn minimum_trim_at_nonzero_offset_encodes_three_frames_at_thirty_fps() {
+    let temporary = super::super::TemporaryExport::new().unwrap();
+    let input = temporary.directory.join("minimum.mp4");
+    run(Command::new("ffmpeg")
+        .args([
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=s=160x90:r=30:d=6",
+            "-c:v",
+            "libx264",
+            "-threads",
+            "2",
+        ])
+        .arg(&input));
+    for start in [4.0, 4.001, 4.25] {
+        for output_format in [OutputFormat::Mp4, OutputFormat::Mkv] {
+            let rendered = short_cut(&input, start, output_format).unwrap();
+            let result = timing(&rendered.path);
+            assert_eq!(result["streams"][0]["nb_read_packets"], "3");
+            let duration = result["format"]["duration"]
+                .as_str()
+                .unwrap()
+                .parse::<f64>()
+                .unwrap();
+            assert!(
+                (duration - 0.1).abs() < 0.034,
+                "{output_format:?}: {duration}"
+            );
+        }
+    }
+}
+
+fn short_cut(
+    input: &std::path::Path,
+    start: f64,
+    output_format: OutputFormat,
+) -> Result<super::super::TemporaryExport, String> {
+    let source = File::open(input).unwrap();
+    let bytes = source.metadata().unwrap().len();
+    let request = super::super::ExportRequest {
+        start_seconds: start,
+        end_seconds: start + 0.1,
+        output_name: None,
+        options: ExportOptions {
+            output_format,
+            ..Default::default()
+        },
+    };
+    super::super::render_checked(source, bytes, &request, &ExportJob::default())
+        .map(|result| result.0)
+}
+
+#[test]
+fn short_audio_cuts_require_video_and_reject_overlong_frame_holds_before_saving() {
+    let temporary = super::super::TemporaryExport::new().unwrap();
+    for rate in [5, 30] {
+        let input = temporary.directory.join(format!("audio-{rate}.mp4"));
+        run(Command::new("ffmpeg")
+            .args([
+                "-v",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                &format!("testsrc2=s=160x90:r={rate}:d=6"),
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=duration=6",
+                "-c:v",
+                "libx264",
+                "-threads",
+                "2",
+                "-c:a",
+                "aac",
+            ])
+            .arg(&input));
+        let original = fs::read(&input).unwrap();
+        for start in [4.0, 4.001, 4.25] {
+            for format in [OutputFormat::Mp4, OutputFormat::Mkv] {
+                let result = short_cut(&input, start, format);
+                if rate == 5 {
+                    let error = result.err().expect("sparse cut must fail before saving");
+                    assert!(error.contains("longer range"), "{error}");
+                } else {
+                    let output = result.unwrap();
+                    assert_eq!(timing(&output.path)["streams"][0]["nb_read_packets"], "3");
+                    run(Command::new("ffmpeg")
+                        .args(["-v", "error", "-xerror", "-i"])
+                        .arg(&output.path)
+                        .args(["-map", "0", "-f", "null", "-"]));
+                }
+            }
+        }
+        assert_eq!(fs::read(input).unwrap(), original);
+    }
+}

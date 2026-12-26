@@ -256,6 +256,13 @@ tabs: Overlay & metrics, Instant replay, and Keyboard shortcuts. The inner tabs
 use an underline; the outer selector keeps the shared pill design. Per-game
 controls reuse the Global controls and options.
 
+**Record session metrics** controls which frame measurements History saves.
+Redunar uses the effective game setting at launch. Changes apply to the
+next session. When recording is off, History keeps the session details
+and available hardware readings but omits FPS, frame times, intervals and
+frame summaries. The overlay and Instant Replay can still use live frames.
+Changing this setting leaves previous records intact.
+
 Reload defaults keeps unsaved fields and updates unchanged fields after a
 conflict. If recording preferences cannot load, the affected controls offer a retry.
 

@@ -1,11 +1,14 @@
 # Task brief
 
-- Problem and observable acceptance criteria:
-- Branch/worktree and base commit:
-- Included work / explicitly deferred work:
-- Owning components and production entry points:
-- Persistence, inheritance, cancellation and cleanup effects:
-- Hardware/capability and permission boundaries:
-- Planned automated checks:
-- Manual visual, hardware, installation or network checks and their effects:
-- Recovery strategy and known risks:
+- What problem does the change solve? What observable result proves it?
+- Which branch and worktree will you use? Record the target, verified base
+  commit and any uncertainty about its freshness.
+- What is in scope? What will wait?
+- Which component owns the decision? Trace the production entry points.
+- What must survive failure, cancellation, cleanup or restart?
+- Which settings, hardware capabilities or permissions are affected?
+- Which [checks and reviews](../../CONTRIBUTING.md#checks-and-review) apply?
+  Include one failure case and one behavior that must stay unchanged.
+- Which manual checks need hardware, installation or network access?
+  Record their effects and any limits on running them.
+- How can the change be reversed safely?

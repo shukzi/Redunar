@@ -26,6 +26,7 @@ class BuildIsolationTests(unittest.TestCase):
         (self.root / 'tools/lib').mkdir(parents=True)
         for name in ('build-linux-release.sh', 'build-ui.py', 'source-snapshot.py', 'prepare-release.sh'):
             shutil.copy2(TOOLS / name, self.root / 'tools' / name)
+        shutil.copy2(TOOLS / 'lib/release-images.sh', self.root / 'tools/lib/release-images.sh')
         shutil.copy2(TOOLS / 'lib/release-paths.sh', self.root / 'tools/lib/release-paths.sh')
         (self.root / '.gitignore').write_text('.redunar-build/\nnode_modules/\ntarget/\n**/dist/\n')
         (self.root / 'output/tauri-redunar').mkdir(parents=True)
@@ -56,6 +57,8 @@ import json, os, subprocess, sys, time
 from pathlib import Path
 if os.environ.get('FAKE_FAIL'):
     sys.exit(9)
+if sys.argv[1] in ('build', 'run'):
+    assert '--pull=never' in sys.argv and '--network=none' in sys.argv
 if sys.argv[1] == 'build':
     Path(sys.argv[sys.argv.index('--iidfile') + 1]).write_text('sha256:fixture-image')
 if sys.argv[1] == 'run':
@@ -92,6 +95,14 @@ if sys.argv[1] == 'run':
     def build(self, **extra):
         return subprocess.run(['bash', 'tools/build-linux-release.sh'], cwd=self.root,
                               env=dict(self.environment, **extra), capture_output=True, text=True)
+
+    def test_missing_frontend_dependencies_explain_locked_install(self):
+        modules = self.root / 'output/tauri-redunar/node_modules'
+        modules.rename(modules.with_name('unavailable'))
+        result = self.build()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('npm --prefix output/tauri-redunar ci', result.stderr)
+        self.assertNotIn('realpath:', result.stderr)
 
     def test_success_preserves_host_cache_and_records_completed_payload(self):
         result = self.build()

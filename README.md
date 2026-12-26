@@ -72,7 +72,7 @@ Flatpak Steam capture is currently unsupported.
 
 - [Replay](REPLAY.md) — recording, shortcuts, playback, and audio.
 - [Hardware support](HARDWARE-SUPPORT.md) — requirements and compatibility.
-- [Development](CONTRIBUTING.md) — building, contributing, and local checks.
+- [Redunar Engineering Standard](CONTRIBUTING.md#redunar-engineering-standard) — development, testing and pull request review.
 - [Architecture](ARCHITECTURE.md) — how Redunar works.
 
 ## Feedback

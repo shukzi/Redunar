@@ -27,14 +27,7 @@ if ! cmp -s "$private_public_key" "$public_key"; then
   exit 1
 fi
 
-mapfile -d '' artifacts < <(
-  find "$asset_directory" -maxdepth 1 -type f -name 'redunar-app-linux-*' \
-    ! -name '*.sha256' -print0 | sort -z
-)
-if (( ${#artifacts[@]} == 0 )); then
-  printf '%s\n' 'no Redunar release assets were found to sign' >&2
-  exit 1
-fi
+source "$workspace_root/tools/lib/release-assets.sh"
 release_version=$(cat "$asset_directory/VERSION" 2>/dev/null || true)
 if [[ ! $release_version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
   printf '%s\n' 'a release VERSION file is required before signing' >&2
@@ -44,17 +37,15 @@ fi
 manifest="$asset_directory/SHA256SUMS"
 signature="$asset_directory/SHA256SUMS.sig"
 rm -f -- "$manifest" "$signature"
-for artifact in "${artifacts[@]}"; do
-  (
-    cd "$asset_directory"
-    sha256sum "$(basename -- "$artifact")"
-  ) >>"$manifest"
-done
-(
-  cd "$asset_directory"
-  sha256sum VERSION
-) >>"$manifest"
+release_manifest "$asset_directory" >"$manifest"
+if [[ -n ${QUALIFIED_DIGEST+x} ]]; then
+  digest=$(sha256sum "$manifest")
+  if [[ "${digest%% *}" != "$QUALIFIED_DIGEST" ]]; then
+    echo 'The signing inputs differ from the qualified packages or version.' >&2
+    exit 1
+  fi
+fi
 openssl dgst -sha256 -sign "$private_key" -out "$signature" "$manifest"
 openssl dgst -sha256 -verify "$public_key" -signature "$signature" "$manifest" >/dev/null
 
-printf 'Signed %d Redunar release assets: %s\n' "${#artifacts[@]}" "$manifest"
+printf 'Signed %d Redunar release assets: %s\n' "${#release_packages[@]}" "$manifest"

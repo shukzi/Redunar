@@ -20,14 +20,45 @@ Rust tests and strict Clippy. `release` adds compatibility builds and package
 release gates. These commands also validate the Tauri workspace. A root-only
 Cargo check does not cover it.
 
+Each mode checks the [frontend size budgets](PERFORMANCE.md#automated-regression-checks)
+after building the UI. To inspect the totals separately, run
+`npm --prefix output/tauri-redunar run build` followed by
+`python3 tools/check-ui-size.py`. Missing or empty output for any required
+type fails the check. The Node suite covers startup and background polling.
+The Rust tests in `full` and `release` check overlay refresh rates and
+Replay memory limits using synthetic inputs.
+
+The Python tooling suite tests the release checks for obsolete helper
+messages, installer placeholders and RPM exclusions with local fixtures.
+A forbidden match or a search error must stop qualification. These tests
+run without building packages. Fixtures also reject a stale native lockfile
+and a replacement package with recalculated checksums. The release gate
+builds all five packages, checks the installer and verifies the unsigned
+[release candidate](docs/RELEASING.md#qualify-before-publication) when preparing a tag.
+
 Focused checks include:
 
 ```sh
+npm --prefix output/tauri-redunar run lint
+npm --prefix output/tauri-redunar run check
 node --test output/tauri-redunar/tests/*.test.mjs
 cargo test --locked --offline --manifest-path output/tauri-redunar/src-tauri/Cargo.toml --all-targets --target-dir .redunar-build/checks/tauri
 cargo clippy --locked --offline --manifest-path output/tauri-redunar/src-tauri/Cargo.toml --all-targets --target-dir .redunar-build/checks/tauri -- -D warnings
 tools/check-tauri-release.sh
 ```
+
+The frontend `check` script runs ESLint, the Node tests and the production
+build. All three validation modes run ESLint on JavaScript modules under
+`ui/` (`.js` and `.mjs`), excluding generated `ui/dist/` files. The recommended
+rules flag problems such as undefined names, duplicate keys and unreachable
+code. Warnings fail validation. Inline comments cannot disable rules.
+
+ESLint records existing findings by file and rule in
+`output/tauri-redunar/eslint-suppressions.json`. A higher count fails the
+check. When fixing a finding, run
+`npm --prefix output/tauri-redunar run lint -- --prune-suppressions`
+and review the reduced counts. A replacement finding can leave the count
+unchanged, so review edits to affected lines and avoid increasing the baseline.
 
 Use the package-specific checks in `tools/`, `packaging/`, and
 `output/tauri-redunar/` when the change affects those inputs.
@@ -48,6 +79,51 @@ cargo test --locked --offline --release -p redunar-capture-vulkan -p redunar-cap
 These measurements do not establish live-game overhead or hardware sampling
 latency. Run them separately from ordinary validation to avoid timing contention.
 
+## Dependency checks
+
+The [advisory checks](SECURITY.md#dependency-advisories) run during CI setup.
+They require network access and remain separate from the offline validation
+commands. To repeat them with network access, use the tool versions in
+[CI setup](.github/actions/setup/action.yml) and run
+`python3 tools/check-advisories.py` from the repository root. Cargo-deny
+fetches advisory data. npm sends dependency names and versions to the
+configured registry. The command does not apply updates.
+
+The offline Python suite checks known affected versions, the vendored GLib
+patch and scanner failure handling. Fixture results do not establish the
+current advisory status of the locked packages.
+
+## Integration checks
+
+After `tools/validate.sh full` finishes, run the same integration checks as
+**Validate source** in the same checkout.
+
+```sh
+python3 tools/test-integration.py
+```
+
+The runner selects seven ignored Rust tests by exact name. Four exercise
+Unix socket permissions, cleanup, producer failure, descriptor transfer and
+Replay release routing. Three use FFprobe to identify H.264 and Opus streams
+in synthetic MP4 and Matroska files. Each selected test must run and pass.
+Use an environment with filesystem Unix sockets, FFprobe and libopus.
+
+The WebKit stage checks startup and History loading, per-game settings,
+Replay inventory recovery and decoded playback against the production build
+with synthetic native commands. To check prerequisites or rerun that stage
+alone, use the Python interpreter with the system GTK bindings.
+
+```sh
+python3 tools/test-ui.py --integration --preflight
+python3 tools/test-ui.py --integration
+```
+
+These suites need the [WebKit prerequisites](#ui-and-webkit-checks), Python
+GI Cairo bindings for screenshots and FFmpeg with libx264. Missing prerequisites,
+missing check results and failed tests block validation. The workflow retains
+the WebKit reports with the validation logs. Other WebKit suites, native GPU
+probes, live games and the paced Replay endurance test run separately.
+
 ## Test layers
 
 ### Unit and service fixtures
@@ -57,6 +133,11 @@ Cover valid and missing readings, malformed input, stale results, duplicate
 requests, cancellation, timeouts, device loss, ownership conflicts, restart,
 and cleanup failure. Private fixture state must remain outside user recordings
 and installed application state.
+
+The Tauri `frame_privacy` tests send synthetic frame batches through a private
+capture socket and reopen the saved History journal. They cover inherited
+settings, per-game overrides, changes during play and a failed write followed
+by a retry. The fixtures simulate Replay availability without encoding video.
 
 The daemon’s `workspace_recovery` tests stop a child process between settings
 writes, retry an interrupted restore and check that a damaged record leaves
@@ -112,7 +193,8 @@ python3 tools/test-ui.py --suite overlay-metrics --suite player-updates
 
 Generic and media groups use a private Broadway display. Media checks also need
 FFmpeg, FFprobe and WebKit codecs. Trusted-pointer tests use a private Xvfb
-server and never fall back to the host display. The runner creates private
+server and never fall back to the host display. Suites that capture screenshots
+require Python GI Cairo bindings. The runner creates private
 configuration, cache and runtime directories for each suite. It does not install
 dependencies, contact an update service, open a microphone or launch the app.
 

@@ -29,8 +29,37 @@ delivery date.
 
 Work from the repository root. Read
 [ARCHITECTURE.md](ARCHITECTURE.md) and the affected product guide before editing.
-The shared service owns state; UI drafts and native commands retain their existing
-boundaries. This workflow changes development practices, not product policy.
+
+## Redunar Engineering Standard
+
+Every change needs a clear purpose, evidence that it works and a way to
+recover if it fails. Apply the [review requirements](#checks-and-review)
+to the behavior affected, even when the diff is small.
+
+- **Keep one owner for each decision.** The UI keeps unsaved drafts. Native
+  commands validate requests. Shared services own session and profile state.
+  Trace a change from its production entry point through storage and cleanup.
+  Preserve global defaults, per-game overrides and existing saved data.
+- **Make failures recoverable.** Identify who owns each worker, file and device.
+  Define what happens on cancellation, partial failure, retry and shutdown.
+  Report missing data and unsupported capabilities honestly. Never discard a
+  recording or a newer edit to make recovery easier.
+- **Keep game work bounded.** Keep blocking work off presentation paths.
+  Specify queue and memory limits and what happens under pressure. Measure
+  changes against the relevant [performance targets](PERFORMANCE.md).
+- **Protect native boundaries.** Validate permissions and paths outside the
+  webview. Pass literal process arguments. Explain why unsafe operations are
+  valid, including lifetimes and thread ownership. Keep sensitive data out
+  of diagnostics and review material.
+- **Keep changes easy to review.** Give modules one clear responsibility.
+  Separate unrelated cleanup and independently reversible changes. Explain
+  why a new dependency is needed and check its source, license, advisories
+  and update path. Keep required notices current.
+- **Test the outcome.** For a fix, reproduce the failure on the base when
+  practical and show that the same case passes after the change. For a new
+  safeguard, show that valid input passes, invalid input fails and a missing
+  prerequisite cannot produce a pass. A source text check alone cannot
+  establish runtime behavior.
 
 ## One task, one branch
 
@@ -40,24 +69,29 @@ large features into independently reviewable steps. A spike ends with findings
 and a separate decision about production work. Do not add a permanent develop
 branch. Create a release stabilization branch only when concurrent work needs it.
 
-Before starting, use the [task brief](docs/templates/TASK.md): define the problem,
-acceptance criteria, owning components, failure/cleanup cases, and planned
-checks. Preserve unrelated changes. Start with one implementation task and one
-review; parallel tasks must have independent file ownership and worktrees.
+Use the [task brief](docs/templates/TASK.md) to record the intended result,
+scope and checks. Verify the target commit before branching. A local branch
+named `main` may be stale. If the remote is unavailable, record the last
+verified commit and recheck it before integration. Preserve unrelated work.
+
+With a current `origin/main`, start from the repository root in a clean checkout.
 
 ```sh
 git status --short
-git switch main
-git switch -c fix/descriptive-name
+git rev-parse --verify origin/main
+git switch --no-track -c fix/descriptive-name origin/main
 ```
 
-For concurrent work, from `source/`:
+For concurrent work, use separate worktrees and assign separate files to
+each task. From `source/`, use this command instead of switching branches.
 
 ```sh
-git worktree add -b fix/descriptive-name ../worktrees/descriptive-name main
+git worktree add --no-track -b fix/descriptive-name ../worktrees/descriptive-name origin/main
 ```
 
-Run commands from the new worktree. Bootstrap locked dependencies with `npm ci`
+Run commands from the new worktree. Use Node.js 22.18 or later in the 22.x
+series to match CI and satisfy the locked frontend dependencies.
+Bootstrap locked dependencies with `npm ci`
 in `output/tauri-redunar` and `cargo fetch --locked` for both Cargo manifests
 before running the offline checks. These bootstrap commands download dependencies.
 Never link another checkout's mutable build outputs into the worktree.
@@ -68,17 +102,20 @@ package before building (vulkan-headers on Fedora, libvulkan-dev on Debian).
 The helper loads the installed Vulkan driver at runtime; no CUDA toolkit or
 separate NVIDIA SDK is needed for the Vulkan Video path.
 
+## Prepare release images
 
-Before the first compatibility build with a new pinned base image, prepare the
-build image while network access is available:
+Before the first release build, run this command with network access as the
+same user who will run rootless Podman during qualification.
 
 ```sh
-podman build --pull=missing --network=host --tag localhost/redunar-build-glibc-2.36:bookworm --file packaging/build-images/glibc-2.36.Containerfile packaging/build-images
+tools/bootstrap-release-images.sh
 ```
 
-This downloads only build dependencies into a rootless container image. The
-documented validation/release commands then use the cached image without network
-access; no application installation or runtime acceptance is part of bootstrap.
+This caches the compatibility build layers and pulls the pinned Arch image.
+Repeat the command if either image pin or the Containerfile changes, or if
+Podman loses the cached images or layers. The compatibility build and Arch
+packaging disable image pulls and container networking. Quick and full
+validation do not require these images.
 
 ## Build and state isolation
 
@@ -133,29 +170,95 @@ tools/validate.sh release # also compatibility build and package/release gate
 ```
 
 Dependencies must already be available; Cargo validation is locked and offline.
-Dependency updates are deliberate changes: locked builds do not check for newer
-releases. For Tauri updates, compare the official stable Rust and JavaScript
+CI runs [online advisory checks](SECURITY.md#dependency-advisories) during
+setup. Dependency updates are deliberate changes. Locked builds do not check
+for newer releases. For Tauri updates, compare the official stable Rust and JavaScript
 releases, update the native manifest and both lockfiles, regenerate the license
 inventory, and retain a known-good build for comparison. Validate the actual
 native window, playback and cleanup in addition to the frontend. Rendering
 comparisons must keep UI inputs, renderer flags and display backend matched;
 an update alone is not evidence of improved frame pacing.
 
-Quick validation is for iteration. Documentation-only changes require link,
-command, and consistency checks. Implementation changes require full validation
-before merge; release validation is required for a release candidate. Add focused
-regression coverage for changed failures, cancellation, stale state, duplicate actions, and
-cleanup. UI changes also require visual inspection. Hardware-dependent claims
-need the manual acceptance evidence described in TESTING and HARDWARE-SUPPORT.
-An existing failing check blocks acceptance until fixed or explicitly documented
-and accepted by a maintainer; do not silently weaken the gate.
+### Evidence for each change
 
-Review the final diff using [the review template](docs/templates/REVIEW.md).
-Check production callers, persistence readers, startup/shutdown, unsupported
-capabilities, and permission boundaries. High-risk lifecycle, replay, updater,
-and persisted-format changes receive a separate review pass. Record remaining
-limitations. Re-run the required checks after conflict resolution or substantive
-review changes, including the final integrated tree before release.
+Use `quick` during development. Run `full` before merging any implementation
+change. The [validation workflow](.github/workflows/validate.yml) runs
+`full` on pull requests, then runs the [integration checks](TESTING.md#integration-checks).
+These cover selected socket, media and WebKit fixtures. Run any other affected
+suites separately. Hardware checks, endurance runs and release qualification
+remain separate.
+
+Apply every relevant row below. See [Testing](TESTING.md) for commands and
+fixture requirements.
+
+| Change | Evidence to include |
+| --- | --- |
+| Documentation only | Check links, commands and consistency with the implementation. |
+| Code or tooling | Test the intended result, a relevant failure and adjacent behavior that must stay unchanged. |
+| UI | Build the production frontend, run relevant Node and WebKit suites and inspect the result visually. Check keyboard access and pending, failed and reverted edits where relevant. |
+| Settings or storage | Test existing data, global and per-game behavior, interrupted writes, restart and recovery. State whether downgrade is safe. |
+| Session, native or hardware paths | Test unavailable capabilities, cancellation, duplicate actions and cleanup. Document the actual hardware and driver for any [hardware claim](HARDWARE-SUPPORT.md). |
+| Replay buffering, retention, pressure recovery or packet accounting | Test byte and memory bounds, rollover, ordering and injected stalls. Run the paced endurance check and record retained duration, segment resyncs and sampled RSS. |
+| Performance-sensitive work | Compare equivalent workloads and report measured costs, missing measurements and any missed target. |
+| Packaging or updates | Check affected packages, contents, permissions and upgrade behavior. Distinguish package inspection from installed runtime tests. |
+| Release candidate | Run `release` on the integrated candidate and follow the [release procedure](docs/RELEASING.md). |
+
+### Check the pull request
+
+Use the [PR template](.github/pull_request_template.md). Keep the three
+headings in order. Complete each verification field on its own line.
+
+- **Revision** identifies the tested branch commit. Use at least the first
+  12 characters of its SHA. Update the evidence after pushing new commits.
+- **Checks** names the commands or scenarios you ran.
+- **Results** describes what happened. For a fix, explain the original failure.
+- **Limitations** lists failed, skipped or unavailable checks. Write
+  `None` if there are no known limits.
+
+To check a draft locally, replace `PR_BODY_FILE` with the path to the
+description outside the checkout. Use a verified target ref.
+
+```sh
+python3 tools/check-pr.py --base origin/main --body PR_BODY_FILE
+```
+
+On pull requests, **Validate source** checks the event’s target and branch
+commits against the merge checkout before building. The branch must contain
+the target commit and its tree must match the merge result. The check rejects
+empty changes, whitespace errors and conflict markers reported by
+`git diff --check`. It also checks the description for missing fields,
+common placeholders and an outdated revision. Editing the PR reruns validation.
+
+A passing check establishes that the fields are present. Reviewers must
+confirm the evidence supports the change and resolve any reported failures.
+Keep branch protection current so a newer target commit requires another
+check.
+
+### Review and merge decision
+
+Review the complete change against its recorded base, including new files.
+After committing, run `git diff --check BASE HEAD` with the recorded commit
+in place of `BASE`. Use the [review record](docs/templates/REVIEW.md) and
+summarize the result in the [pull request](.github/pull_request_template.md).
+Keep local paths, private logs and identifying details out of the PR.
+
+Each implementation needs an independent review of the final change.
+Features and high-risk changes also need an independent check of the
+acceptance criteria. Treat lifecycle, Replay, privilege, updater, package
+and persisted-format changes as high risk. Test what a user would observe,
+including what remains after a restart or failure.
+
+Hold the merge if required evidence is missing, a required check fails,
+or a material risk to users, data, permissions or recovery remains unresolved.
+Resolve review findings with a fix and retest or explain why the evidence
+rules them out. After substantive edits or conflict resolution, repeat the
+affected reviews and required checks on the final candidate.
+
+A maintainer may accept a pre-existing local failure only after confirming
+it on the base and documenting its impact, the reason to proceed and who
+will follow up. Record skipped and failed checks as such. An exception cannot
+waive a required GitHub check. For deferred work, record the remaining risk,
+owner and a specific condition for revisiting it.
 
 Keep commits small and descriptive. Merge an accepted pull request into `main`,
 retaining its useful history or using one reviewed squash commit. Do not

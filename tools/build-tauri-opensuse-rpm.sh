@@ -26,7 +26,9 @@ tar -C "$build_root" -czf \
 install -m 0644 "$workspace_root/packaging/redunar-app.spec" \
   "$build_root/rpmbuild/SPECS/redunar-app.spec"
 
+mkdir -p "$build_root/rpmdb"
 rpmbuild --define "_topdir $build_root/rpmbuild" \
+  --define "_dbpath $build_root/rpmdb" \
   --define "_tmppath $build_root/tmp" \
   --define 'suse_version 1600' \
   --define 'dist .opensuse' \
@@ -37,18 +39,9 @@ if [[ -z "$rpm_path" ]]; then
   printf '%s\n' 'rpmbuild did not produce an openSUSE Redunar RPM' >&2
   exit 1
 fi
-requirements=$(rpm -qp --requires "$rpm_path")
-for requirement in gtk3 libwebkit2gtk-4_1-0 libdrm2 /usr/bin/parec /usr/bin/pactl libopus0 gstreamer-plugins-libav udev \
-  /usr/lib64/gstreamer-1.0/libgstautodetect.so /usr/lib64/gstreamer-1.0/libgstpulseaudio.so; do
-  grep -Fxq "$requirement" <<<"$requirements" || {
-    printf 'openSUSE RPM is missing dependency %s\n' "$requirement" >&2
-    exit 1
-  }
-done
-if grep -Fq 'libavcodec-freeworld' <<<"$requirements"; then
-  printf '%s\n' 'openSUSE RPM must not contain Fedora codec capability dependencies' >&2
-  exit 1
-fi
+source "$workspace_root/tools/lib/release-checks.sh"
+requirements=$(rpm --dbpath "$build_root/rpmdb" -qp --requires "$rpm_path")
+check_opensuse_requirements "$requirements"
 
 mkdir -p "$output_directory"
 final_path="$output_directory/redunar-app-linux-opensuse-x86_64.rpm"

@@ -41,3 +41,49 @@ test('hidden runtime polling stops and reopening reads once even during a slow r
  visible(false);await new Promise(resolve=>setImmediate(resolve));
  t.mock.timers.tick(5000);assert.equal(reads,2);
 });
+
+test('hidden startup and repeated visibility changes leave no background timer', async t => {
+  const timers = new Map();
+  let next = 0;
+  t.mock.method(globalThis, 'setTimeout', (callback, delay) => {
+    timers.set(++next, {callback, delay});
+    return next;
+  });
+  t.mock.method(globalThis, 'clearTimeout', id => timers.delete(id));
+  const page = new EventTarget();
+  const visibility = hidden => {
+    page.hidden = hidden;
+    page.dispatchEvent(new Event('visibilitychange'));
+  };
+  page.hidden = true;
+  let reads = 0, renders = 0;
+  const refresh = latestRuntimeRefresh(async () => { reads++; });
+  await startRuntime({
+    initialize: async () => {},
+    refresh,
+    render: () => { renders++; },
+    checkUpdates: () => new Promise(() => {}),
+    updatePresentation: assert.fail,
+    startPolling: () => pollVisibleRuntime(page, refresh, () => 1000, assert.fail),
+    onError: assert.fail,
+  });
+  assert.equal(reads, 1);
+  assert.equal(renders, 1);
+  assert.equal(timers.size, 0);
+  for (let cycle = 0; cycle < 100; cycle++) {
+    visibility(false);
+    assert.equal(timers.size, 1);
+    visibility(true);
+    assert.equal(timers.size, 0);
+  }
+  visibility(false);
+  assert.equal(timers.size, 1);
+  const [[id, timer]] = timers;
+  assert.equal(timer.delay, 0);
+  timers.delete(id);
+  await timer.callback();
+  assert.equal(reads, 2);
+  assert.equal(timers.size, 1);
+  visibility(true);
+  assert.equal(timers.size, 0);
+});

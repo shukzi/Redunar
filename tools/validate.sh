@@ -15,22 +15,29 @@ trap 'result=$?; printf "result=%s\nreport=%s\n" "$result" "$report"' EXIT
 printf 'date=%s\ncommit=%s\nmode=%s\n' "$(date -u +%FT%TZ)" "$(git rev-parse HEAD)" "$mode"
 git status --short
 python3 tools/source-snapshot.py --manifest-only "$workspace_root" "$report.source.json"
+if [[ "$mode" == release ]]; then
+  source tools/lib/release-images.sh
+  require_arch_image
+  export CARGO_NET_OFFLINE=true npm_config_offline=true
+fi
 # Fail before native compilation when the checkout is not bootstrapped.
 for command in rustc cargo node npm python3; do
   command -v "$command" >/dev/null || { printf 'Missing validation dependency: %s\n' "$command" >&2; exit 1; }
 done
-if [[ ! -x output/tauri-redunar/node_modules/.bin/vite ]]; then
+if [[ ! -x output/tauri-redunar/node_modules/.bin/vite || ! -x output/tauri-redunar/node_modules/.bin/eslint ]]; then
   printf '%s\n' 'Frontend dependencies are missing. Bootstrap the locked npm dependencies before validation.' >&2
   exit 1
 fi
 rustc --version
 node --version
 git diff --check
+git diff --cached --check
 python3 -m unittest discover -s tools/tests -p 'test_*.py'
 for script in tools/*.sh tools/lib/*.sh; do bash -n "$script"; done
 # Check the public POSIX entry point before any expensive native compilation.
 sh -n install.sh
 if command -v dash >/dev/null 2>&1; then dash -n install.sh; fi
+npm --prefix output/tauri-redunar run lint
 cargo fmt --all -- --check
 cargo fmt --manifest-path output/tauri-redunar/src-tauri/Cargo.toml --all -- --check
 root_target="$build_root/checks/root"
@@ -38,6 +45,7 @@ tauri_target="$build_root/checks/tauri"
 cargo check --locked --offline --workspace --all-targets --target-dir "$root_target"
 # Tauri embeds ui/dist even for checks; always build it before checking a fresh checkout.
 npm --prefix output/tauri-redunar run build
+python3 tools/check-ui-size.py
 cargo check --locked --offline --manifest-path output/tauri-redunar/src-tauri/Cargo.toml --all-targets --target-dir "$tauri_target"
 node --test output/tauri-redunar/tests/*.test.mjs
 if [[ "$mode" != quick ]]; then
@@ -47,7 +55,7 @@ if [[ "$mode" != quick ]]; then
   cargo clippy --locked --offline --workspace --all-targets --target-dir "$root_target" -- -D warnings
   cargo clippy --locked --offline --manifest-path output/tauri-redunar/src-tauri/Cargo.toml --all-targets --target-dir "$tauri_target" -- -D warnings
 fi
-if [[ "$mode" == release ]]; then tools/check-tauri-release.sh; fi
+if [[ "$mode" == release ]]; then tools/check-tauri-release.sh "${2:-}"; fi
 python3 tools/source-snapshot.py --manifest-only "$workspace_root" "$report.final-source.json"
 if ! cmp -s "$report.source.json" "$report.final-source.json"; then
   printf '%s\n' 'Source changed during validation; re-run on the final tree.' >&2

@@ -24,6 +24,8 @@ class ReleaseInputTests(unittest.TestCase):
         self.native.mkdir(parents=True)
         (self.native / 'Cargo.toml').write_text(
             f'[package]\nname = "redunar-tauri"\nversion = "{VERSION}"\n')
+        self.lock = self.native / 'Cargo.lock'
+        self.lock.write_text(f'[[package]]\nname = "redunar-tauri"\nversion = "{VERSION}"\n')
         self.config = self.native / 'tauri.conf.json'
         self.config.write_text(json.dumps({'version': VERSION}))
         self.metainfo = self.root / 'packaging/com.redunar.Redunar.metainfo.xml'
@@ -44,6 +46,15 @@ class ReleaseInputTests(unittest.TestCase):
         result = self.run_check()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn(f'release inputs match v{VERSION}', result.stdout)
+
+    def test_native_lock_must_identify_one_matching_application(self):
+        entry = self.lock.read_text()
+        for content in (entry.replace(VERSION, '0.1.23'), entry * 2,
+                        entry.replace('redunar-tauri', 'redunar-core'),
+                        entry + 'source = "registry+other"\n'):
+            with self.subTest(content=content):
+                self.lock.write_text(content)
+                self.assert_rejected(self.run_check())
 
     def test_stale_tauri_config_rejected(self):
         self.config.write_text(json.dumps({'version': '0.1.23'}))

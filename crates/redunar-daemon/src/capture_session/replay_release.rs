@@ -238,7 +238,11 @@ mod tests {
             .clone();
         let mut senders = Vec::new();
         let mut saturated = false;
-        for _ in 0..16 {
+        // A sender can exhaust its own buffer before the ingress queue fills.
+        // Allow more senders on hosts with a large net.unix.max_dgram_qlen,
+        // keeping the total datagram budget bounded across all senders.
+        let mut remaining = 16_384;
+        for _ in 0..64 {
             let sender = UnixDatagram::unbound().unwrap();
             let mut sent = 0;
             loop {
@@ -249,7 +253,8 @@ mod tests {
                 ) {
                     Ok(_) => {
                         sent += 1;
-                        assert!(sent < 1024);
+                        remaining -= 1;
+                        assert!(remaining > 0, "fixture exceeded its datagram budget");
                     }
                     Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
                     Err(error) => panic!("fixture saturation failed: {error}"),

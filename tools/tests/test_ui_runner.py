@@ -1,8 +1,9 @@
 """Test suite discovery, build identity, prerequisites and bounded child cleanup."""
-from contextlib import redirect_stdout
+from contextlib import nullcontext, redirect_stdout
 import importlib.util
 import io
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -24,6 +25,46 @@ class UiRunnerTests(unittest.TestCase):
         self.assertEqual(len(listed), len(set(listed)))
         self.assertEqual(set(listed), {path.name for path in RUNNER.TESTS.glob('*-webview.py')})
 
+    def test_integration_requires_recorded_checks(self):
+        self.assertEqual(set(RUNNER.INTEGRATION), {
+            'game-profile', 'replay-inventory', 'startup-inventory', 'player-updates'})
+        playback = ['Real decoded playback advances with accessible position updates']
+        cases = [(checks, []) for checks in (None, [], 'oops', [None], ['  '], ['playback', 3], ['unrelated'], playback)]
+        for checks, failures in cases + [(playback, False), (playback, ['cleanup error'])]:
+            with self.subTest(checks=checks, failures=failures), tempfile.TemporaryDirectory() as root, \
+                    patch.object(RUNNER, 'ROOT', Path(root)), \
+                    patch.object(RUNNER, 'private_display', return_value=nullcontext({})), \
+                    patch.object(RUNNER, 'run_child') as child:
+                directory = Path(root) / 'player-updates'
+
+                def record(*args):
+                    if checks is not None:
+                        (directory / 'fixture-result.json').write_text(
+                            json.dumps({'status': 'passed', 'checks': checks,
+                                        'cleanup_failures': failures, 'unexpected_commands': []}))
+                    return {'status': 'passed'}
+
+                child.side_effect = record
+                result = RUNNER.run_suite('player-updates', 'media', directory, 1)
+                self.assertEqual(result['status'], 'passed' if checks == playback and failures == [] else 'failed')
+
+    def test_missing_cairo_blocks_screenshots(self):
+        with tempfile.TemporaryDirectory() as root, patch.object(RUNNER, 'ROOT', Path(root)), \
+                patch.object(sys, 'argv', ['test-ui.py', '--group', 'generic', '--group', 'pointer', '--group', 'media', '--preflight']), \
+                patch.object(RUNNER, 'source_snapshot', return_value={}), \
+                patch.object(RUNNER, 'build_problem', return_value=None), \
+                patch.object(RUNNER, 'prerequisites', return_value=[]), \
+                patch.object(subprocess, 'run', return_value=SimpleNamespace(returncode=1)), \
+                redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(RUNNER.main(), 2)
+            required = json.loads(output.getvalue())['prerequisites']
+            self.assertIn('Cairo', required['game-profile'][0])
+            for name in ('ui-polish', 'overview-wheel', 'regular-usage', 'replay', 'layout', 'trash-bin'):
+                self.assertIn('Cairo', required[name][0])
+            self.assertNotIn('player-updates', required)
+            self.assertNotIn('clip-scrolling', required)
+            self.assertFalse(required['media'])
+
     def test_build_identity_rejects_changed_source_and_tampered_assets(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -41,10 +82,119 @@ class UiRunnerTests(unittest.TestCase):
                 (assets/'index.html').write_text('stale replacement')
                 self.assertIn('Served assets differ', RUNNER.build_problem(snapshot))
 
+    def test_private_x11_requires_a_live_server_and_complete_display_number(self):
+        for reply, status in [(b'', None), (b'bad\n', None), (b'3', None), (b'3\n', 1), (b'42\n', None)]:
+            with self.subTest(reply=reply, status=status), patch.object(subprocess, 'Popen') as launch, \
+                    patch.object(RUNNER, 'stop_process') as stop:
+                def start(args, **kwargs):
+                    self.assertIn('-noreset', args)
+                    RUNNER.os.write(kwargs['pass_fds'][0], reply)
+                    return SimpleNamespace(poll=lambda: status)
+
+                launch.side_effect = start
+                if reply == b'42\n':
+                    with RUNNER.private_display('pointer', None) as env:
+                        self.assertEqual(env['DISPLAY'], ':42')
+                else:
+                    with self.assertRaises(RuntimeError), RUNNER.private_display('pointer', None):
+                        self.fail('Invalid private display reached a suite')
+                stop.assert_called_once()
+
+    def test_broadway_exit_after_socket_creation_blocks_the_suite(self):
+        def start(command, **kwargs):
+            Path(kwargs['env']['XDG_RUNTIME_DIR'], 'http.sock').touch()
+            return SimpleNamespace(poll=lambda: 1)
+
+        with patch.object(subprocess, 'Popen', side_effect=start), patch.object(RUNNER, 'stop_process') as stop:
+            with self.assertRaisesRegex(RuntimeError, 'Broadway display exited'), \
+                    RUNNER.private_display('generic', None):
+                self.fail('Suite started after the display exited')
+            stop.assert_called_once()
+
+    def test_split_display_number_uses_one_deadline(self):
+        with patch.object(RUNNER.select, 'select', return_value=([1], [], [])) as ready, \
+                patch.object(RUNNER.os, 'read', side_effect=[b'87', b'\n']), \
+                patch.object(time, 'monotonic', side_effect=[10, 11, 13]):
+            self.assertEqual(RUNNER.read_display_number(1), '87')
+            self.assertEqual([call.args[-1] for call in ready.call_args_list], [4, 2])
+
+    def test_prerequisite_probe_cannot_initialize_the_desktop(self):
+        desktop = dict(DISPLAY=':48', WAYLAND_DISPLAY='wayland-7', WAYLAND_SOCKET='4',
+                       BROADWAY_DISPLAY=':8', XAUTHORITY='/unused')
+        with patch.dict(os.environ, desktop, XDG_RUNTIME_DIR='/host', DBUS_SESSION_BUS_ADDRESS='unix:path=/host/bus'), \
+                patch.object(subprocess, 'run') as probe:
+            probe.return_value.returncode = 0
+            RUNNER.prerequisites('pointer')
+            self.assertFalse(desktop.keys() & probe.call_args.kwargs['env'].keys())
+            env = probe.call_args.kwargs['env']
+            self.assertEqual(env['GDK_BACKEND'], 'x11')
+            self.assertNotEqual(env['XDG_RUNTIME_DIR'], '/host')
+            self.assertEqual(env['DBUS_SESSION_BUS_ADDRESS'], 'unix:path='+env['XDG_RUNTIME_DIR']+'/no-bus')
+
+    def test_gtk_probe_supports_both_generations_of_pygobject(self):
+        with tempfile.TemporaryDirectory() as root:
+            gi = Path(root) / 'gi'
+            gi.mkdir()
+            (gi / '__init__.py').write_text('''import os
+disabled = False
+if os.environ['MODERN'] == '1':
+    def disable_legacy_autoinit():
+        global disabled
+        disabled = True
+def require_version(name, version):
+    assert (name, version) in [('Gtk', '3.0'), ('WebKit2', '4.1')]
+''')
+            (gi / 'repository.py').write_text('''from gi import disabled, os
+assert disabled == (os.environ['MODERN'] == '1')
+assert os.environ['GDK_BACKEND'] == 'x11' and 'DISPLAY' not in os.environ
+Gtk = WebKit2 = object()
+''')
+            with patch.object(RUNNER.shutil, 'which', return_value='/fixture'):
+                for modern in ('0', '1'):
+                    with patch.dict(os.environ, PYTHONPATH=root, MODERN=modern, DISPLAY=':98'):
+                        self.assertEqual(RUNNER.prerequisites('generic'), [])
+                (gi / 'repository.py').write_text('raise ImportError("WebKit unavailable")')
+                with patch.dict(os.environ, PYTHONPATH=root, MODERN='0'):
+                    self.assertEqual(RUNNER.prerequisites('generic'), ['Cannot import Python GI, GTK3 or WebKitGTK 4.1.'])
+
     def test_missing_pointer_display_is_blocked_without_using_the_host_display(self):
         with patch.object(RUNNER.shutil, 'which', return_value=None), \
                 patch.object(RUNNER.subprocess, 'run', return_value=SimpleNamespace(returncode=0)):
             self.assertIn('Xvfb is unavailable', RUNNER.prerequisites('pointer'))
+
+    def test_termination_during_launch_reaps_the_new_session(self):
+        launch = subprocess.Popen
+        children = []
+
+        def interrupt(*args, **kwargs):
+            children.append(launch(*args, **kwargs))
+            RUNNER.signal.raise_signal(RUNNER.signal.SIGTERM)
+            return children[0]
+
+        with patch.object(subprocess, 'Popen', side_effect=interrupt), self.assertRaises(KeyboardInterrupt):
+            RUNNER.run_child([sys.executable, '-c', 'import time; time.sleep(10)'], {}, None, 15)
+        self.assertIsNotNone(children[0].poll())
+
+    def test_termination_reaps_the_active_suite(self):
+        script = """
+import os, runpy, sys
+runner = runpy.run_path('tools/test-ui.py')
+command = [sys.executable, '-c', 'import os,time;print(os.getpid(),flush=True);time.sleep(10)']
+runner['cli'].__globals__['main'] = lambda: runner['run_child'](command, os.environ, None, 15)
+sys.exit(runner['cli']())
+"""
+        with subprocess.Popen([sys.executable, '-c', script], cwd=ROOT, stdout=subprocess.PIPE,
+                              text=True) as runner:
+            try:
+                import select
+                self.assertTrue(select.select([runner.stdout], [], [], 5)[0])
+                child = int(runner.stdout.readline())
+                runner.terminate()
+                self.assertEqual(runner.wait(timeout=6), 130)
+                with self.assertRaises(ProcessLookupError):
+                    os.kill(child, 0)
+            finally:
+                runner.kill()
 
     def test_timed_out_child_is_stopped(self):
         with tempfile.TemporaryFile(mode='w+') as log:
@@ -55,7 +205,7 @@ class UiRunnerTests(unittest.TestCase):
             self.assertLess(time.monotonic()-started, 3)
 
     def test_blocked_preflight_never_starts_a_suite(self):
-        args = SimpleNamespace(list=False, group=['media'], suite=[], preflight=True, timeout=1)
+        args = SimpleNamespace(list=False, integration=False, group=['media'], suite=[], preflight=True, timeout=1)
         with tempfile.TemporaryDirectory() as temporary, \
                 patch.object(RUNNER, 'ROOT', Path(temporary)), \
                 patch.object(RUNNER, 'arguments', return_value=args), \

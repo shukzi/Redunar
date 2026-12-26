@@ -274,6 +274,12 @@ impl Encoding<'_> {
             "yuv420p",
             "-fps_mode",
             "vfr",
+            // Match the seek and trim precision so an off-grid endpoint
+            // cannot round down to the previous frame before encoding.
+            "-enc_time_base:v",
+            "1:1000000",
+            "-abort_on",
+            "empty_output_stream",
         ]);
         if let Some(rate) = bitrate {
             command.args(["-b:v", &rate.to_string()]);
@@ -350,7 +356,12 @@ impl Encoding<'_> {
             .unwrap_or_else(|_| "Clip export diagnostics stopped".into());
         let status = result?;
         if !status.success() {
-            return Err(crate::media_tools::capability_error(&diagnostics).unwrap_or_else(|| "FFmpeg could not encode this clip. Check available codecs or try another format.".into()));
+            return Err(
+                crate::media_tools::capability_error(&diagnostics).unwrap_or_else(|| {
+                    "FFmpeg could not encode this clip. Try a longer range or another format."
+                        .into()
+                }),
+            );
         }
         if pass != Some(1) {
             self.job.set_output(

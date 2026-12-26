@@ -4259,10 +4259,14 @@ mod tests {
     fn frame_history_is_fixed_capacity_and_refreshes_at_four_hertz() {
         let mut history = FrameHistory::default();
         assert!(!history.record(1_000_000_000));
+        let mut summaries = 0;
         for index in 1..=1_000_u64 {
-            let _ = history.record(1_000_000_000 + index * 10_000_000);
+            if history.record(1_000_000_000 + index * 10_000_000) {
+                summaries += 1;
+            }
         }
-        assert_eq!(history.length, FRAME_HISTORY_CAPACITY);
+        assert_eq!(summaries, 40);
+        assert_eq!(history.length, 240);
         assert_eq!(history.snapshot.fps, Some(100));
     }
 

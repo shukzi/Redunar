@@ -22,9 +22,20 @@ if not isinstance(version, str):
 print(version)
 PY
 )
+lockfile_version=$(python3 - "$workspace_root/output/tauri-redunar/src-tauri/Cargo.lock" <<'PYTHON'
+import sys
+import tomllib
+
+with open(sys.argv[1], "rb") as lock:
+    entries = [p for p in tomllib.load(lock)["package"] if p["name"] == "redunar-tauri"]
+if len(entries) != 1 or "source" in entries[0]:
+    raise SystemExit("Expected one local redunar-tauri package in Cargo.lock")
+print(entries[0]["version"])
+PYTHON
+)
 metainfo_version=$(sed -n 's/.*<release version="\([^"]*\)".*/\1/p' "$workspace_root/packaging/com.redunar.Redunar.metainfo.xml" | head -n 1)
 
-for component in spec_version tauri_version tauri_config_version metainfo_version; do
+for component in spec_version tauri_version lockfile_version tauri_config_version metainfo_version; do
   if [[ "${!component}" != "$release_version" ]]; then
     printf 'release version mismatch: tag=%s %s=%s; run tools/sync-release-version.sh %s\n' \
       "$release_version" "${component%_version}" "${!component}" "$release_version" >&2

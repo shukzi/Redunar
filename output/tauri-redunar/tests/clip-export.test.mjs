@@ -1,3 +1,4 @@
+import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {normalizeExportOptions,clipExportForm,readClipExportOptions,clipExportSize,clipExportProgressLabel,clipExportProgressView,compressionSizePlan,bindClipExportForm,readClipExportRequest,clipExportSnapshot} from '../ui/clip-export.mjs';
@@ -37,6 +38,7 @@ test('export progress retains escaped source context and offers cancellation wit
  const view=clipExportProgressView({fileName:'lap <one>.mp4',sourceBytes:2500000,start:2,end:8});
  assert.match(view,/lap &lt;one&gt;\.mp4/);
  assert.match(view,/00:02–00:08/);
+ assert.match(clipExportProgressView({fileName:'x.mp4',start:4,end:4.1}),/00:04–00:04\.1/);
  assert.match(view,/Original · 2.50 MB/);
  assert.match(view,/data-export-working disabled aria-busy="true"/);
  assert.match(view,/data-export-cancel/);
@@ -260,4 +262,69 @@ test('automatic export names survive retries and format changes while custom edi
  change(retry,'outputName',suggestedOutputName);
  assert.equal(readClipExportRequest(retry).automaticName,true);
  assert.equal(readClipExportRequest(mountedForm(context)).automaticName,false);
+});
+
+test('submitted trim ranges use the same 100 ms boundary as the native exporter',()=>{
+ const ranges=JSON.parse(readFileSync(new URL('./trim-ranges.json',import.meta.url),'utf8'));
+ for(const [start,end,valid] of ranges){
+  const form=mountedForm({...context,start,end,sourceDuration:86400,copyRange:'selection'});
+  const label=`${start} to ${end}`;
+  if(!valid){
+   assert.throws(()=>readClipExportRequest(form),/valid clip range/,label);
+   continue;
+  }
+  const request=readClipExportRequest(form);
+  assert.deepEqual([request.start,request.end,request.copyRange],[start,end,'selection'],label);
+ }
+});
+
+test('the source duration allowance uses the original end of a minimum trim',()=>{
+ const selection={...context,sourceDuration:.185,start:.135,end:.235};
+ assert.equal(readClipExportRequest(mountedForm(selection)).end,.235);
+ assert.throws(()=>readClipExportRequest(mountedForm({...selection,end:.235001})),/valid clip range/);
+});
+
+test('compression estimates keep the same size steps at different offsets',()=>{
+ for(const sourceBytes of [10000000,100000000]){
+  const plan=(start,bytes=sourceBytes)=>compressionSizePlan({sourceBytes:bytes,sourceDuration:10,start,end:start+.1});
+  assert.deepEqual(plan(4),plan(0));
+  assert.equal(plan(4).limitMb,sourceBytes===10000000?.1:.5);
+  assert.equal(plan(4,sourceBytes-100).maxMb,sourceBytes/100000000-.1);
+  assert.equal(plan(4,sourceBytes+100).maxMb,sourceBytes/100000000);
+ }
+ const late={sourceDuration:10800,start:10799.9,end:10800};
+ assert.equal(compressionSizePlan({...late,sourceBytes:10799999999}).available,false);
+ assert.equal(compressionSizePlan({...late,sourceBytes:10800000000}).available,true);
+ assert.equal(compressionSizePlan({sourceBytes:99999,compression:true}).available,false);
+});
+
+test('drag offsets and large products keep exact compression steps',()=>{
+ for(const [bytes,sourceDuration,start,duration,maximum] of [
+  [10000000,10,401/1001*10,.1,.1],
+  [100000000,10,401/1001*10,.1,1],
+  [1442100000,600.000003,0,200.000001,480.7],
+  [128000000,5,0,.3203125,8.2],
+ ]){
+  const plan=sourceBytes=>compressionSizePlan({sourceBytes,sourceDuration,start,end:start+duration});
+  assert.equal(plan(bytes).maxMb,maximum);
+  assert.equal(plan(bytes-1).maxMb,(maximum*10-1)/10);
+  assert.equal(plan(bytes+1).maxMb,maximum);
+  assert.ok(plan(bytes+1).baselineBytes>maximum*1000000);
+  assert.equal(plan(bytes).available,true);
+ }
+});
+
+test('selection estimates stay below the source ceiling and equal decimal caps cannot submit',()=>{
+ for(const [sourceBytes,sourceDuration] of [[8200000,900034/90000],[8000000,900006/90000],[10000000,13.422088888888888]]){
+  for(const end of [sourceDuration,sourceDuration+.001]){
+   assert.equal(compressionSizePlan({sourceBytes,sourceDuration,end}).baselineBytes,sourceBytes);
+  }
+ }
+ for(const copyRange of ['selection','entire']){
+  const form=mountedForm({...context,sourceBytes:8200000,sourceDuration:5,start:0,end:5,copyRange});
+  change(form,'limitSize',true);
+  form.elements.maxSizeMb.value='8.2';form.elements.maxSizeMb.fire('input');
+  assert.equal(form.querySelector('[type=submit]').disabled,true);
+  assert.throws(()=>readClipExportOptions(form),/Already under/);
+ }
 });
