@@ -1,0 +1,25 @@
+{
+  "ui/app.js": {
+    "no-empty": {
+      "count": 1
+    },
+    "no-unused-vars": {
+      "count": 4
+    }
+  },
+  "ui/clip-export.mjs": {
+    "no-empty": {
+      "count": 1
+    }
+  },
+  "ui/replay-menu-view.mjs": {
+    "no-unused-vars": {
+      "count": 1
+    }
+  },
+  "ui/replay-player.mjs": {
+    "no-useless-catch": {
+      "count": 1
+    }
+  }
+}

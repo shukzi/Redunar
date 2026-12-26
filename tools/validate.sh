@@ -19,7 +19,7 @@ python3 tools/source-snapshot.py --manifest-only "$workspace_root" "$report.sour
 for command in rustc cargo node npm python3; do
   command -v "$command" >/dev/null || { printf 'Missing validation dependency: %s\n' "$command" >&2; exit 1; }
 done
-if [[ ! -x output/tauri-redunar/node_modules/.bin/vite ]]; then
+if [[ ! -x output/tauri-redunar/node_modules/.bin/vite || ! -x output/tauri-redunar/node_modules/.bin/eslint ]]; then
   printf '%s\n' 'Frontend dependencies are missing. Bootstrap the locked npm dependencies before validation.' >&2
   exit 1
 fi
@@ -32,6 +32,7 @@ for script in tools/*.sh tools/lib/*.sh; do bash -n "$script"; done
 # Check the public POSIX entry point before any expensive native compilation.
 sh -n install.sh
 if command -v dash >/dev/null 2>&1; then dash -n install.sh; fi
+npm --prefix output/tauri-redunar run lint
 cargo fmt --all -- --check
 cargo fmt --manifest-path output/tauri-redunar/src-tauri/Cargo.toml --all -- --check
 root_target="$build_root/checks/root"

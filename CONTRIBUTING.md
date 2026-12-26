@@ -89,7 +89,9 @@ each task. From `source/`, use this command instead of switching branches.
 git worktree add --no-track -b fix/descriptive-name ../worktrees/descriptive-name origin/main
 ```
 
-Run commands from the new worktree. Bootstrap locked dependencies with `npm ci`
+Run commands from the new worktree. Use Node.js 22.18 or later in the 22.x
+series to match CI and satisfy the locked frontend dependencies.
+Bootstrap locked dependencies with `npm ci`
 in `output/tauri-redunar` and `cargo fetch --locked` for both Cargo manifests
 before running the offline checks. These bootstrap commands download dependencies.
 Never link another checkout's mutable build outputs into the worktree.

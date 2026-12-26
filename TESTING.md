@@ -23,11 +23,26 @@ Cargo check does not cover it.
 Focused checks include:
 
 ```sh
+npm --prefix output/tauri-redunar run lint
+npm --prefix output/tauri-redunar run check
 node --test output/tauri-redunar/tests/*.test.mjs
 cargo test --locked --offline --manifest-path output/tauri-redunar/src-tauri/Cargo.toml --all-targets --target-dir .redunar-build/checks/tauri
 cargo clippy --locked --offline --manifest-path output/tauri-redunar/src-tauri/Cargo.toml --all-targets --target-dir .redunar-build/checks/tauri -- -D warnings
 tools/check-tauri-release.sh
 ```
+
+The frontend `check` script runs ESLint, the Node tests and the production
+build. All three validation modes run ESLint on JavaScript modules under
+`ui/` (`.js` and `.mjs`), excluding generated `ui/dist/` files. The recommended
+rules flag problems such as undefined names, duplicate keys and unreachable
+code. Warnings fail validation. Inline comments cannot disable rules.
+
+ESLint records existing findings by file and rule in
+`output/tauri-redunar/eslint-suppressions.json`. A higher count fails the
+check. When fixing a finding, run
+`npm --prefix output/tauri-redunar run lint -- --prune-suppressions`
+and review the reduced counts. A replacement finding can leave the count
+unchanged, so review edits to affected lines and avoid increasing the baseline.
 
 Use the package-specific checks in `tools/`, `packaging/`, and
 `output/tauri-redunar/` when the change affects those inputs.
