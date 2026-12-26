@@ -25,6 +25,17 @@ GROUPS = {
     'media': ('audio-controls', 'clip-naming', 'player-updates', 'replay'),
     'pointer': ('overview-wheel', 'regular-usage', 'ui-polish'),
 }
+SCREENSHOT_SUITES = ('game-profile', 'replay-inventory', 'startup-inventory')
+# Require the behaviors behind each CI selection, even if a suite exits early.
+INTEGRATION = {
+    'game-profile': ('Discard restores the inherited value and keeps it editable',
+                     'Save clears overrides across tabs'),
+    'replay-inventory': ('Failed inventory preserves the previous visible recordings and selection',
+                         'Recovered inventory is acknowledged once'),
+    'startup-inventory': ('Overview loads clips without fetching saved session timelines',
+                          'A failed first History read shows the error and retries'),
+    'player-updates': ('Real decoded playback advances with accessible position updates',),
+}
 PROBES = ('tools/run-tauri-vulkan-session-acceptance.sh', 'tools/run-tauri-vulkan-replay-acceptance.sh',
           'tools/run-opengl-overlay-acceptance.sh', 'tools/run-opengl-replay-acceptance.sh')
 
@@ -146,16 +157,27 @@ def run_suite(name, group, directory, timeout):
     evidence = directory/'fixture-result.json'
     if evidence.exists():
         details = json.loads(evidence.read_text())
-        result['checks'] = len(details['checks'])
-        if details['status'] != 'passed':
+        checks = details.get('checks')
+        if not isinstance(checks, list) or not all(isinstance(item, str) and item.strip() for item in checks):
+            result.update(status='failed', reason='Invalid WebKit check names')
+            return result
+        result['checks'] = len(checks)
+        missing = [check for check in INTEGRATION.get(name, ()) if check not in checks]
+        if missing:
+            result.update(status='failed', reason='Missing required checks', missing=missing)
+        if (details['status'] != 'passed' or details.get('unexpected_commands') != []
+                or details.get('cleanup_failures') != []):
             result['status'] = 'failed'
             result['reason'] = 'Fixture reported failure'
+    if name in INTEGRATION and result['status'] == 'passed' and not result.get('checks'):
+        result.update(status='failed', reason='No WebKit checks recorded')
     return result
 
 
 def arguments():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--list', action='store_true', help='List suites, prerequisites and separate native probes without launching them')
+    parser.add_argument('--integration', action='store_true', help='Run the WebKit suites selected for CI')
     parser.add_argument('--group', action='append', choices=tuple(GROUPS), default=[])
     parser.add_argument('--suite', action='append', choices=tuple(name for names in GROUPS.values() for name in names), default=[])
     parser.add_argument('--preflight', action='store_true', help='Report prerequisite/build problems without starting a display or suite')
@@ -168,6 +190,8 @@ def main():
     if args.list:
         for group, names in GROUPS.items():
             print(group+': '+', '.join(names))
+        print('Integration suites: '+', '.join(INTEGRATION))
+        print('Integration screenshots require Python GI Cairo bindings.')
         print('All groups require Python GI, GTK3, WebKitGTK 4.1 and a verified production UI build.')
         print('generic/media use broadwayd. media also requires FFmpeg/FFprobe and WebKit video codecs.')
         print('pointer requires Xvfb, FFmpeg/FFprobe and X11 input libraries. Host displays are never used.')
@@ -175,8 +199,12 @@ def main():
         return 0
     if args.timeout <= 0:
         raise SystemExit('--timeout must be positive')
+    if args.integration:
+        args.suite.extend(INTEGRATION)
     groups = args.group or ([] if args.suite else ['generic'])
     selected = {name for group in groups for name in GROUPS[group]} | set(args.suite)
+    if not selected or selected.difference(*GROUPS.values()):
+        raise SystemExit('Unknown or empty WebKit suite selection')
     build_root = ROOT/'.redunar-build'
     build_root.mkdir(exist_ok=True)
     with (build_root/'validation.lock').open('a') as lock:
@@ -187,6 +215,12 @@ def main():
         before = source_snapshot()
         problem = build_problem(before)
         required = {group: prerequisites(group) for group, names in GROUPS.items() if set(names) & selected}
+        if selected.intersection(SCREENSHOT_SUITES):
+            cairo = subprocess.run([sys.executable, '-c', 'import gi; gi.require_foreign("cairo")'],
+                                   capture_output=True, timeout=10)
+            if cairo.returncode:
+                for name in selected.intersection(SCREENSHOT_SUITES):
+                    required[name] = ['Python GI Cairo bindings are required for screenshots']
         if args.preflight:
             print(json.dumps({'build_problem': problem, 'prerequisites': required}, indent=2))
             return 2 if problem or any(required.values()) else 0
@@ -202,7 +236,7 @@ def main():
                     report['suites'][name] = result
                     if name not in selected:
                         continue
-                    reasons = ([problem] if problem else [])+required[group]
+                    reasons = ([problem] if problem else [])+required[group]+required.get(name, [])
                     if reasons:
                         result.update(status='blocked', reasons=reasons)
                     else:

@@ -177,9 +177,10 @@ an update alone is not evidence of improved frame pacing.
 
 Use `quick` during development. Run `full` before merging any implementation
 change. The [validation workflow](.github/workflows/validate.yml) runs
-`full` on pull requests. It does not run the WebKit suites, ignored Rust
-tests, hardware checks or release qualification. Record those results
-separately when relevant.
+`full` on pull requests, then runs the [integration checks](TESTING.md#integration-checks).
+These cover selected socket, media and WebKit fixtures. Run any other affected
+suites separately. Hardware checks, endurance runs and release qualification
+remain separate.
 
 Apply every relevant row below. See [Testing](TESTING.md) for commands and
 fixture requirements.

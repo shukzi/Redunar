@@ -48,6 +48,37 @@ cargo test --locked --offline --release -p redunar-capture-vulkan -p redunar-cap
 These measurements do not establish live-game overhead or hardware sampling
 latency. Run them separately from ordinary validation to avoid timing contention.
 
+## Integration checks
+
+After `tools/validate.sh full` finishes, run the same integration checks as
+**Validate source** in the same checkout.
+
+```sh
+python3 tools/test-integration.py
+```
+
+The runner selects seven ignored Rust tests by exact name. Four exercise
+Unix socket permissions, cleanup, producer failure, descriptor transfer and
+Replay release routing. Three use FFprobe to identify H.264 and Opus streams
+in synthetic MP4 and Matroska files. Each selected test must run and pass.
+Use an environment with filesystem Unix sockets, FFprobe and libopus.
+
+The WebKit stage checks startup and History loading, per-game settings,
+Replay inventory recovery and decoded playback against the production build
+with synthetic native commands. To check prerequisites or rerun that stage
+alone, use the Python interpreter with the system GTK bindings.
+
+```sh
+python3 tools/test-ui.py --integration --preflight
+python3 tools/test-ui.py --integration
+```
+
+These suites need the [WebKit prerequisites](#ui-and-webkit-checks), Python
+GI Cairo bindings for screenshots and FFmpeg with libx264. Missing prerequisites,
+missing check results and failed tests block validation. The workflow retains
+the WebKit reports with the validation logs. Other WebKit suites, native GPU
+probes, live games and the paced Replay endurance test run separately.
+
 ## Test layers
 
 ### Unit and service fixtures

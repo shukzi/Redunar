@@ -1,5 +1,5 @@
 """Test suite discovery, build identity, prerequisites and bounded child cleanup."""
-from contextlib import redirect_stdout
+from contextlib import nullcontext, redirect_stdout
 import importlib.util
 import io
 import json
@@ -23,6 +23,42 @@ class UiRunnerTests(unittest.TestCase):
         listed = [name+'-webview.py' for names in RUNNER.GROUPS.values() for name in names]
         self.assertEqual(len(listed), len(set(listed)))
         self.assertEqual(set(listed), {path.name for path in RUNNER.TESTS.glob('*-webview.py')})
+
+    def test_integration_requires_recorded_checks(self):
+        self.assertEqual(set(RUNNER.INTEGRATION), {
+            'game-profile', 'replay-inventory', 'startup-inventory', 'player-updates'})
+        playback = ['Real decoded playback advances with accessible position updates']
+        cases = [(checks, []) for checks in (None, [], 'oops', [None], ['  '], ['playback', 3], ['unrelated'], playback)]
+        for checks, failures in cases + [(playback, False), (playback, ['cleanup error'])]:
+            with self.subTest(checks=checks, failures=failures), tempfile.TemporaryDirectory() as root, \
+                    patch.object(RUNNER, 'ROOT', Path(root)), \
+                    patch.object(RUNNER, 'private_display', return_value=nullcontext({})), \
+                    patch.object(RUNNER, 'run_child') as child:
+                directory = Path(root) / 'player-updates'
+
+                def record(*args):
+                    if checks is not None:
+                        (directory / 'fixture-result.json').write_text(
+                            json.dumps({'status': 'passed', 'checks': checks,
+                                        'cleanup_failures': failures, 'unexpected_commands': []}))
+                    return {'status': 'passed'}
+
+                child.side_effect = record
+                result = RUNNER.run_suite('player-updates', 'media', directory, 1)
+                self.assertEqual(result['status'], 'passed' if checks == playback and failures == [] else 'failed')
+
+    def test_missing_cairo_blocks_screenshots(self):
+        with tempfile.TemporaryDirectory() as root, patch.object(RUNNER, 'ROOT', Path(root)), \
+                patch.object(sys, 'argv', ['test-ui.py', '--integration', '--preflight']), \
+                patch.object(RUNNER, 'source_snapshot', return_value={}), \
+                patch.object(RUNNER, 'build_problem', return_value=None), \
+                patch.object(RUNNER, 'prerequisites', return_value=[]), \
+                patch.object(subprocess, 'run', return_value=SimpleNamespace(returncode=1)), \
+                redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(RUNNER.main(), 2)
+            required = json.loads(output.getvalue())['prerequisites']
+            self.assertIn('Cairo', required['game-profile'][0])
+            self.assertFalse(required['media'])
 
     def test_build_identity_rejects_changed_source_and_tampered_assets(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -55,7 +91,7 @@ class UiRunnerTests(unittest.TestCase):
             self.assertLess(time.monotonic()-started, 3)
 
     def test_blocked_preflight_never_starts_a_suite(self):
-        args = SimpleNamespace(list=False, group=['media'], suite=[], preflight=True, timeout=1)
+        args = SimpleNamespace(list=False, integration=False, group=['media'], suite=[], preflight=True, timeout=1)
         with tempfile.TemporaryDirectory() as temporary, \
                 patch.object(RUNNER, 'ROOT', Path(temporary)), \
                 patch.object(RUNNER, 'arguments', return_value=args), \
