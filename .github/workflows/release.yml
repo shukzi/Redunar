@@ -52,6 +52,11 @@ jobs:
             echo 'This tag predates offline package qualification. Use a new integrated release tag.' >&2
             exit 1
           fi
+          source tools/lib/release-assets.sh
+          if ! declare -F retain_qualified_assets >/dev/null; then
+            echo 'This tag predates retained package qualification. Use a new integrated release tag.' >&2
+            exit 1
+          fi
           tools/check-release-inputs.sh "$RELEASE_TAG"
           printf 'commit=%s\n' "$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - uses: ./.github/actions/setup
@@ -83,8 +88,10 @@ jobs:
         run: |
           tools/prepare-release.sh "$RELEASE_TAG"
           assets="$GITHUB_WORKSPACE/.redunar-build/candidates/$RELEASE_TAG-$(git rev-parse HEAD)"
-          digest=$(sha256sum "$assets/SHA256SUMS")
-          printf 'assets=%s\ndigest=%s\n' "$assets" "${digest%% *}" >> "$GITHUB_OUTPUT"
+          source tools/lib/release-assets.sh
+          digest=$(cat "$assets.sha256")
+          check_qualified_assets "$assets" "$digest"
+          printf 'assets=%s\ndigest=%s\n' "$assets" "$digest" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
           name: candidate-${{ github.run_id }}

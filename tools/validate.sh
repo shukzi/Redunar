@@ -55,7 +55,7 @@ if [[ "$mode" != quick ]]; then
   cargo clippy --locked --offline --workspace --all-targets --target-dir "$root_target" -- -D warnings
   cargo clippy --locked --offline --manifest-path output/tauri-redunar/src-tauri/Cargo.toml --all-targets --target-dir "$tauri_target" -- -D warnings
 fi
-if [[ "$mode" == release ]]; then tools/check-tauri-release.sh; fi
+if [[ "$mode" == release ]]; then tools/check-tauri-release.sh "${2:-}"; fi
 python3 tools/source-snapshot.py --manifest-only "$workspace_root" "$report.final-source.json"
 if ! cmp -s "$report.source.json" "$report.final-source.json"; then
   printf '%s\n' 'Source changed during validation; re-run on the final tree.' >&2

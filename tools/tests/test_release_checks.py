@@ -21,6 +21,15 @@ class ReleaseCheckTests(unittest.TestCase):
             self.assertIn('Release check failed' if expected == 1
                           else 'Release check incomplete', result.stderr)
 
+    def test_opensuse_package_requirements(self):
+        requirements = ('gtk3\nlibwebkit2gtk-4_1-0\nlibdrm2\n/usr/bin/parec\n/usr/bin/pactl\n'
+                        'libopus0\ngstreamer-plugins-libav\nudev\n'
+                        '/usr/lib64/gstreamer-1.0/libgstautodetect.so\n'
+                        '/usr/lib64/gstreamer-1.0/libgstpulseaudio.so')
+        self.run_check('check_opensuse_requirements', requirements)
+        self.run_check('check_opensuse_requirements', requirements.replace('udev', ''), expected=1)
+        self.run_check('check_opensuse_requirements', requirements + '\nlibavcodec-freeworld', expected=1)
+
     def test_helper_message_in_native_or_ui_source(self):
         with tempfile.TemporaryDirectory() as directory:
             native = Path(directory) / 'src'

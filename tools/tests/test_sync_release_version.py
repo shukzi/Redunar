@@ -23,6 +23,9 @@ class SyncReleaseVersionTests(unittest.TestCase):
             'Name: redunar-app\nVersion: 0.1.0\n')
         (self.root / 'output/tauri-redunar/src-tauri/Cargo.toml').write_text(
             '[package]\nname = "redunar-tauri"\nversion = "0.1.0"\n')
+        self.lock = self.root / 'output/tauri-redunar/src-tauri/Cargo.lock'
+        self.lock.write_text('version = 4\n\n[[package]]\nname = "redunar-core"\nversion = "0.1.0"\n'
+                             '\n[[package]]\nname = "redunar-tauri"\nversion = "0.1.0"\n')
         (self.root / 'output/tauri-redunar/src-tauri/tauri.conf.json').write_text(
             '{\n  "version": "0.1.0",\n  "productName": "Redunar"\n}\n')
         (self.root / 'packaging/com.redunar.Redunar.metainfo.xml').write_text(
@@ -40,7 +43,10 @@ class SyncReleaseVersionTests(unittest.TestCase):
         )
 
     def test_updates_only_release_facing_inputs(self):
+        expected = self.lock.read_text().replace('name = "redunar-tauri"\nversion = "0.1.0"',
+                                                 'name = "redunar-tauri"\nversion = "0.1.24"')
         result = self.run_sync('0.1.24')
+        self.assertEqual(self.lock.read_text(), expected)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('Version: 0.1.24',
                       (self.root / 'packaging/redunar-app.spec').read_text())
@@ -55,6 +61,12 @@ class SyncReleaseVersionTests(unittest.TestCase):
         metainfo = (self.root / 'packaging/com.redunar.Redunar.metainfo.xml').read_text()
         self.assertIn('version="0.1.24"', metainfo)
         self.assertIn('version="0.0.9"', metainfo)
+
+    def test_invalid_lock_leaves_every_input_untouched(self):
+        self.lock.write_text(self.lock.read_text().replace('redunar-tauri', 'another-package'))
+        before = {p: p.read_bytes() for p in self.root.rglob('*') if p.is_file()}
+        self.assertNotEqual(self.run_sync('0.1.24').returncode, 0)
+        self.assertEqual(before, {p: p.read_bytes() for p in before})
 
     def test_rejects_non_release_version(self):
         result = self.run_sync('v0.1.24')

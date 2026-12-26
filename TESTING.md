@@ -31,8 +31,10 @@ Replay memory limits using synthetic inputs.
 The Python tooling suite tests the release checks for obsolete helper
 messages, installer placeholders and RPM exclusions with local fixtures.
 A forbidden match or a search error must stop qualification. These tests
-run without building packages. The release gate checks the generated
-installer and, when rpmbuild is available, the RPM itself.
+run without building packages. Fixtures also reject a stale native lockfile
+and a replacement package with recalculated checksums. The release gate
+builds all five packages, checks the installer and verifies the unsigned
+[release candidate](docs/RELEASING.md#qualify-before-publication) when preparing a tag.
 
 Focused checks include:
 

@@ -6,7 +6,7 @@
    integrated tree.
 2. Set version metadata on a release task branch using the package specification
    as authority. Run `tools/sync-release-version.sh MAJOR.MINOR.PATCH` so the
-   native Cargo manifest, Tauri JSON config, and latest AppStream release stay
+   native Cargo manifest and lockfile, Tauri JSON config and latest AppStream release stay
    synchronized, then run `tools/check-release-inputs.sh vMAJOR.MINOR.PATCH`.
    Internal shared Rust crate versions are separate dependency metadata and do
    not identify the packaged application release.
@@ -32,8 +32,15 @@ tools/prepare-release.sh vMAJOR.MINOR.PATCH
 This requires a clean source tree with the specified tag at HEAD, runs full
 validation and the release gate, and prepares unsigned packages under
 `.redunar-build/candidates/<tag>-<commit>/`. Existing candidates are not overwritten.
-An interrupted candidate remains incomplete. Inspect and preserve its evidence
-before deliberately removing only that incomplete directory for a retry.
+The release gate builds each package once and records the manifest digest
+before inspecting the packages. It tests signing with a temporary key, then
+copies the verified packages, checksums, version and unsigned manifest into
+the candidate directory. The test signature and key stay outside it.
+
+The adjacent `<tag>-<commit>.sha256` file holds the original manifest digest.
+Preparation verifies the retained files against it and compares the build
+source manifest with the initial checkout before writing the commit and tag. Keep the directory and digest together. After a
+failure, preserve any incomplete output for inspection before a retry.
 
 Record the exact commit, source-manifest hash, environment, artifact hashes,
 automated results, manual acceptance scope, known limitations, and state-format
@@ -70,8 +77,8 @@ the same qualification, then waits for the configured `release` environment's
 required review before signing and publishing.
 
 The workflow runs `tools/bootstrap-release-images.sh` before qualification.
-The tag must include that script, `tools/lib/release-assets.sh` and
-the corresponding manifest generation in `tools/prepare-release.sh`. Older
+The tag must include that script and the retained package checks in
+`tools/lib/release-assets.sh` and `tools/prepare-release.sh`. Older
 tags lack these checks. Leave them unchanged and qualify a new version.
 
 Qualification records a digest of `SHA256SUMS` separately from the candidate.

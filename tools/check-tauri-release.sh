@@ -64,6 +64,9 @@ bash -n tools/test-updater-versioned-rpm.sh
 tools/test-installer.sh
 
 tools/build-linux-release.sh
+source tools/lib/release-paths.sh
+lock_release_artifacts
+verify_release_artifacts
 tools/check-vulkan-layer-binding.sh "$workspace_root/.redunar-build/linux/native/tauri/release/libredunar_capture_vulkan.so"
 python3 tools/generate-license-inventory.py --check
 # Session fixtures append random capture directory and socket names. /dev/shm is
@@ -147,6 +150,20 @@ tools/build-tauri-portable.sh "$installer_output"
 tools/build-tauri-arch-package.sh "$installer_output"
 tools/build-tauri-opensuse-rpm.sh "$installer_output"
 tools/write-release-version.sh "$installer_output"
+rpm_output="$release_check_root/rpm-output"
+mkdir -p "$rpm_output/database"
+query_rpm() { command rpm --dbpath "$rpm_output/database" "$@"; }
+# File queries need only a private database path, not a transaction lock.
+tools/build-local-tauri-rpm.sh "$rpm_output"
+rpm_path="$installer_output/redunar-app-linux-x86_64.rpm"
+mv "$rpm_output/redunar-app.rpm" "$rpm_path"
+
+# Bind every subsequent inspection and the signing rehearsal to this build.
+source tools/lib/release-assets.sh
+write_package_checksums "$installer_output"
+release_manifest "$installer_output" >"$installer_output/SHA256SUMS"
+digest=$(sha256sum "$installer_output/SHA256SUMS")
+digest=${digest%% *}
 test -f "$installer_output/redunar-app-linux-amd64.deb"
 test -f "$installer_output/redunar-app-linux-x86_64.tar.gz"
 test -f "$installer_output/redunar-app-linux-x86_64.pkg.tar.zst"
@@ -163,17 +180,7 @@ grep -Fxq .PKGINFO <<<"$arch_members"
 grep -Fxq usr/bin/redunar-tauri <<<"$arch_members"
 arch_metadata=$(tar --zstd -xOf "$installer_output/redunar-app-linux-x86_64.pkg.tar.zst" .PKGINFO)
 grep -Fxq 'depend = gst-plugins-good' <<<"$arch_metadata"
-rpm_output="$release_check_root/rpm-output"
-mkdir -p "$rpm_output/database"
-query_rpm() { command rpm --dbpath "$rpm_output/database" "$@"; }
-query_rpm --initdb
-tools/build-local-tauri-rpm.sh "$rpm_output"
-rpm_path=$(find "$rpm_output" -type f \( -name 'redunar-app.rpm' -o -name 'redunar-app-*.rpm' \) -print -quit)
-test -n "$rpm_path"
-cp "$rpm_path" "$installer_output/redunar-app-linux-x86_64.rpm"
-source tools/lib/release-assets.sh
-write_package_checksums "$installer_output"
-tools/sign-release-assets.sh "$installer_output" "$test_private_key" "$test_public_key"
+QUALIFIED_DIGEST="$digest" tools/sign-release-assets.sh "$installer_output" "$test_private_key" "$test_public_key"
 test -s "$installer_output/SHA256SUMS"
 test -s "$installer_output/SHA256SUMS.sig"
 grep -Eq "^[[:xdigit:]]{64}  VERSION$" "$installer_output/SHA256SUMS"
@@ -185,24 +192,31 @@ check_installer_placeholders "$installer_output/install.sh"
 REDUNAR_GLIBC_VERSION=2.36 "$installer_output/install.sh" --check \
   | grep -Fq 'https://github.com/example/redunar/releases/latest/download/'
 
-if command -v rpmbuild >/dev/null 2>&1; then
-  test "$(query_rpm -qp --qf '%{NAME}' "$rpm_path")" = redunar-app
-  # Both FFmpeg package families provide these files. The full codec library
-  # and standalone freeworld package provide the same architecture capability.
-  rpm_requirements=$(query_rpm -qp --requires "$rpm_path")
-  grep -Fxq '/usr/bin/ffmpeg' <<<"$rpm_requirements"
-  grep -Fxq '/usr/bin/ffprobe' <<<"$rpm_requirements"
-  grep -Fxq 'libavcodec-freeworld(x86-64)' <<<"$rpm_requirements"
-  grep -Fxq '/usr/lib64/gstreamer-1.0/libgstlibav.so' <<<"$rpm_requirements"
-  grep -Fxq '/usr/lib64/gstreamer-1.0/libgstautodetect.so' <<<"$rpm_requirements"
-  grep -Fxq '/usr/lib64/gstreamer-1.0/libgstpulseaudio.so' <<<"$rpm_requirements"
-  rpm_conflicts=$(query_rpm -qp --qf '[%{CONFLICTNAME}\n][%{OBSOLETENAME}\n]' "$rpm_path")
-  rpm_scripts=$(query_rpm -qp --scripts "$rpm_path")
-  grep -Fq 'postinstall scriptlet' <<<"$rpm_scripts"
-  grep -Fq '/usr/bin/udevadm control --reload-rules' <<<"$rpm_scripts"
-  grep -Fq '/usr/bin/udevadm trigger --subsystem-match=input --sysname-match=event* --property-match=ID_INPUT_KEYBOARD=1 --action=change' <<<"$rpm_scripts"
-  grep -Fq '/usr/bin/udevadm trigger --subsystem-match=input --sysname-match=event* --property-match=ID_INPUT_MOUSE=1 --action=change' <<<"$rpm_scripts"
-  check_rpm_exclusions "$rpm_requirements" "$rpm_conflicts" "$rpm_scripts"
+suse_requirements=$(query_rpm -qp --requires "$installer_output/redunar-app-linux-opensuse-x86_64.rpm")
+check_opensuse_requirements "$suse_requirements"
+test "$(query_rpm -qp --qf '%{NAME}' "$rpm_path")" = redunar-app
+# Both FFmpeg package families provide these files. The full codec library
+# and standalone freeworld package provide the same architecture capability.
+rpm_requirements=$(query_rpm -qp --requires "$rpm_path")
+grep -Fxq '/usr/bin/ffmpeg' <<<"$rpm_requirements"
+grep -Fxq '/usr/bin/ffprobe' <<<"$rpm_requirements"
+grep -Fxq 'libavcodec-freeworld(x86-64)' <<<"$rpm_requirements"
+grep -Fxq '/usr/lib64/gstreamer-1.0/libgstlibav.so' <<<"$rpm_requirements"
+grep -Fxq '/usr/lib64/gstreamer-1.0/libgstautodetect.so' <<<"$rpm_requirements"
+grep -Fxq '/usr/lib64/gstreamer-1.0/libgstpulseaudio.so' <<<"$rpm_requirements"
+rpm_conflicts=$(query_rpm -qp --qf '[%{CONFLICTNAME}\n][%{OBSOLETENAME}\n]' "$rpm_path")
+rpm_scripts=$(query_rpm -qp --scripts "$rpm_path")
+grep -Fq 'postinstall scriptlet' <<<"$rpm_scripts"
+grep -Fq '/usr/bin/udevadm control --reload-rules' <<<"$rpm_scripts"
+grep -Fq '/usr/bin/udevadm trigger --subsystem-match=input --sysname-match=event* --property-match=ID_INPUT_KEYBOARD=1 --action=change' <<<"$rpm_scripts"
+grep -Fq '/usr/bin/udevadm trigger --subsystem-match=input --sysname-match=event* --property-match=ID_INPUT_MOUSE=1 --action=change' <<<"$rpm_scripts"
+check_rpm_exclusions "$rpm_requirements" "$rpm_conflicts" "$rpm_scripts"
+
+if [[ -n ${1:-} ]]; then
+  retain_qualified_assets "$installer_output" "$1" "$digest"
+  cp .redunar-build/linux/source-manifest.json .redunar-build/linux/linux-release-baseline.txt "$1/"
+else
+  check_qualified_assets "$installer_output" "$digest"
 fi
 
 printf '%s\n' 'Redunar Tauri release checks passed.'

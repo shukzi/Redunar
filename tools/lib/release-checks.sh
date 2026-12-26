@@ -33,3 +33,15 @@ check_rpm_exclusions() {
   require_absent 'Remove privileged commands and Steam references from RPM scripts.' \
     -Ei 'pkexec|polkit|steam|/usr/bin/sudo' <<<"$3"
 }
+
+check_opensuse_requirements() {
+  local requirement
+  for requirement in gtk3 libwebkit2gtk-4_1-0 libdrm2 /usr/bin/parec /usr/bin/pactl libopus0 gstreamer-plugins-libav udev \
+    /usr/lib64/gstreamer-1.0/libgstautodetect.so /usr/lib64/gstreamer-1.0/libgstpulseaudio.so; do
+    grep -Fxq "$requirement" <<<"$1" || {
+      printf 'Release check failed. openSUSE RPM is missing dependency %s\n' "$requirement" >&2
+      return 1
+    }
+  done
+  require_absent 'The openSUSE RPM must not require Fedora codec capabilities.' -F 'libavcodec-freeworld' <<<"$1"
+}
