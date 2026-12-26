@@ -19,6 +19,9 @@ gtk = "0.18"
 libc = "0.2"
 webkit2gtk = "2.0.2"
 
+[dev-dependencies]
+redunar-capture = { path = "../../../crates/redunar-capture" }
+
 [build-dependencies]
 tauri-build = { version = "2.7.4", features = [] }
 

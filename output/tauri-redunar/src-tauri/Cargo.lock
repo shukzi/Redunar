@@ -2490,6 +2490,7 @@ version = "0.1.12"
 dependencies = [
  "gtk",
  "libc",
+ "redunar-capture",
  "redunar-capture-audio",
  "redunar-core",
  "redunar-daemon",

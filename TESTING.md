@@ -132,6 +132,11 @@ requests, cancellation, timeouts, device loss, ownership conflicts, restart,
 and cleanup failure. Private fixture state must remain outside user recordings
 and installed application state.
 
+The Tauri `frame_privacy` tests send synthetic frame batches through a private
+capture socket and reopen the saved History journal. They cover inherited
+settings, per-game overrides, changes during play and a failed write followed
+by a retry. The fixtures simulate Replay availability without encoding video.
+
 The daemon’s `workspace_recovery` tests stop a child process between settings
 writes, retry an interrupted restore and check that a damaged record leaves
 the original files intact.

@@ -122,13 +122,18 @@ impl SessionTimeline {
         &mut self,
         elapsed: Duration,
         capture: Option<&CaptureSnapshot>,
+        record_frames: bool,
         monitor: &MonitorSnapshot,
     ) {
         let elapsed_seconds = elapsed.as_secs().min(u64::from(u32::MAX)) as u32;
         if elapsed_seconds < self.next_sample_seconds {
             return;
         }
-        let metrics = capture.and_then(|snapshot| snapshot.metrics.as_ref());
+        // Replay and the overlay can supply frames even when frame recording is off.
+        // Keep the capture identity available for hardware attribution.
+        let metrics = capture
+            .filter(|_| record_frames)
+            .and_then(|snapshot| snapshot.metrics.as_ref());
         let hardware = monitor.hardware.as_deref();
         let gpu = redunar_daemon::capture_gpu(capture, hardware);
         self.push(SessionTelemetrySample {
@@ -693,9 +698,12 @@ impl Engine {
                 }
             }
         };
-        active
-            .timeline
-            .record(active.started.elapsed(), self.capture.as_deref(), monitor);
+        active.timeline.record(
+            active.started.elapsed(),
+            self.capture.as_deref(),
+            active.profile.capture_metrics,
+            monitor,
+        );
         if let CaptureLaunchProcessState::MonitorFailed(error) = process {
             self.message = Some(format!("Process exit could not be confirmed: {error}"));
             return;
@@ -729,10 +737,10 @@ impl Engine {
                 self.capture = session.capture_snapshot().or(self.capture.take());
             }
             active.stopped = true;
-            let metrics = self
+            let frames = self
                 .capture
                 .as_ref()
-                .and_then(|snapshot| snapshot.metrics.as_ref());
+                .filter(|_| active.profile.capture_metrics);
             active.record = Some(SessionRecord {
                 frame_summary: None,
                 id: 0,
@@ -740,10 +748,10 @@ impl Engine {
                 started_unix: active.started_unix,
                 duration_seconds: active.started.elapsed().as_secs().min(u64::from(u32::MAX))
                     as u32,
-                average_fps: metrics.map(|m| m.average_fps),
-                one_percent_low_fps: metrics.map(|m| m.one_percent_low_fps),
-                point_one_percent_low_fps: metrics.map(|m| m.point_one_percent_low_fps),
-                frame_intervals_ns: self.capture.as_ref().map_or_else(Vec::new, |s| {
+                average_fps: None,
+                one_percent_low_fps: None,
+                point_one_percent_low_fps: None,
+                frame_intervals_ns: frames.map_or_else(Vec::new, |s| {
                     s.recent_frame_intervals_ns
                         .iter()
                         .copied()
@@ -756,7 +764,11 @@ impl Engine {
         // Cleanup always runs, even when saving the history record fails.
         let cleanup = session.end().map_err(|e| e.to_string());
         active.cleanup_done = cleanup.is_ok();
-        if let Some(record) = active.record.as_mut() {
+        if let Some(record) = active
+            .record
+            .as_mut()
+            .filter(|_| active.profile.capture_metrics)
+        {
             let summary = session.completed_frame_statistics().unwrap_or_default();
             let complete = summary.dropped_frame_count == 0 && summary.rejected_message_count == 0;
             record.average_fps = complete.then_some(summary.average_fps).flatten();
