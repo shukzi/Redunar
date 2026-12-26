@@ -11,7 +11,7 @@ if [[ -n $(git status --porcelain) ]]; then
   printf '%s\n' 'Release candidates require a clean, committed source tree.' >&2; exit 1
 fi
 commit=$(git rev-parse HEAD)
-if [[ $(git rev-parse "$tag^{commit}") != "$commit" ]]; then
+if [[ $(git rev-parse "refs/tags/$tag^{commit}") != "$commit" ]]; then
   printf '%s\n' 'The release tag must point to the checked-out commit.' >&2; exit 1
 fi
 assets="$workspace_root/.redunar-build/candidates/$tag-$commit"
@@ -37,9 +37,9 @@ mv "$assets/rpm/redunar-app.rpm" "$assets/redunar-app-linux-x86_64.rpm"
 rmdir "$assets/rpm"
 tools/build-tauri-portable.sh "$assets"
 tools/write-release-version.sh "$assets"
-for asset in "$assets"/redunar-app-linux-*; do
-  (cd "$assets"; sha256sum "$(basename -- "$asset")" >"$(basename -- "$asset").sha256")
-done
+source tools/lib/release-assets.sh
+write_package_checksums "$assets"
+release_manifest "$assets" >"$assets/SHA256SUMS"
 cp .redunar-build/linux/source-manifest.json .redunar-build/linux/linux-release-baseline.txt "$assets/"
 printf '%s\n' "$commit" >"$assets/SOURCE_COMMIT"
 printf '%s\n' "$tag" >"$assets/RELEASE_TAG"

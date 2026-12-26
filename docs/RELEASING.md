@@ -65,6 +65,18 @@ This uploads source-derived artifacts and logs. `publish=true` first performs
 the same qualification, then waits for the configured `release` environment's
 required review before signing and publishing.
 
+The workflow requires a tag that includes `tools/lib/release-assets.sh` and
+the corresponding manifest generation in `tools/prepare-release.sh`. Older
+tags lack these checks. Leave them unchanged and qualify a new version.
+
+Qualification records a digest of `SHA256SUMS` separately from the candidate.
+The manifest covers the five [packages](../packaging/README.md) and `VERSION`.
+Before signing and again before publication, the workflow checks the package
+names, adjacent checksums, manifest digest and current tag target. A missing
+package and checksum pair, an extra package, changed bytes or a moved tag
+stops publication. Keep tags protected because the final check and publication
+are separate operations.
+
 ### Repository configuration
 
 Before enabling publication:

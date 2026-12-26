@@ -65,18 +65,8 @@ install -m 0644 "$rpm_directory/redunar-app.rpm" \
 "$workspace_root/tools/build-tauri-opensuse-rpm.sh" "$output_directory"
 "$workspace_root/tools/build-tauri-portable.sh" "$output_directory"
 
-for artifact in \
-  "$output_directory/redunar-app-linux-x86_64.rpm" \
-  "$output_directory/redunar-app-linux-amd64.deb" \
-  "$output_directory/redunar-app-linux-x86_64.pkg.tar.zst" \
-  "$output_directory/redunar-app-linux-opensuse-x86_64.rpm" \
-  "$output_directory/redunar-app-linux-x86_64.tar.gz"
-do
-  (
-    cd "$output_directory"
-    sha256sum "$(basename -- "$artifact")" >"$(basename -- "$artifact").sha256"
-  )
-done
+source "$workspace_root/tools/lib/release-assets.sh"
+write_package_checksums "$output_directory"
 
 "$workspace_root/tools/write-release-version.sh" "$output_directory"
 "$workspace_root/tools/sign-release-assets.sh" "$output_directory" "$private_key" "$public_key"

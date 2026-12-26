@@ -159,6 +159,16 @@ grep -Fxq .PKGINFO <<<"$arch_members"
 grep -Fxq usr/bin/redunar-tauri <<<"$arch_members"
 arch_metadata=$(tar --zstd -xOf "$installer_output/redunar-app-linux-x86_64.pkg.tar.zst" .PKGINFO)
 grep -Fxq 'depend = gst-plugins-good' <<<"$arch_metadata"
+rpm_output="$release_check_root/rpm-output"
+mkdir -p "$rpm_output/database"
+query_rpm() { command rpm --dbpath "$rpm_output/database" "$@"; }
+query_rpm --initdb
+tools/build-local-tauri-rpm.sh "$rpm_output"
+rpm_path=$(find "$rpm_output" -type f \( -name 'redunar-app.rpm' -o -name 'redunar-app-*.rpm' \) -print -quit)
+test -n "$rpm_path"
+cp "$rpm_path" "$installer_output/redunar-app-linux-x86_64.rpm"
+source tools/lib/release-assets.sh
+write_package_checksums "$installer_output"
 tools/sign-release-assets.sh "$installer_output" "$test_private_key" "$test_public_key"
 test -s "$installer_output/SHA256SUMS"
 test -s "$installer_output/SHA256SUMS.sig"
@@ -172,13 +182,6 @@ REDUNAR_GLIBC_VERSION=2.36 "$installer_output/install.sh" --check \
   | grep -Fq 'https://github.com/example/redunar/releases/latest/download/'
 
 if command -v rpmbuild >/dev/null 2>&1; then
-  rpm_output="$release_check_root/rpm-output"
-  mkdir -p "$rpm_output/database"
-  query_rpm() { command rpm --dbpath "$rpm_output/database" "$@"; }
-  query_rpm --initdb
-  tools/build-local-tauri-rpm.sh "$rpm_output"
-  rpm_path=$(find "$rpm_output" -type f \( -name 'redunar-app.rpm' -o -name 'redunar-app-*.rpm' \) -print -quit)
-  test -n "$rpm_path"
   test "$(query_rpm -qp --qf '%{NAME}' "$rpm_path")" = redunar-app
   # Both FFmpeg package families provide these files. The full codec library
   # and standalone freeworld package provide the same architecture capability.

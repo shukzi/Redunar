@@ -16,10 +16,10 @@ test('ended unlocked sessions are hidden from the live Overview while pending se
 test('release assets publish the VERSION metadata consumed by the updater',()=>{
  const workflow=readFileSync(new URL('../../../.github/workflows/release.yml',import.meta.url),'utf8');
  const candidate=readFileSync(new URL('../../../tools/prepare-release.sh',import.meta.url),'utf8');
- const signer=readFileSync(new URL('../../../tools/sign-release-assets.sh',import.meta.url),'utf8');
+ const manifest=readFileSync(new URL('../../../tools/lib/release-assets.sh',import.meta.url),'utf8');
  assert.match(workflow,/candidate\/VERSION/);
  assert.match(candidate,/tools\/write-release-version\.sh "\$assets"/);
- assert.match(signer,/sha256sum VERSION/);
+ assert.match(manifest,/sha256sum VERSION/);
 });
 
 test('an empty backend remains empty; unknown measurements never become zero',()=>{
