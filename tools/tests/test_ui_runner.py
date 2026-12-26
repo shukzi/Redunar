@@ -121,11 +121,41 @@ class UiRunnerTests(unittest.TestCase):
     def test_prerequisite_probe_cannot_initialize_the_desktop(self):
         desktop = dict(DISPLAY=':48', WAYLAND_DISPLAY='wayland-7', WAYLAND_SOCKET='4',
                        BROADWAY_DISPLAY=':8', XAUTHORITY='/unused')
-        with patch.dict(os.environ, desktop), patch.object(subprocess, 'run') as probe:
+        with patch.dict(os.environ, desktop, XDG_RUNTIME_DIR='/host', DBUS_SESSION_BUS_ADDRESS='unix:path=/host/bus'), \
+                patch.object(subprocess, 'run') as probe:
             probe.return_value.returncode = 0
             RUNNER.prerequisites('pointer')
             self.assertFalse(desktop.keys() & probe.call_args.kwargs['env'].keys())
-            self.assertIn('disable_legacy_autoinit()', probe.call_args.args[0][-1])
+            env = probe.call_args.kwargs['env']
+            self.assertEqual(env['GDK_BACKEND'], 'x11')
+            self.assertNotEqual(env['XDG_RUNTIME_DIR'], '/host')
+            self.assertEqual(env['DBUS_SESSION_BUS_ADDRESS'], 'unix:path='+env['XDG_RUNTIME_DIR']+'/no-bus')
+
+    def test_gtk_probe_supports_both_generations_of_pygobject(self):
+        with tempfile.TemporaryDirectory() as root:
+            gi = Path(root) / 'gi'
+            gi.mkdir()
+            (gi / '__init__.py').write_text('''import os
+disabled = False
+if os.environ['MODERN'] == '1':
+    def disable_legacy_autoinit():
+        global disabled
+        disabled = True
+def require_version(name, version):
+    assert (name, version) in [('Gtk', '3.0'), ('WebKit2', '4.1')]
+''')
+            (gi / 'repository.py').write_text('''from gi import disabled, os
+assert disabled == (os.environ['MODERN'] == '1')
+assert os.environ['GDK_BACKEND'] == 'x11' and 'DISPLAY' not in os.environ
+Gtk = WebKit2 = object()
+''')
+            with patch.object(RUNNER.shutil, 'which', return_value='/fixture'):
+                for modern in ('0', '1'):
+                    with patch.dict(os.environ, PYTHONPATH=root, MODERN=modern, DISPLAY=':98'):
+                        self.assertEqual(RUNNER.prerequisites('generic'), [])
+                (gi / 'repository.py').write_text('raise ImportError("WebKit unavailable")')
+                with patch.dict(os.environ, PYTHONPATH=root, MODERN='0'):
+                    self.assertEqual(RUNNER.prerequisites('generic'), ['Cannot import Python GI, GTK3 or WebKitGTK 4.1.'])
 
     def test_missing_pointer_display_is_blocked_without_using_the_host_display(self):
         with patch.object(RUNNER.shutil, 'which', return_value=None), \

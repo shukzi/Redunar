@@ -75,17 +75,36 @@ def isolated_environment():
             if name not in {'DISPLAY', 'WAYLAND_DISPLAY', 'WAYLAND_SOCKET', 'BROADWAY_DISPLAY', 'XAUTHORITY'}}
 
 
+def desktop_environment(temporary):
+    private = Path(temporary)
+    return dict(isolated_environment(), XDG_RUNTIME_DIR=temporary, XDG_CONFIG_HOME=str(private/'config'),
+                XDG_CACHE_HOME=str(private/'cache'), XDG_STATE_HOME=str(private/'state'),
+                DBUS_SESSION_BUS_ADDRESS='unix:path='+str(private/'no-bus'),
+                GSETTINGS_BACKEND='memory', GIO_USE_VFS='local', GTK_USE_PORTAL='0')
+
+
 def prerequisites(group):
     missing = []
     display = 'Xvfb' if group == 'pointer' else 'broadwayd'
     for name in [display, *(['ffmpeg', 'ffprobe'] if group in ('media', 'pointer') else [])]:
         if shutil.which(name) is None:
             missing.append(name+' is unavailable')
-    result = subprocess.run([sys.executable, '-c',
-                             "import gi; gi.disable_legacy_autoinit(); gi.require_version('Gtk','3.0'); gi.require_version('WebKit2','4.1'); from gi.repository import Gtk, WebKit2"],
-                            env=isolated_environment(), capture_output=True, text=True, timeout=10)
+    # PyGObject 3.48 initializes GTK on import and lacks the opt-out. Limit
+    # the probe to X11 with no DISPLAY so it cannot discover a host session.
+    probe = """
+import gi
+if hasattr(gi, 'disable_legacy_autoinit'):
+    gi.disable_legacy_autoinit()
+gi.require_version('Gtk', '3.0')
+gi.require_version('WebKit2', '4.1')
+from gi.repository import Gtk, WebKit2
+"""
+    with tempfile.TemporaryDirectory(prefix='rd-probe-') as temporary:
+        result = subprocess.run([sys.executable, '-c', probe],
+                                env=dict(desktop_environment(temporary), GDK_BACKEND='x11'),
+                                capture_output=True, timeout=10)
     if result.returncode:
-        missing.append('Python GI, GTK3 and WebKitGTK 4.1 are required: '+result.stderr.strip())
+        missing.append('Cannot import Python GI, GTK3 or WebKitGTK 4.1.')
     return missing
 
 
@@ -150,10 +169,8 @@ def private_display(group, log):
     with tempfile.TemporaryDirectory(prefix='rd-webview-') as temporary, ExitStack() as cleanup:
         private = Path(temporary)
         private.chmod(0o700)
-        environment = dict(isolated_environment(), XDG_RUNTIME_DIR=temporary, XDG_CONFIG_HOME=str(private/'config'),
-                           XDG_CACHE_HOME=str(private/'cache'), XDG_STATE_HOME=str(private/'state'),
-                           DBUS_SESSION_BUS_ADDRESS='unix:path='+str(private/'no-bus'), XAUTHORITY=str(private/'Xauthority'),
-                           GSETTINGS_BACKEND='memory', GIO_USE_VFS='local', GTK_USE_PORTAL='0', REDUNAR_PRIVATE_DESKTOP_FIXTURE='1')
+        environment = desktop_environment(temporary)
+        environment.update(XAUTHORITY=str(private/'Xauthority'), REDUNAR_PRIVATE_DESKTOP_FIXTURE='1')
         if group == 'pointer':
             # -displayfd chooses a free display. No host display or input is used.
             read_fd, write_fd = os.pipe()
@@ -265,8 +282,9 @@ def main():
         problem = build_problem(before)
         required = {group: prerequisites(group) for group, names in GROUPS.items() if set(names) & selected}
         if selected.intersection(SCREENSHOT_SUITES):
-            cairo = subprocess.run([sys.executable, '-c', 'import gi; gi.require_foreign("cairo")'],
-                                   env=isolated_environment(), capture_output=True, timeout=10)
+            with tempfile.TemporaryDirectory(prefix='rd-cairo-') as temporary:
+                cairo = subprocess.run([sys.executable, '-c', 'import gi; gi.require_foreign("cairo")'],
+                                       env=desktop_environment(temporary), capture_output=True, timeout=10)
             if cairo.returncode:
                 for name in selected.intersection(SCREENSHOT_SUITES):
                     required[name] = ['Python GI Cairo bindings are required for screenshots']
@@ -296,7 +314,8 @@ def main():
                             raise
                         except Exception as error:
                             result.update(status='failed', reason=str(error))
-                    print(name+': '+result['status'], flush=True)
+                    detail = ' — ' + ' '.join(' '.join(reasons).split()) if reasons else ''
+                    print(name+': '+result['status']+detail, flush=True)
         finally:
             report['source_unchanged'] = source_snapshot() == before
             report['assets_unchanged'] = asset_hashes(ROOT/'output/tauri-redunar/ui/dist') == report['assets']
