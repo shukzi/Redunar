@@ -45,10 +45,21 @@ class DependencySecurityTests(unittest.TestCase):
             with self.subTest(file=name):
                 self.assertEqual(hashlib.sha256(data).hexdigest(), expected)
 
-    def test_tauri_and_tokio_locks_exclude_known_affected_releases(self):
+    def test_tauri_lock_excludes_known_affected_releases(self):
         lock = tomllib.loads((TAURI / "Cargo.lock").read_text())
         # Multiple versions can coexist in one graph. Check every locked copy.
-        for name, minimum in (("tauri", (2, 12, 5)), ("tokio", (1, 53, 3))):
+        minimum_versions = {
+            "cookie": (0, 18, 3),
+            "pin-project-lite": (0, 2, 19),
+            "serde": (1, 0, 230),
+            "serde_core": (1, 0, 230),
+            "serde_derive": (1, 0, 230),
+            "serde_json": (1, 0, 157),
+            "tauri": (2, 12, 5),
+            "tokio": (1, 53, 3),
+            "url": (2, 5, 9),
+        }
+        for name, minimum in minimum_versions.items():
             versions = [p["version"] for p in lock["package"] if p["name"] == name]
             self.assertTrue(versions, name)
             for version in versions:

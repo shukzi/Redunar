@@ -187,7 +187,7 @@ when those archives provide a standalone license/notice file.
 | Rust | cfg-if | 1.0.4 | MIT OR Apache-2.0 | production Tauri workspace, shared Rust workspace | Alex Crichton <alex@alexcrichton.com> |
 | Rust | cfg_aliases | 0.2.2 | MIT | production Tauri workspace, shared Rust workspace | Zicklag <zicklag@katharostech.com> |
 | Rust | chrono | 0.4.45 | MIT OR Apache-2.0 | production Tauri workspace | https://github.com/chronotope/chrono |
-| Rust | cookie | 0.18.2 | MIT OR Apache-2.0 | production Tauri workspace | Sergio Benitez <sb@sergio.bz>, Alex Crichton <alex@alexcrichton.com> |
+| Rust | cookie | 0.18.4 | MIT OR Apache-2.0 | production Tauri workspace | Sergio Benitez <sb@sergio.bz>, Alex Crichton <alex@alexcrichton.com> |
 | Rust | cpufeatures | 0.2.17 | MIT OR Apache-2.0 | production Tauri workspace | RustCrypto Developers |
 | Rust | crc32fast | 1.5.1 | MIT OR Apache-2.0 | production Tauri workspace | Sam Rijs <srijs@airpost.net>, Alex Crichton <alex@alexcrichton.com> |
 | Rust | crossbeam-channel | 0.5.17 | MIT OR Apache-2.0 | production Tauri workspace | https://github.com/crossbeam-rs/crossbeam |
@@ -229,7 +229,7 @@ when those archives provide a standalone license/notice file.
 | Rust | flate2 | 1.1.10 | MIT OR Apache-2.0 | production Tauri workspace | Alex Crichton <alex@alexcrichton.com>, Josh Triplett <josh@joshtriplett.org> |
 | Rust | fnv | 1.0.7 | Apache-2.0 / MIT | production Tauri workspace | Alex Crichton <alex@alexcrichton.com> |
 | Rust | foldhash | 0.2.0 | Zlib | production Tauri workspace | Orson Peters <orsonpeters@gmail.com> |
-| Rust | form_urlencoded | 1.2.2 | MIT OR Apache-2.0 | production Tauri workspace | The rust-url developers |
+| Rust | form_urlencoded | 1.2.3 | MIT OR Apache-2.0 | production Tauri workspace | The rust-url developers |
 | Rust | funty | 2.0.0 | MIT | shared Rust workspace | myrrlyn <self@myrrlyn.dev> |
 | Rust | futures-channel | 0.3.34 | MIT OR Apache-2.0 | production Tauri workspace | https://github.com/rust-lang/futures-rs |
 | Rust | futures-core | 0.3.34 | MIT OR Apache-2.0 | production Tauri workspace | https://github.com/rust-lang/futures-rs |
@@ -321,7 +321,7 @@ when those archives provide a standalone license/notice file.
 | Rust | phf_generator | 0.13.1 | MIT | production Tauri workspace | Steven Fackler <sfackler@gmail.com> |
 | Rust | phf_macros | 0.13.1 | MIT | production Tauri workspace | Steven Fackler <sfackler@gmail.com> |
 | Rust | phf_shared | 0.13.1 | MIT | production Tauri workspace | Steven Fackler <sfackler@gmail.com> |
-| Rust | pin-project-lite | 0.2.17 | Apache-2.0 OR MIT | production Tauri workspace | https://github.com/taiki-e/pin-project-lite |
+| Rust | pin-project-lite | 0.2.19 | Apache-2.0 OR MIT | production Tauri workspace | https://github.com/taiki-e/pin-project-lite |
 | Rust | pkg-config | 0.3.34 | MIT OR Apache-2.0 | production Tauri workspace | Alex Crichton <alex@alexcrichton.com> |
 | Rust | plist | 1.10.1 | MIT | production Tauri workspace | Ed Barnard <eabarnard@gmail.com> |
 | Rust | png | 0.18.1 | MIT OR Apache-2.0 | production Tauri workspace | The image-rs Developers |
@@ -352,12 +352,12 @@ when those archives provide a standalone license/notice file.
 | Rust | scopeguard | 1.2.0 | MIT OR Apache-2.0 | production Tauri workspace | bluss |
 | Rust | selectors | 0.38.0 | MPL-2.0 | production Tauri workspace | The Servo Project Developers |
 | Rust | semver | 1.0.28 | MIT OR Apache-2.0 | production Tauri workspace | David Tolnay <dtolnay@gmail.com> |
-| Rust | serde | 1.0.229 | MIT OR Apache-2.0 | production Tauri workspace | Erick Tryzelaar <erick.tryzelaar@gmail.com>, David Tolnay <dtolnay@gmail.com> |
+| Rust | serde | 1.0.230 | MIT OR Apache-2.0 | production Tauri workspace | Erick Tryzelaar <erick.tryzelaar@gmail.com>, David Tolnay <dtolnay@gmail.com> |
 | Rust | serde-untagged | 0.1.9 | MIT OR Apache-2.0 | production Tauri workspace | David Tolnay <dtolnay@gmail.com> |
-| Rust | serde_core | 1.0.229 | MIT OR Apache-2.0 | production Tauri workspace | Erick Tryzelaar <erick.tryzelaar@gmail.com>, David Tolnay <dtolnay@gmail.com> |
-| Rust | serde_derive | 1.0.229 | MIT OR Apache-2.0 | production Tauri workspace | Erick Tryzelaar <erick.tryzelaar@gmail.com>, David Tolnay <dtolnay@gmail.com> |
+| Rust | serde_core | 1.0.230 | MIT OR Apache-2.0 | production Tauri workspace | Erick Tryzelaar <erick.tryzelaar@gmail.com>, David Tolnay <dtolnay@gmail.com> |
+| Rust | serde_derive | 1.0.230 | MIT OR Apache-2.0 | production Tauri workspace | Erick Tryzelaar <erick.tryzelaar@gmail.com>, David Tolnay <dtolnay@gmail.com> |
 | Rust | serde_derive_internals | 0.29.1 | MIT OR Apache-2.0 | production Tauri workspace | Erick Tryzelaar <erick.tryzelaar@gmail.com>, David Tolnay <dtolnay@gmail.com> |
-| Rust | serde_json | 1.0.151 | MIT OR Apache-2.0 | production Tauri workspace | Erick Tryzelaar <erick.tryzelaar@gmail.com>, David Tolnay <dtolnay@gmail.com> |
+| Rust | serde_json | 1.0.157 | MIT OR Apache-2.0 | production Tauri workspace | https://github.com/serde-rs/json |
 | Rust | serde_repr | 0.1.21 | MIT OR Apache-2.0 | production Tauri workspace | David Tolnay <dtolnay@gmail.com> |
 | Rust | serde_spanned | 0.6.9 | MIT OR Apache-2.0 | production Tauri workspace | https://github.com/toml-rs/toml |
 | Rust | serde_spanned | 1.1.1 | MIT OR Apache-2.0 | production Tauri workspace | https://github.com/toml-rs/toml |
@@ -420,7 +420,7 @@ when those archives provide a standalone license/notice file.
 | Rust | typeid | 1.0.3 | MIT OR Apache-2.0 | production Tauri workspace | David Tolnay <dtolnay@gmail.com> |
 | Rust | typenum | 1.20.1 | MIT OR Apache-2.0 | production Tauri workspace | https://github.com/paholg/typenum |
 | Rust | unicode-ident | 1.0.24 | (MIT OR Apache-2.0) AND Unicode-3.0 | production Tauri workspace | David Tolnay <dtolnay@gmail.com> |
-| Rust | url | 2.5.8 | MIT OR Apache-2.0 | production Tauri workspace | The rust-url developers |
+| Rust | url | 2.5.9 | MIT OR Apache-2.0 | production Tauri workspace | The rust-url developers |
 | Rust | urlpattern | 0.6.0 | MIT | production Tauri workspace | the Deno authors, crowlKats <crowlkats@toaxl.com> |
 | Rust | utf8_iter | 1.0.4 | Apache-2.0 OR MIT | production Tauri workspace | Henri Sivonen <hsivonen@hsivonen.fi> |
 | Rust | uuid | 1.26.0 | Apache-2.0 OR MIT | production Tauri workspace | Ashley Mannix<ashleymannix@live.com.au>, Dylan DPC<dylan.dpc@gmail.com>, Hunar Roop Kahlon<hunar.roop@gmail.com> |
@@ -839,7 +839,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### Notice 10 — SHA-256 `0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594`
 
-Packages: Rust: fdeflate 0.3.7 (LICENSE-APACHE); Rust: miniz_oxide 0.8.9 (LICENSE-APACHE.md); Rust: miniz_oxide 0.9.1 (LICENSE-APACHE.md); Rust: num-conv 0.2.2 (LICENSE-Apache); Rust: pin-project-lite 0.2.17 (LICENSE-APACHE); Rust: raw-window-handle 0.6.2 (LICENSE-APACHE.md); Rust: tauri 2.12.5 (LICENSE-APACHE-2.0); Rust: tauri-build 2.7.4 (LICENSE-APACHE-2.0); Rust: tauri-codegen 2.7.4 (LICENSE-APACHE-2.0); Rust: tauri-macros 2.7.4 (LICENSE-APACHE-2.0); Rust: tauri-runtime 2.12.2 (LICENSE-APACHE-2.0); Rust: tauri-runtime-wry 2.12.3 (LICENSE-APACHE-2.0); Rust: tauri-utils 2.10.2 (LICENSE-APACHE-2.0); Rust: time 0.3.55 (LICENSE-Apache); Rust: time-core 0.1.9 (LICENSE-Apache); Rust: time-macros 0.2.32 (LICENSE-Apache)
+Packages: Rust: fdeflate 0.3.7 (LICENSE-APACHE); Rust: miniz_oxide 0.8.9 (LICENSE-APACHE.md); Rust: miniz_oxide 0.9.1 (LICENSE-APACHE.md); Rust: num-conv 0.2.2 (LICENSE-Apache); Rust: pin-project-lite 0.2.19 (LICENSE-APACHE); Rust: raw-window-handle 0.6.2 (LICENSE-APACHE.md); Rust: tauri 2.12.5 (LICENSE-APACHE-2.0); Rust: tauri-build 2.7.4 (LICENSE-APACHE-2.0); Rust: tauri-codegen 2.7.4 (LICENSE-APACHE-2.0); Rust: tauri-macros 2.7.4 (LICENSE-APACHE-2.0); Rust: tauri-runtime 2.12.2 (LICENSE-APACHE-2.0); Rust: tauri-runtime-wry 2.12.3 (LICENSE-APACHE-2.0); Rust: tauri-utils 2.10.2 (LICENSE-APACHE-2.0); Rust: time 0.3.55 (LICENSE-Apache); Rust: time-core 0.1.9 (LICENSE-Apache); Rust: time-macros 0.2.32 (LICENSE-Apache)
 
 ~~~~text
 
@@ -1847,7 +1847,7 @@ Exhibit B - "Incompatible With Secondary Licenses" Notice
 
 ### Notice 21 — SHA-256 `20c7855c364d57ea4c97889a5e8d98470a9952dade37bd9248b9a54431670e5e`
 
-Packages: Rust: form_urlencoded 1.2.2 (LICENSE-MIT)
+Packages: Rust: form_urlencoded 1.2.3 (LICENSE-MIT)
 
 ~~~~text
 Copyright (c) 2013-2016 The rust-url developers
@@ -1919,7 +1919,7 @@ SOFTWARE.
 
 ### Notice 24 — SHA-256 `23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3`
 
-Packages: Rust: adler2 2.0.1 (LICENSE-MIT); Rust: anyhow 1.0.104 (LICENSE-MIT); Rust: camino 1.2.5 (LICENSE-MIT); Rust: cargo-platform 0.1.9 (LICENSE-MIT); Rust: cargo_metadata 0.19.2 (LICENSE-MIT); Rust: displaydoc 0.2.7 (LICENSE-MIT); Rust: dtoa 1.0.11 (LICENSE-MIT); Rust: dyn-clone 1.0.20 (LICENSE-MIT); Rust: erased-serde 0.4.10 (LICENSE-MIT); Rust: evdev 0.13.2 (LICENSE-MIT); Rust: fastrand 2.5.0 (LICENSE-MIT); Rust: itoa 1.0.18 (LICENSE-MIT); Rust: once_cell 1.21.4 (LICENSE-MIT); Rust: pin-project-lite 0.2.17 (LICENSE-MIT); Rust: proc-macro-crate 1.3.1 (LICENSE-MIT); Rust: proc-macro-crate 2.0.2 (LICENSE-MIT); Rust: proc-macro2 1.0.107 (LICENSE-MIT); Rust: quote 1.0.47 (LICENSE-MIT); Rust: ref-cast 1.0.27 (LICENSE-MIT); Rust: ref-cast-impl 1.0.27 (LICENSE-MIT); Rust: semver 1.0.28 (LICENSE-MIT); Rust: serde 1.0.229 (LICENSE-MIT); Rust: serde-untagged 0.1.9 (LICENSE-MIT); Rust: serde_core 1.0.229 (LICENSE-MIT); Rust: serde_derive 1.0.229 (LICENSE-MIT); Rust: serde_derive_internals 0.29.1 (LICENSE-MIT); Rust: serde_json 1.0.151 (LICENSE-MIT); Rust: serde_repr 0.1.21 (LICENSE-MIT); Rust: servo_arc 0.4.3 (LICENSE-MIT); Rust: syn 1.0.109 (LICENSE-MIT); Rust: syn 2.0.119 (LICENSE-MIT); Rust: syn 3.0.5 (LICENSE-MIT); Rust: system-deps 6.2.2 (LICENSE-MIT); Rust: thiserror 1.0.69 (LICENSE-MIT); Rust: thiserror 2.0.20 (LICENSE-MIT); Rust: thiserror-impl 1.0.69 (LICENSE-MIT); Rust: thiserror-impl 2.0.20 (LICENSE-MIT); Rust: typeid 1.0.3 (LICENSE-MIT); Rust: unicode-ident 1.0.24 (LICENSE-MIT); Rust: x11 2.21.0 (LICENSE-MIT); Rust: x11-dl 2.21.0 (LICENSE-MIT); Rust: zmij 1.0.23 (LICENSE-MIT)
+Packages: Rust: adler2 2.0.1 (LICENSE-MIT); Rust: anyhow 1.0.104 (LICENSE-MIT); Rust: camino 1.2.5 (LICENSE-MIT); Rust: cargo-platform 0.1.9 (LICENSE-MIT); Rust: cargo_metadata 0.19.2 (LICENSE-MIT); Rust: displaydoc 0.2.7 (LICENSE-MIT); Rust: dtoa 1.0.11 (LICENSE-MIT); Rust: dyn-clone 1.0.20 (LICENSE-MIT); Rust: erased-serde 0.4.10 (LICENSE-MIT); Rust: evdev 0.13.2 (LICENSE-MIT); Rust: fastrand 2.5.0 (LICENSE-MIT); Rust: itoa 1.0.18 (LICENSE-MIT); Rust: once_cell 1.21.4 (LICENSE-MIT); Rust: pin-project-lite 0.2.19 (LICENSE-MIT); Rust: proc-macro-crate 1.3.1 (LICENSE-MIT); Rust: proc-macro-crate 2.0.2 (LICENSE-MIT); Rust: proc-macro2 1.0.107 (LICENSE-MIT); Rust: quote 1.0.47 (LICENSE-MIT); Rust: ref-cast 1.0.27 (LICENSE-MIT); Rust: ref-cast-impl 1.0.27 (LICENSE-MIT); Rust: semver 1.0.28 (LICENSE-MIT); Rust: serde 1.0.230 (LICENSE-MIT); Rust: serde-untagged 0.1.9 (LICENSE-MIT); Rust: serde_core 1.0.230 (LICENSE-MIT); Rust: serde_derive 1.0.230 (LICENSE-MIT); Rust: serde_derive_internals 0.29.1 (LICENSE-MIT); Rust: serde_json 1.0.157 (LICENSE-MIT); Rust: serde_repr 0.1.21 (LICENSE-MIT); Rust: servo_arc 0.4.3 (LICENSE-MIT); Rust: syn 1.0.109 (LICENSE-MIT); Rust: syn 2.0.119 (LICENSE-MIT); Rust: syn 3.0.5 (LICENSE-MIT); Rust: system-deps 6.2.2 (LICENSE-MIT); Rust: thiserror 1.0.69 (LICENSE-MIT); Rust: thiserror 2.0.20 (LICENSE-MIT); Rust: thiserror-impl 1.0.69 (LICENSE-MIT); Rust: thiserror-impl 2.0.20 (LICENSE-MIT); Rust: typeid 1.0.3 (LICENSE-MIT); Rust: unicode-ident 1.0.24 (LICENSE-MIT); Rust: x11 2.21.0 (LICENSE-MIT); Rust: x11-dl 2.21.0 (LICENSE-MIT); Rust: zmij 1.0.23 (LICENSE-MIT)
 
 ~~~~text
 Permission is hereby granted, free of charge, to any
@@ -2525,7 +2525,7 @@ limitations under the License.
 
 ### Notice 32 — SHA-256 `2773e20df8f4c52a026b5b578c7f2457341f5aa3fb6612fd87e1d2e1bd8f48ad`
 
-Packages: Rust: cookie 0.18.2 (LICENSE-APACHE)
+Packages: Rust: cookie 0.18.4 (LICENSE-APACHE)
 
 ~~~~text
                               Apache License
@@ -4959,7 +4959,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### Notice 73 — SHA-256 `62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a`
 
-Packages: Rust: anyhow 1.0.104 (LICENSE-APACHE); Rust: dtoa 1.0.11 (LICENSE-APACHE); Rust: dyn-clone 1.0.20 (LICENSE-APACHE); Rust: erased-serde 0.4.10 (LICENSE-APACHE); Rust: evdev 0.13.2 (LICENSE-APACHE); Rust: itoa 1.0.18 (LICENSE-APACHE); Rust: libc 0.2.189 (LICENSE-APACHE); Rust: proc-macro2 1.0.107 (LICENSE-APACHE); Rust: quote 1.0.47 (LICENSE-APACHE); Rust: ref-cast 1.0.27 (LICENSE-APACHE); Rust: ref-cast-impl 1.0.27 (LICENSE-APACHE); Rust: semver 1.0.28 (LICENSE-APACHE); Rust: serde 1.0.229 (LICENSE-APACHE); Rust: serde-untagged 0.1.9 (LICENSE-APACHE); Rust: serde_core 1.0.229 (LICENSE-APACHE); Rust: serde_derive 1.0.229 (LICENSE-APACHE); Rust: serde_derive_internals 0.29.1 (LICENSE-APACHE); Rust: serde_json 1.0.151 (LICENSE-APACHE); Rust: serde_repr 0.1.21 (LICENSE-APACHE); Rust: syn 2.0.119 (LICENSE-APACHE); Rust: syn 3.0.5 (LICENSE-APACHE); Rust: thiserror 1.0.69 (LICENSE-APACHE); Rust: thiserror 2.0.20 (LICENSE-APACHE); Rust: thiserror-impl 1.0.69 (LICENSE-APACHE); Rust: thiserror-impl 2.0.20 (LICENSE-APACHE); Rust: typeid 1.0.3 (LICENSE-APACHE); Rust: unicode-ident 1.0.24 (LICENSE-APACHE)
+Packages: Rust: anyhow 1.0.104 (LICENSE-APACHE); Rust: dtoa 1.0.11 (LICENSE-APACHE); Rust: dyn-clone 1.0.20 (LICENSE-APACHE); Rust: erased-serde 0.4.10 (LICENSE-APACHE); Rust: evdev 0.13.2 (LICENSE-APACHE); Rust: itoa 1.0.18 (LICENSE-APACHE); Rust: libc 0.2.189 (LICENSE-APACHE); Rust: proc-macro2 1.0.107 (LICENSE-APACHE); Rust: quote 1.0.47 (LICENSE-APACHE); Rust: ref-cast 1.0.27 (LICENSE-APACHE); Rust: ref-cast-impl 1.0.27 (LICENSE-APACHE); Rust: semver 1.0.28 (LICENSE-APACHE); Rust: serde 1.0.230 (LICENSE-APACHE); Rust: serde-untagged 0.1.9 (LICENSE-APACHE); Rust: serde_core 1.0.230 (LICENSE-APACHE); Rust: serde_derive 1.0.230 (LICENSE-APACHE); Rust: serde_derive_internals 0.29.1 (LICENSE-APACHE); Rust: serde_json 1.0.157 (LICENSE-APACHE); Rust: serde_repr 0.1.21 (LICENSE-APACHE); Rust: syn 2.0.119 (LICENSE-APACHE); Rust: syn 3.0.5 (LICENSE-APACHE); Rust: thiserror 1.0.69 (LICENSE-APACHE); Rust: thiserror 2.0.20 (LICENSE-APACHE); Rust: thiserror-impl 1.0.69 (LICENSE-APACHE); Rust: thiserror-impl 2.0.20 (LICENSE-APACHE); Rust: typeid 1.0.3 (LICENSE-APACHE); Rust: unicode-ident 1.0.24 (LICENSE-APACHE)
 
 ~~~~text
                               Apache License
@@ -8445,7 +8445,7 @@ express Statement of Purpose.
 
 ### Notice 116 — SHA-256 `a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2`
 
-Packages: Rust: autocfg 1.5.1 (LICENSE-APACHE); Rust: base64 0.23.1 (LICENSE-APACHE); Rust: bitflags 1.3.2 (LICENSE-APACHE); Rust: bitflags 2.13.1 (LICENSE-APACHE); Rust: bs58 0.5.1 (LICENSE-APACHE); Rust: camino 1.2.5 (LICENSE-APACHE); Rust: cc 1.4.5 (LICENSE-APACHE); Rust: cfg-if 1.0.4 (LICENSE-APACHE); Rust: crossbeam-channel 0.5.17 (LICENSE-APACHE); Rust: crossbeam-utils 0.8.23 (LICENSE-APACHE); Rust: displaydoc 0.2.7 (LICENSE-APACHE); Rust: equivalent 1.0.2 (LICENSE-APACHE); Rust: fastrand 2.5.0 (LICENSE-APACHE); Rust: find-msvc-tools 0.1.12 (LICENSE-APACHE); Rust: flate2 1.1.10 (LICENSE-APACHE); Rust: fnv 1.0.7 (LICENSE-APACHE); Rust: form_urlencoded 1.2.2 (LICENSE-APACHE); Rust: glob 0.3.4 (LICENSE-APACHE); Rust: hashbrown 0.12.3 (LICENSE-APACHE); Rust: hashbrown 0.17.1 (LICENSE-APACHE); Rust: heck 0.4.1 (LICENSE-APACHE); Rust: heck 0.5.0 (LICENSE-APACHE); Rust: html5ever 0.39.0 (LICENSE-APACHE); Rust: idna 1.1.0 (LICENSE-APACHE); Rust: idna_adapter 1.2.2 (LICENSE-APACHE); Rust: indexmap 1.9.3 (LICENSE-APACHE); Rust: indexmap 2.14.2 (LICENSE-APACHE); Rust: libappindicator 0.9.0 (LICENSE-APACHE); Rust: lock_api 0.4.14 (LICENSE-APACHE); Rust: log 0.4.34 (LICENSE-APACHE); Rust: markup5ever 0.39.0 (LICENSE-APACHE); Rust: mime 0.3.17 (LICENSE-APACHE); Rust: muda 0.20.0 (LICENSE-APACHE); Rust: num-traits 0.2.19 (LICENSE-APACHE); Rust: once_cell 1.21.4 (LICENSE-APACHE); Rust: parking_lot 0.12.5 (LICENSE-APACHE); Rust: parking_lot_core 0.9.12 (LICENSE-APACHE); Rust: percent-encoding 2.3.2 (LICENSE-APACHE); Rust: pkg-config 0.3.34 (LICENSE-APACHE); Rust: png 0.18.1 (LICENSE-APACHE); Rust: regex 1.13.1 (LICENSE-APACHE); Rust: regex-automata 0.4.18 (LICENSE-APACHE); Rust: regex-syntax 0.8.11 (LICENSE-APACHE); Rust: rustc_version 0.4.1 (LICENSE-APACHE); Rust: scopeguard 1.2.0 (LICENSE-APACHE); Rust: serde_with 3.23.0 (LICENSE-APACHE); Rust: serde_with_macros 3.23.0 (LICENSE-APACHE); Rust: servo_arc 0.4.3 (LICENSE-APACHE); Rust: smallvec 1.16.0 (LICENSE-APACHE); Rust: socket2 0.6.5 (LICENSE-APACHE); Rust: stable_deref_trait 1.2.1 (LICENSE-APACHE); Rust: string_cache 0.9.0 (LICENSE-APACHE); Rust: string_cache_codegen 0.6.1 (LICENSE-APACHE); Rust: syn 1.0.109 (LICENSE-APACHE); Rust: system-deps 6.2.2 (LICENSE-APACHE); Rust: tendril 0.5.1 (LICENSE-APACHE); Rust: toml_datetime 0.6.3 (LICENSE-APACHE); Rust: tray-icon 0.25.1 (LICENSE-APACHE); Rust: url 2.5.8 (LICENSE-APACHE); Rust: uuid 1.26.0 (LICENSE-APACHE); Rust: version_check 0.9.5 (LICENSE-APACHE); Rust: web_atoms 0.2.6 (LICENSE-APACHE); Rust: wry 0.57.0 (LICENSE-APACHE)
+Packages: Rust: autocfg 1.5.1 (LICENSE-APACHE); Rust: base64 0.23.1 (LICENSE-APACHE); Rust: bitflags 1.3.2 (LICENSE-APACHE); Rust: bitflags 2.13.1 (LICENSE-APACHE); Rust: bs58 0.5.1 (LICENSE-APACHE); Rust: camino 1.2.5 (LICENSE-APACHE); Rust: cc 1.4.5 (LICENSE-APACHE); Rust: cfg-if 1.0.4 (LICENSE-APACHE); Rust: crossbeam-channel 0.5.17 (LICENSE-APACHE); Rust: crossbeam-utils 0.8.23 (LICENSE-APACHE); Rust: displaydoc 0.2.7 (LICENSE-APACHE); Rust: equivalent 1.0.2 (LICENSE-APACHE); Rust: fastrand 2.5.0 (LICENSE-APACHE); Rust: find-msvc-tools 0.1.12 (LICENSE-APACHE); Rust: flate2 1.1.10 (LICENSE-APACHE); Rust: fnv 1.0.7 (LICENSE-APACHE); Rust: form_urlencoded 1.2.3 (LICENSE-APACHE); Rust: glob 0.3.4 (LICENSE-APACHE); Rust: hashbrown 0.12.3 (LICENSE-APACHE); Rust: hashbrown 0.17.1 (LICENSE-APACHE); Rust: heck 0.4.1 (LICENSE-APACHE); Rust: heck 0.5.0 (LICENSE-APACHE); Rust: html5ever 0.39.0 (LICENSE-APACHE); Rust: idna 1.1.0 (LICENSE-APACHE); Rust: idna_adapter 1.2.2 (LICENSE-APACHE); Rust: indexmap 1.9.3 (LICENSE-APACHE); Rust: indexmap 2.14.2 (LICENSE-APACHE); Rust: libappindicator 0.9.0 (LICENSE-APACHE); Rust: lock_api 0.4.14 (LICENSE-APACHE); Rust: log 0.4.34 (LICENSE-APACHE); Rust: markup5ever 0.39.0 (LICENSE-APACHE); Rust: mime 0.3.17 (LICENSE-APACHE); Rust: muda 0.20.0 (LICENSE-APACHE); Rust: num-traits 0.2.19 (LICENSE-APACHE); Rust: once_cell 1.21.4 (LICENSE-APACHE); Rust: parking_lot 0.12.5 (LICENSE-APACHE); Rust: parking_lot_core 0.9.12 (LICENSE-APACHE); Rust: percent-encoding 2.3.2 (LICENSE-APACHE); Rust: pkg-config 0.3.34 (LICENSE-APACHE); Rust: png 0.18.1 (LICENSE-APACHE); Rust: regex 1.13.1 (LICENSE-APACHE); Rust: regex-automata 0.4.18 (LICENSE-APACHE); Rust: regex-syntax 0.8.11 (LICENSE-APACHE); Rust: rustc_version 0.4.1 (LICENSE-APACHE); Rust: scopeguard 1.2.0 (LICENSE-APACHE); Rust: serde_with 3.23.0 (LICENSE-APACHE); Rust: serde_with_macros 3.23.0 (LICENSE-APACHE); Rust: servo_arc 0.4.3 (LICENSE-APACHE); Rust: smallvec 1.16.0 (LICENSE-APACHE); Rust: socket2 0.6.5 (LICENSE-APACHE); Rust: stable_deref_trait 1.2.1 (LICENSE-APACHE); Rust: string_cache 0.9.0 (LICENSE-APACHE); Rust: string_cache_codegen 0.6.1 (LICENSE-APACHE); Rust: syn 1.0.109 (LICENSE-APACHE); Rust: system-deps 6.2.2 (LICENSE-APACHE); Rust: tendril 0.5.1 (LICENSE-APACHE); Rust: toml_datetime 0.6.3 (LICENSE-APACHE); Rust: tray-icon 0.25.1 (LICENSE-APACHE); Rust: url 2.5.9 (LICENSE-APACHE); Rust: uuid 1.26.0 (LICENSE-APACHE); Rust: version_check 0.9.5 (LICENSE-APACHE); Rust: web_atoms 0.2.6 (LICENSE-APACHE); Rust: wry 0.57.0 (LICENSE-APACHE)
 
 ~~~~text
                               Apache License
@@ -10211,7 +10211,7 @@ THIS SOFTWARE.
 
 ### Notice 128 — SHA-256 `b38f11f6096706e6de553dabe2a7ed142d59b6fa8c97e290c67496154745cdd5`
 
-Packages: Rust: idna 1.1.0 (LICENSE-MIT); Rust: percent-encoding 2.3.2 (LICENSE-MIT); Rust: url 2.5.8 (LICENSE-MIT)
+Packages: Rust: idna 1.1.0 (LICENSE-MIT); Rust: percent-encoding 2.3.2 (LICENSE-MIT); Rust: url 2.5.9 (LICENSE-MIT)
 
 ~~~~text
 Copyright (c) 2013-2025 The rust-url developers
@@ -12591,7 +12591,7 @@ THE SOFTWARE.
 
 ### Notice 169 — SHA-256 `f28420c1906af38be726cd7842798f0194b27c41d6051c0d1e9ee348b8a4a0ea`
 
-Packages: Rust: cookie 0.18.2 (LICENSE-MIT)
+Packages: Rust: cookie 0.18.4 (LICENSE-MIT)
 
 ~~~~text
 Copyright (c) 2017 Sergio Benitez
