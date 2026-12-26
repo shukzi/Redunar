@@ -165,8 +165,9 @@ tools/validate.sh release # also compatibility build and package/release gate
 ```
 
 Dependencies must already be available; Cargo validation is locked and offline.
-Dependency updates are deliberate changes: locked builds do not check for newer
-releases. For Tauri updates, compare the official stable Rust and JavaScript
+CI runs [online advisory checks](SECURITY.md#dependency-advisories) during
+setup. Dependency updates are deliberate changes. Locked builds do not check
+for newer releases. For Tauri updates, compare the official stable Rust and JavaScript
 releases, update the native manifest and both lockfiles, regenerate the license
 inventory, and retain a known-good build for comparison. Validate the actual
 native window, playback and cleanup in addition to the frontend. Rendering

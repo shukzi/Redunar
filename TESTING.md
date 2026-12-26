@@ -48,6 +48,20 @@ cargo test --locked --offline --release -p redunar-capture-vulkan -p redunar-cap
 These measurements do not establish live-game overhead or hardware sampling
 latency. Run them separately from ordinary validation to avoid timing contention.
 
+## Dependency checks
+
+The [advisory checks](SECURITY.md#dependency-advisories) run during CI setup.
+They require network access and remain separate from the offline validation
+commands. To repeat them with network access, use the tool versions in
+[CI setup](.github/actions/setup/action.yml) and run
+`python3 tools/check-advisories.py` from the repository root. Cargo-deny
+fetches advisory data. npm sends dependency names and versions to the
+configured registry. The command does not apply updates.
+
+The offline Python suite checks known affected versions, the vendored GLib
+patch and scanner failure handling. Fixture results do not establish the
+current advisory status of the locked packages.
+
 ## Integration checks
 
 After `tools/validate.sh full` finishes, run the same integration checks as

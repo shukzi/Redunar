@@ -47,11 +47,15 @@ class DependencySecurityTests(unittest.TestCase):
 
     def test_tauri_and_tokio_locks_exclude_known_affected_releases(self):
         lock = tomllib.loads((TAURI / "Cargo.lock").read_text())
-        versions = {p["name"]: p["version"] for p in lock["package"]}
-        numeric = lambda value: tuple(int(part) for part in value.split("."))
-        self.assertGreaterEqual(numeric(versions["tauri"]), (2, 12, 5))
-        self.assertGreaterEqual(numeric(versions["tokio"]), (1, 53, 3))
-        self.assertNotEqual(versions["tokio"], "1.54.0")
+        # Multiple versions can coexist in one graph. Check every locked copy.
+        for name, minimum in (("tauri", (2, 12, 5)), ("tokio", (1, 53, 3))):
+            versions = [p["version"] for p in lock["package"] if p["name"] == name]
+            self.assertTrue(versions, name)
+            for version in versions:
+                with self.subTest(package=name, version=version):
+                    self.assertGreaterEqual(tuple(map(int, version.split("."))), minimum)
+                    if name == "tokio":
+                        self.assertNotEqual(version, "1.54.0")
 
     def test_frontend_lock_excludes_affected_tooling(self):
         packages = json.loads((TAURI.parent / "package-lock.json").read_text())["packages"]

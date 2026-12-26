@@ -55,6 +55,10 @@ and does not replace checking the selected package's resources and permissions.
 
 ## GitHub workflow
 
+The setup action from the selected tag must report successful
+[dependency checks](../SECURITY.md#dependency-advisories) before qualification
+can proceed. Older tags lack this result.
+
 The workflow is manual. `publish=false` qualifies and retains an unsigned
 candidate and reports as Actions artifacts without creating a GitHub release.
 This uploads source-derived artifacts and logs. `publish=true` first performs

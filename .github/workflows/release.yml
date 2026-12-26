@@ -46,6 +46,12 @@ jobs:
           tools/check-release-inputs.sh "$RELEASE_TAG"
           printf 'commit=%s\n' "$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - uses: ./.github/actions/setup
+        id: setup
+      - name: Require advisory checks from the tagged setup
+        if: steps.setup.outputs.advisories != 'success'
+        run: |
+          echo 'This tag did not complete dependency advisory checks. Qualify a new version.' >&2
+          exit 1
       # The workflow runs from main even when checkout uses an older release tag.
       # Provision gate tools here so the immutable candidate stays unchanged.
       - name: Install and check release verification tools
