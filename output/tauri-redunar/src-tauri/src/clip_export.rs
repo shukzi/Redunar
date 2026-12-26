@@ -61,6 +61,35 @@ impl ExportJob {
         }
     }
 
+    // Serialize cancellation with the handoff to the atomic store. Once the
+    // store owns the copy, cancellation can no longer prevent publication.
+    fn begin_save(&self, bytes: u64) -> Result<(), String> {
+        let mut output = self
+            .output
+            .lock()
+            .map_err(|_| "Clip export is unavailable")?;
+        if self.cancelled.load(Ordering::Acquire) {
+            return Err("Clip export was cancelled".into());
+        }
+        *output = ExportOutput {
+            phase: ExportPhase::Saving,
+            bytes: Some(bytes),
+        };
+        Ok(())
+    }
+
+    fn cancel(&self) -> Result<(), String> {
+        let output = self
+            .output
+            .lock()
+            .map_err(|_| "Clip export is unavailable")?;
+        if matches!(output.phase, ExportPhase::Saving) {
+            return Err("The clip is already being saved".into());
+        }
+        self.cancelled.store(true, Ordering::Release);
+        Ok(())
+    }
+
     fn status(&self) -> ClipExportStatus {
         let output = self.output.lock().map(|output| *output).unwrap_or_default();
         ClipExportStatus {
@@ -131,7 +160,7 @@ impl ClipExports {
     pub fn shutdown(&self) {
         if let Ok(active) = self.0.lock() {
             if let Some(export) = active.as_ref() {
-                export.job.cancelled.store(true, Ordering::Release);
+                let _ = export.job.cancel();
             }
         }
     }
@@ -167,8 +196,7 @@ pub fn clip_export_status(exports: tauri::State<'_, ClipExports>) -> ClipExportS
 pub fn cancel_clip_export(exports: tauri::State<'_, ClipExports>) -> Result<(), String> {
     let active = exports.0.lock().map_err(|_| "Clip export is unavailable")?;
     let export = active.as_ref().ok_or("No clip export is running")?;
-    export.job.cancelled.store(true, Ordering::Release);
-    Ok(())
+    export.job.cancel()
 }
 
 #[tauri::command]
@@ -275,13 +303,26 @@ impl ExportRequest {
     }
 }
 
-fn export_clip(
+fn duration_matches(duration_seconds: f64, actual_duration: f64, compression: bool) -> bool {
+    // A fixed muxing allowance can exceed the entire selection on short cuts.
+    let allowance = if compression {
+        f64::INFINITY
+    } else {
+        duration_seconds / 4.0
+    };
+    let minimum_expected = (duration_seconds - allowance.min(0.35)).max(MINIMUM_TRIM_SECONDS * 0.5);
+    // Both FFmpeg arguments and probe results have microsecond precision.
+    let tolerance = 0.000_000_5;
+    actual_duration + tolerance >= minimum_expected
+        && actual_duration <= duration_seconds + (2.0 * allowance).min(0.75) + tolerance
+}
+
+fn render_checked(
     source: File,
     source_bytes: u64,
-    source_game_name: Option<String>,
-    request: ExportRequest,
+    request: &ExportRequest,
     job: &ExportJob,
-) -> Result<ExportedClip, String> {
+) -> Result<(TemporaryExport, u64, u64, f64), String> {
     let started = Instant::now();
     let info = encoding::probe(&source, job, started)?;
     let (start_seconds, duration_seconds) = request.encoding_range(info.duration)?;
@@ -320,10 +361,13 @@ fn export_clip(
     if job.cancelled.load(Ordering::Acquire) {
         return Err("Clip export was cancelled".into());
     }
-    let minimum_expected = (duration_seconds - 0.35).max(MINIMUM_TRIM_SECONDS * 0.5);
-    if actual_duration < minimum_expected || actual_duration > duration_seconds + 0.75 {
+    if !duration_matches(
+        duration_seconds,
+        actual_duration,
+        request.options.compression,
+    ) {
         return Err(format!(
-            "The exported clip duration was unexpected ({actual_duration:.2}s instead of {duration_seconds:.2}s)"
+            "The exported clip duration was unexpected ({actual_duration:.2}s instead of {duration_seconds:.2}s). Try a longer range."
         ));
     }
     let bytes = temporary
@@ -339,16 +383,28 @@ fn export_clip(
     if bytes > output_limit {
         return Err("The exported clip exceeded its maximum file size".into());
     }
+    Ok((temporary, bytes, output_limit, actual_duration))
+}
+
+fn export_clip(
+    source: File,
+    source_bytes: u64,
+    source_game_name: Option<String>,
+    request: ExportRequest,
+    job: &ExportJob,
+) -> Result<ExportedClip, String> {
+    let (temporary, bytes, output_limit, actual_duration) =
+        render_checked(source, source_bytes, &request, job)?;
     let store = crate::backend::service()
         .prepare_replay_store()
         .map_err(|error| error.to_string())?
         .with_readable_names(source_game_name.as_deref());
-    job.set_output(ExportPhase::Saving, Some(bytes));
     store
         .ensure_free_space_for_export(bytes)
         .map_err(|error| error.to_string())?;
     let mut rendered = File::open(&temporary.path)
         .map_err(|error| format!("The trimmed clip could not be reopened: {error}"))?;
+    job.begin_save(bytes)?;
     let saved = store
         .save_export_preserving_existing_with_limit(
             &mut rendered,
@@ -518,6 +574,27 @@ mod tests {
             assert!(validate_trim_range(start, end).is_err());
         }
         assert_eq!(validate_trim_range(1.0, 2.5).unwrap(), 1.5);
+    }
+
+    #[test]
+    fn duration_limits_include_exact_boundaries_after_subtraction() {
+        for duration in [4.1 - 3.9, 4.2 - 4.0] {
+            assert!(duration_matches(duration, 0.15, false));
+            assert!(duration_matches(duration, 0.30, false));
+            assert!(!duration_matches(duration, 0.149999, false));
+            assert!(!duration_matches(duration, 0.300001, false));
+        }
+    }
+
+    #[test]
+    fn cancellation_and_saving_are_mutually_exclusive() {
+        let job = ExportJob::default();
+        job.cancel().unwrap();
+        assert!(job.begin_save(25).is_err());
+        let job = ExportJob::default();
+        job.begin_save(25).unwrap();
+        assert!(job.cancel().is_err());
+        assert!(!job.cancelled.load(Ordering::Acquire));
     }
 
     #[test]

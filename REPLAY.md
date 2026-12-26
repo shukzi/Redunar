@@ -140,6 +140,13 @@ Export supports MKV/MP4, cancellation, bounded size limits, free-space checks,
 and atomic destination creation. The minimum selection is 100 ms anywhere
 in the clip. The export dialog shows fractional seconds to millisecond
 precision and passes the original endpoints to the native exporter.
+The encoder keeps video frames from the start up to but excluding the end.
+Frame holds and container timing can change the output duration. Redunar
+rejects selections with an empty output stream or a shortfall above
+25% (at most 350 ms). The last frame can extend the selection by up to
+50% (at most 750 ms). Whole-clip compression uses only the fixed duration
+limits. Cancellation stops the export until saving begins.
+Try a longer selection if the recording has widely spaced frames.
 If an export fails, the original clip remains
 intact. Redunar cleans up only its own temporary files.
 

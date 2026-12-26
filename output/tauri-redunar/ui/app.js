@@ -1244,9 +1244,16 @@ async function performToggle(input,action) {
   if(focused&&input.isConnected&&!input.disabled&&document.activeElement===document.body)input.focus({preventScroll:true});
  }
 }
+function markExportSaving(state) {
+ clearTimeout(state.timer);state.timer=null;state.saving=true;
+ const button=$('[data-export-cancel]');
+ if(button){button.disabled=true;button.textContent='Saving…';}
+ const feedback=$('#dialog-error');feedback.hidden=true;feedback.textContent='';
+ const output=$('#clip-export-output');if(output)output.textContent='Saving clip';
+}
 async function cancelClipExport(generation=exportGeneration) {
  const state=exportCancellation;
- if(!exporting||generation!==exportGeneration||!state||state.pending||state.sent)return;
+ if(!exporting||generation!==exportGeneration||!state||state.saving||state.pending||state.sent)return;
  clearTimeout(state.timer);state.timer=null;
  state.pending=true;
  const button=$('[data-export-cancel]'),feedback=$('#dialog-error');
@@ -1259,6 +1266,9 @@ async function cancelClipExport(generation=exportGeneration) {
   state.sent=true;
  } catch(error) {
   if(!exporting||generation!==exportGeneration)return;
+  if(state.saving||message(error)==='The clip is already being saved'){
+   markExportSaving(state);return;
+  }
   if(message(error)==='No clip export is running') {
    // The native async command may not have been polled/admitted yet. Retain
    // this intent without depending on status, and never retry into another job.
@@ -1281,24 +1291,29 @@ async function pollClipExport(generation) {
  try {
   const status=await call('clip_export_status');
   if(!exporting||generation!==exportGeneration)return;
+  if(exportCancellation.saving&&status.phase!=='saving')return;
+  if(status.phase==='saving')markExportSaving(exportCancellation);
   const progress=clamp(Number(status.progress)||0,0,100),bar=$('#clip-export-progress'),label=$('#clip-export-percent');
   if(bar)bar.value=progress;if(label)label.textContent=`${Math.round(progress)}%`;
   const output=$('#clip-export-output');if(output)output.textContent=clipExportProgressLabel(status);
  } catch {
-  if(exporting&&generation===exportGeneration){const output=$('#clip-export-output');if(output)output.textContent='Export status unavailable. You can still cancel.';}
+  if(exporting&&generation===exportGeneration){const output=$('#clip-export-output');if(output)output.textContent=exportCancellation.saving?'Saving clip':'Export status unavailable. You can still cancel.';}
  }
  if(exporting&&generation===exportGeneration)exportPollTimer=setTimeout(()=>pollClipExport(generation),250);
 }
 async function runClipExport(request,destination) {
  if(exporting||busy)return;
  const {fileName,start,end,outputName,automaticName,options}=request;
- exporting=true;exportCancellation={pending:false,sent:false,timer:null};busy=true;updatePlayerUi();showExportProgress(request);
+ exporting=true;exportCancellation={saving:false,pending:false,sent:false,timer:null};busy=true;updatePlayerUi();showExportProgress(request);
  const generation=++exportGeneration;
  try {
   // Dispatch the native export before any poll or subsequent Cancel gesture.
   const pendingExport=call('export_replay_clip',{fileName,startSeconds:start,endSeconds:end,outputName,automaticName,options});
   pollClipExport(generation);
   const result=await pendingExport;
+  // Retire outstanding polls and admission retries before refreshing the list.
+  ++exportGeneration;clearTimeout(exportPollTimer);markExportSaving(exportCancellation);
+  $('#clip-export-output').textContent='Refreshing clips…';
   await reloaders['reload-clips']();selectedClip=result.file_name;
   $('#dialog').close();render();modal(options.compression?'Clip compressed':'Clip exported',exportCompleteContent({fileName:result.file_name,destination:result.destination||destination,duration:preciseTime(result.duration_seconds),size:`${(result.bytes/1000000).toFixed(2)} MB`}),'success');
  } catch(error) {

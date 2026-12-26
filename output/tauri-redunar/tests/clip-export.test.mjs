@@ -283,3 +283,17 @@ test('the source duration allowance uses the original end of a minimum trim',()=
  assert.equal(readClipExportRequest(mountedForm(selection)).end,.235);
  assert.throws(()=>readClipExportRequest(mountedForm({...selection,end:.235001})),/valid clip range/);
 });
+
+test('compression estimates keep the same size steps at different offsets',()=>{
+ for(const sourceBytes of [10000000,100000000]){
+  const plan=(start,bytes=sourceBytes)=>compressionSizePlan({sourceBytes:bytes,sourceDuration:10,start,end:start+.1});
+  assert.deepEqual(plan(4),plan(0));
+  assert.equal(plan(4).limitMb,sourceBytes===10000000?.1:.5);
+  assert.equal(plan(4,sourceBytes-100).maxMb,sourceBytes/100000000-.1);
+  assert.equal(plan(4,sourceBytes+100).maxMb,sourceBytes/100000000);
+ }
+ const late={sourceDuration:10800,start:10799.9,end:10800};
+ assert.equal(compressionSizePlan({...late,sourceBytes:10799999999}).available,false);
+ assert.equal(compressionSizePlan({...late,sourceBytes:10800000000}).available,true);
+ assert.equal(compressionSizePlan({sourceBytes:99999,compression:true}).available,false);
+});

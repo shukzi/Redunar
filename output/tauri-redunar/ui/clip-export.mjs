@@ -28,7 +28,18 @@ export function normalizeExportOptions({outputFormat='mp4',maxSizeMb=null,compre
 export function compressionSizePlan({sourceBytes=null,sourceDuration=null,start=0,end=0,compression=false,maxSizeMb=null}={}) {
  const measured=typeof sourceBytes==='number'&&Number.isFinite(sourceBytes)&&sourceBytes>0;
  const range=Number.isFinite(sourceDuration)&&sourceDuration>0&&Number.isFinite(start)&&Number.isFinite(end)&&start>=0&&end>start&&end<=sourceDuration+.05;
- const baselineBytes=measured&&(compression||range)?sourceBytes*(compression?1:Math.min(1,(end-start)/sourceDuration)):null;
+ // Subtract exact microsecond endpoints as integers when possible. Rounding
+ // the byte estimate instead can promote a genuinely smaller source.
+ const micros=seconds=>Math.round(seconds*1e6);
+ const exact=seconds=>Number.isSafeInteger(micros(seconds))
+  &&Math.abs(micros(seconds)/1e6-seconds)<=2*Number.EPSILON*seconds;
+ let baselineBytes=null;
+ if(measured&&compression)baselineBytes=sourceBytes;
+ else if(measured&&range){
+  const [first,last,total]=[start,end,sourceDuration].every(exact)
+   ?[start,end,sourceDuration].map(micros):[start,end,sourceDuration];
+  baselineBytes=Math.min(sourceBytes,sourceBytes*(last-first)/total);
+ }
  // Round down to the control's tenth-MB step, so its maximum cannot exceed
  // either the source/selection baseline or the encoder's existing ceiling.
  const maxMb=baselineBytes===null?null:Math.min(500,Math.floor(baselineBytes/100000)/10);
