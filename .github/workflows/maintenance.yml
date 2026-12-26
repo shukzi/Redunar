@@ -1,0 +1,51 @@
+name: Weekly maintenance
+on:
+  schedule:
+    - cron: '17 4 * * 1'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  advisories:
+    name: Audit locked dependencies
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          mode: advisories
+  extended:
+    name: ${{ matrix.check }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [webkit, performance]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Run every WebKit suite
+        if: matrix.check == 'webkit'
+        run: |
+          sudo apt-get install --yes python3-gi python3-gi-cairo gir1.2-gtk-3.0 \
+            gir1.2-webkit2-4.1 libgtk-3-bin gstreamer1.0-plugins-good \
+            gstreamer1.0-plugins-bad gstreamer1.0-libav xvfb libxtst6
+          npm --prefix output/tauri-redunar run build
+          /usr/bin/python3 tools/test-ui.py --group generic --group media --group pointer
+      - name: Measure CPU latency and exercise replay storage stalls
+        if: matrix.check == 'performance'
+        run: python3 tools/test-performance.py
+      - name: Retain reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: maintenance-${{ matrix.check }}-${{ github.run_id }}
+          path: .redunar-build/reports/
+          include-hidden-files: true
+          retention-days: 30

@@ -28,7 +28,7 @@ class IntegrationTests(unittest.TestCase):
 
     def test_missing_software_driver_stops_before_cargo(self):
         self.manifest.unlink()
-        with patch.object(subprocess, 'run') as cargo, self.assertRaisesRegex(RuntimeError, 'Lavapipe'):
+        with patch.object(RUNNER, 'run_owned') as cargo, self.assertRaisesRegex(RuntimeError, 'Lavapipe'):
             RUNNER.run_cases('redunar-capture-vulkan', (), '/tmp')
         cargo.assert_not_called()
 
@@ -50,15 +50,15 @@ class IntegrationTests(unittest.TestCase):
             output = ''.join(f'test {name} ... ok\n' for name in names)
             return subprocess.CompletedProcess(command, 0, stdout=output)
 
-        def webkit(command, **kwargs):
-            self.assertEqual(command[1:], ['tools/test-ui.py', '--integration'])
+        def webkit(executable, command):
+            self.assertEqual(command[1:], [str(RUNNER.ROOT/'tools/test-ui.py'), '--integration'])
             with (RUNNER.BUILD / 'validation.lock').open('a') as lock:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             return 2
 
         with tempfile.TemporaryDirectory() as root, patch.object(RUNNER, 'BUILD', Path(root)), \
-                patch.object(subprocess, 'run', side_effect=cargo) as run, \
-                patch.object(subprocess, 'call', side_effect=webkit), redirect_stdout(io.StringIO()):
+                patch.object(RUNNER, 'run_owned', side_effect=cargo) as run, \
+                patch.object(os, 'execv', side_effect=webkit), redirect_stdout(io.StringIO()):
             self.assertEqual(RUNNER.main(), 2)
             self.assertEqual(run.call_count, 2)
             self.assertEqual(len({name for names in RUNNER.CASES.values() for name in names}), 8)
@@ -69,8 +69,8 @@ class IntegrationTests(unittest.TestCase):
             output = subprocess.CompletedProcess([], code, stdout=f'test {name} ... ok\n' * count)
             with self.subTest(count=count, code=code), tempfile.TemporaryDirectory() as root, \
                     patch.object(RUNNER, 'BUILD', Path(root)), \
-                    patch.object(subprocess, 'run', return_value=output), \
-                    patch.object(subprocess, 'call') as webkit, redirect_stdout(io.StringIO()):
+                    patch.object(RUNNER, 'run_owned', return_value=output), \
+                    patch.object(os, 'execv') as webkit, redirect_stdout(io.StringIO()):
                 with self.assertRaises((RuntimeError, subprocess.CalledProcessError)):
                     RUNNER.main()
                 webkit.assert_not_called()

@@ -2,12 +2,15 @@
 import fcntl
 import os
 from pathlib import Path
+import runpy
+import signal
 import subprocess
 import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 BUILD = ROOT / '.redunar-build'
+run_owned = runpy.run_path(str(ROOT/'tools/validation-process.py'))['run_owned']
 
 # Never select all ignored tests. Other fixtures require a game, GPU or long run.
 CASES = {
@@ -42,9 +45,11 @@ def run_cases(package, names, temporary):
         # Older loaders read VK_ICD_FILENAMES. Keep both overrides local to this run.
         env.pop('VK_ADD_DRIVER_FILES', None)
         env['VK_DRIVER_FILES'] = env['VK_ICD_FILENAMES'] = str(manifest.absolute())
-    result = subprocess.run(command, cwd=ROOT, env=env,
-                            stdout=subprocess.PIPE, text=True)
+    print(f'Starting native integration tests for {package}', flush=True)
+    result = run_owned(command, cwd=ROOT, env=env, stdout=subprocess.PIPE, text=True)
     print(result.stdout, flush=True)
+    if result.returncode < 0:
+        raise RuntimeError(f'{package} terminated by signal {-result.returncode}')
     result.check_returncode()
     # libtest succeeds when a renamed filter selects zero tests.
     lines = result.stdout.splitlines()
@@ -65,11 +70,19 @@ def main():
             for package, names in CASES.items():
                 run_cases(package, names, temporary)
     # The UI runner acquires its own validation lock and checks the build hashes.
-    return subprocess.call([sys.executable, 'tools/test-ui.py', '--integration'], cwd=ROOT)
+    # Hand signals directly to the runner that owns the display and suite.
+    print('Starting WebKit integration tests', flush=True)
+    return os.execv(sys.executable, [sys.executable, str(ROOT/'tools/test-ui.py'), '--integration'])
 
 
 if __name__ == '__main__':
+    def interrupt(signum, _frame):
+        raise KeyboardInterrupt(signal.Signals(signum).name)
+
+    signal.signal(signal.SIGTERM, interrupt)
     try:
         sys.exit(main())
+    except KeyboardInterrupt as error:
+        sys.exit(f'Native integration runner interrupted by {error or "SIGINT"}')
     except (OSError, RuntimeError, subprocess.CalledProcessError) as error:
         sys.exit(f'Integration checks failed. {error}')

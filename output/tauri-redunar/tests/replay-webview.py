@@ -135,7 +135,11 @@ with tempfile.TemporaryDirectory(prefix="redunar-replay-ui-") as temporary:
       if(command==='global_settings')throw new Error('Unused profile fixture');
       return {};
     }};
-    window.check=(condition,message)=>{if(!condition)throw new Error(message)};
+    window.replayChecks=[];
+    window.check=(condition,message)=>{
+      if(!condition)throw new Error(message);
+      replayChecks.push(message||'No uncaught bridge errors');
+    };
     """.replace("JPEG", json.dumps(jpeg))
     manager.add_script(WebKit2.UserScript.new(setup, WebKit2.UserContentInjectedFrames.TOP_FRAME, WebKit2.UserScriptInjectionTime.START, None, None))
     view = WebKit2.WebView.new_with_user_content_manager(manager)
@@ -585,7 +589,12 @@ with tempfile.TemporaryDirectory(prefix="redunar-replay-ui-") as temporary:
         js("bridge.mediaPath='/ultrawide.mp4';window.aspectViewport=document.querySelector('.window-content');aspectViewport.scrollTop=100;window.aspectScroll=aspectViewport.scrollTop;window.aspectRail=document.querySelector('.clip-list');aspectRail.scrollTop=400;window.aspectRailTop=aspectRail.scrollTop;document.querySelector('[data-clip=\"clip-15.mp4\"]').focus({preventScroll:true});document.querySelector('[data-clip=\"clip-15.mp4\"]').click();")
         pump(700)
         js("check(aspectViewport.scrollTop===Math.min(aspectScroll,aspectViewport.scrollHeight-aspectViewport.clientHeight),'aspect change retains workspace scroll within available content');check(document.querySelector('.clip-list')===aspectRail&&aspectRail.scrollTop===aspectRailTop,'aspect change retains rail scroll');check(bridge.errors.length===0,bridge.errors.join(';')); ")
+        checks = json.loads(js("JSON.stringify(window.replayChecks)"))
         print('PASS: WebKitGTK rail/document scroll, filter, focus, save duration, thumbnails, readiness, unchanged control icons, rapid selection, eight real frame samples, keyboard trimming, stable conditional Export, direct clip actions, distinct exported media, whole-source compression, shared ranges, format/size validation, retry snapshots, stale export status, cancellation retries despite failed/unresolved polls and decoded aspect ratios.')
     finally:
         window.destroy()
         server.shutdown()
+
+    (ARTIFACTS / 'fixture-result.json').write_text(json.dumps({
+        'status': 'passed', 'checks': checks,
+    }, indent=2) + '\n')

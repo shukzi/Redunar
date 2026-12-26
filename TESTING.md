@@ -79,6 +79,34 @@ cargo test --locked --offline --release -p redunar-capture-vulkan -p redunar-cap
 These measurements do not establish live-game overhead or hardware sampling
 latency. Run them separately from ordinary validation to avoid timing contention.
 
+## Weekly maintenance
+
+[Weekly maintenance](.github/workflows/maintenance.yml) runs on Mondays at
+04:17 UTC and supports manual dispatch. The advisory job checks both Rust
+workspaces and the frontend. Two separate runners exercise all three WebKit
+groups and the performance probes. Reports from the extended jobs remain
+available for 30 days. Review failures against the recorded source revision.
+
+Run the performance probes from a bootstrapped checkout with no other builds
+or benchmarks running. Use `python3 tools/test-performance.py latency` for optimized
+CPU sampling, helper IPC and both overlay measurements. Use
+`python3 tools/test-performance.py endurance` for the paced 15-minute replay test
+with storage stalls. Omit the argument to run both. Each probe must run
+exactly once. The status log records the last stage, elapsed time and exit
+status. Logs and source manifests go to
+`.redunar-build/reports/performance/`. Compare latency on the same host
+under similar load. Hosted timings are diagnostic and do not establish
+[performance targets](PERFORMANCE.md).
+
+Full and release validation compare the names, reasons and counts of ignored
+Rust tests against [the inventory](tools/ignored-tests.txt). When adding or
+changing an exclusion, explain the prerequisite in the Rust attribute and
+update the inventory in the same change. Record the execution path as
+`integration`, `latency`, `endurance` or `host`. Review the runner selection
+alongside the inventory. CPU sampling appears in the library and helper
+binary. The latency runner measures the shared implementation once.
+Host-specific Steam and Vulkan capture tests still require separate fixtures.
+
 ## Dependency checks
 
 The [advisory checks](SECURITY.md#dependency-advisories) run during CI setup.
@@ -212,6 +240,13 @@ assets, holds the checkout's validation lock, and bounds each suite's runtime.
 Results and screenshots go to a unique `.redunar-build/reports/ui/` directory.
 Results distinguish passed, failed, blocked and unselected tests. Exit 1 reports
 failure; exit 2 reports blocked prerequisites. A blocked group is not a pass.
+Each suite must exit successfully and record at least one named check.
+The runner saves suite outcomes before it rechecks the source and build.
+A `null` value for `source_unchanged` or `assets_unchanged` means verification
+did not finish. The run cannot pass without both comparisons.
+The report distinguishes a suite exit status from a terminating signal,
+a deadline and an interruption of the runner. An exit status of 143 alone
+does not identify the sender or prove that the suite received a signal.
 Native capture probes remain separate opt-in commands.
 
 Shared WebKit suites use an explicit `WebviewFixture` context. Imports start no

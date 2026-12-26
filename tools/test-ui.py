@@ -108,40 +108,7 @@ from gi.repository import Gtk, WebKit2
     return missing
 
 
-def stop_process(process):
-    """Release only this runner's process group, including fixture descendants."""
-    try:
-        os.killpg(process.pid, signal.SIGTERM)
-    except ProcessLookupError:
-        pass
-    try:
-        process.wait(timeout=3)
-    except subprocess.TimeoutExpired:
-        pass
-    try:
-        os.killpg(process.pid, signal.SIGKILL)
-    except ProcessLookupError:
-        pass
-    process.wait(timeout=3)
-
-
-def start_owned(cleanup, command, **options):
-    # Defer interruption until cleanup owns the new session. Blocking the
-    # signals with a thread mask would also block them in the child.
-    interrupted = []
-
-    def defer(signum, _frame):
-        interrupted.append(signum)
-
-    with ExitStack() as restore:
-        for signum in (signal.SIGINT, signal.SIGTERM):
-            previous = signal.signal(signum, defer)
-            restore.callback(signal.signal, signum, previous)
-        process = subprocess.Popen(command, start_new_session=True, **options)
-        cleanup.callback(stop_process, process)
-    if interrupted:
-        raise KeyboardInterrupt
-    return process
+start_owned = runpy.run_path(str(ROOT/'tools/validation-process.py'))['start_owned']
 
 
 def read_display_number(fd):
@@ -208,7 +175,12 @@ def run_child(command, environment, log, timeout):
         process = start_owned(cleanup, command, cwd=ROOT, env=environment, stdout=log, stderr=log)
         try:
             result = process.wait(timeout=timeout)
-            return {'status': 'passed' if result == 0 else 'failed', 'exit_code': result}
+            if result < 0:
+                return {'status': 'failed', 'exit_code': result,
+                        'reason': f'Suite terminated by {signal.strsignal(-result)} (signal {-result})'}
+            if result:
+                return {'status': 'failed', 'exit_code': result, 'reason': f'Suite exited with status {result}'}
+            return {'status': 'passed', 'exit_code': 0}
         except subprocess.TimeoutExpired:
             return {'status': 'failed', 'reason': 'Suite deadline exceeded', 'timeout_seconds': timeout}
 
@@ -220,23 +192,26 @@ def run_suite(name, group, directory, timeout):
             environment['REDUNAR_UI_ARTIFACTS'] = str(directory)
             result = run_child([sys.executable, str(TESTS/(name+'-webview.py'))], environment, log, timeout)
     result['artifacts'] = str(directory.relative_to(ROOT))
+    # A terminated process may leave a partial report. Keep its failure intact.
+    if result['status'] != 'passed':
+        return result
     evidence = directory/'fixture-result.json'
-    if evidence.exists():
-        details = json.loads(evidence.read_text())
-        checks = details.get('checks')
-        if not isinstance(checks, list) or not all(isinstance(item, str) and item.strip() for item in checks):
-            result.update(status='failed', reason='Invalid WebKit check names')
-            return result
-        result['checks'] = len(checks)
-        missing = [check for check in INTEGRATION.get(name, ()) if check not in checks]
-        if missing:
-            result.update(status='failed', reason='Missing required checks', missing=missing)
-        if (details['status'] != 'passed' or details.get('unexpected_commands') != []
-                or details.get('cleanup_failures') != []):
-            result['status'] = 'failed'
-            result['reason'] = 'Fixture reported failure'
-    if name in INTEGRATION and result['status'] == 'passed' and not result.get('checks'):
+    if not evidence.is_file():
         result.update(status='failed', reason='No WebKit checks recorded')
+        return result
+    details = json.loads(evidence.read_text())
+    checks = details.get('checks')
+    if not isinstance(checks, list) or not checks or not all(isinstance(item, str) and item.strip() for item in checks):
+        result.update(status='failed', reason='Missing or invalid WebKit check names')
+        return result
+    result['checks'] = len(checks)
+    missing = [check for check in INTEGRATION.get(name, ()) if check not in checks]
+    if missing:
+        result.update(status='failed', reason='Missing required checks', missing=missing)
+    # Replay owns its standalone bridge and writes evidence after cleanup.
+    if details.get('status') != 'passed' or (name != 'replay' and (
+            details.get('unexpected_commands') != [] or details.get('cleanup_failures') != [])):
+        result.update(status='failed', reason='Fixture reported failure')
     return result
 
 
@@ -249,6 +224,32 @@ def arguments():
     parser.add_argument('--preflight', action='store_true', help='Report prerequisite/build problems without starting a display or suite')
     parser.add_argument('--timeout', type=int, default=300, help='Maximum seconds per suite (default: 300)')
     return parser.parse_args()
+
+
+def finish_report(run, report, before):
+    path = run/'results.json'
+
+    def save():
+        pending = run/'results.tmp'
+        pending.write_text(json.dumps(report, indent=2)+'\n')
+        pending.replace(path)
+
+    # Preserve the suite outcomes before running Git or reading build files.
+    # A missing comparison must never count as a successful verification.
+    report.update(source_unchanged=None, assets_unchanged=None)
+    save()
+    print('Report: '+str(path), flush=True)
+    comparisons = (
+        ('source_unchanged', source_snapshot, before),
+        ('assets_unchanged', lambda: asset_hashes(ROOT/'output/tauri-redunar/ui/dist'), report['assets']),
+    )
+    for field, read, expected in comparisons:
+        try:
+            report[field] = read() == expected
+        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+            report.setdefault('verification_errors', {})[field] = type(error).__name__
+            print(f'Could not verify {field} ({type(error).__name__})', file=sys.stderr)
+    save()
 
 
 def main():
@@ -295,32 +296,34 @@ def main():
         reports.mkdir(parents=True, exist_ok=True)
         run = Path(tempfile.mkdtemp(prefix=datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ-'), dir=reports))
         report = {'commit': before['commit'], 'source_sha256': before['source_sha256'], 'synthetic_native_commands': True,
-                  'assets': asset_hashes(ROOT/'output/tauri-redunar/ui/dist'), 'suites': {}}
+                  'assets': asset_hashes(ROOT/'output/tauri-redunar/ui/dist'),
+                  'suites': {name: {'group': group, 'status': 'not_run'}
+                             for group, names in GROUPS.items() for name in names}}
         try:
             for group, names in GROUPS.items():
                 for name in names:
-                    result = {'group': group, 'status': 'not_run'}
-                    report['suites'][name] = result
+                    result = report['suites'][name]
                     if name not in selected:
                         continue
                     reasons = ([problem] if problem else [])+required[group]+required.get(name, [])
                     if reasons:
                         result.update(status='blocked', reasons=reasons)
                     else:
+                        print(f'Starting WebKit suite {name}', flush=True)
+                        started = time.monotonic()
                         try:
                             result.update(run_suite(name, group, run/name, args.timeout))
-                        except KeyboardInterrupt:
-                            result.update(status='failed', reason='Suite interrupted')
+                        except KeyboardInterrupt as error:
+                            result.update(status='failed', reason=f'Runner interrupted by {error or "SIGINT"}')
                             raise
                         except Exception as error:
                             result.update(status='failed', reason=str(error))
-                    detail = ' — ' + ' '.join(' '.join(reasons).split()) if reasons else ''
-                    print(name+': '+result['status']+detail, flush=True)
+                        finally:
+                            result['elapsed_seconds'] = round(time.monotonic() - started, 3)
+                    detail = ' '.join(reasons) or result.get('reason', '')
+                    print(name+': '+result['status']+(' — '+detail if detail else ''), flush=True)
         finally:
-            report['source_unchanged'] = source_snapshot() == before
-            report['assets_unchanged'] = asset_hashes(ROOT/'output/tauri-redunar/ui/dist') == report['assets']
-            (run/'results.json').write_text(json.dumps(report, indent=2)+'\n')
-            print('Report: '+str(run/'results.json'), flush=True)
+            finish_report(run, report, before)
         statuses = {item['status'] for item in report['suites'].values()}
         if 'failed' in statuses or not report['source_unchanged'] or not report['assets_unchanged']:
             return 1
@@ -330,10 +333,15 @@ def main():
 def cli():
     # The display and suite have their own sessions. Unwind their cleanup
     # handlers even when the caller terminates only this process.
-    signal.signal(signal.SIGTERM, signal.default_int_handler)
+    def interrupt(signum, _frame):
+        raise KeyboardInterrupt(signal.Signals(signum).name)
+
+    signal.signal(signal.SIGTERM, interrupt)
+    signal.signal(signal.SIGINT, interrupt)
     try:
         return main()
-    except KeyboardInterrupt:
+    except KeyboardInterrupt as error:
+        print(f'WebKit runner interrupted by {error or "SIGINT"}', file=sys.stderr)
         return 130
 
 

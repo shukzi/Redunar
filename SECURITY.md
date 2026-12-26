@@ -22,6 +22,9 @@ release.
 
 The [shared CI setup](.github/actions/setup/action.yml) runs online checks
 for pull requests, pushes to `main`, manual validation and release candidates.
+[Weekly maintenance](.github/workflows/maintenance.yml) also audits the default
+branch when no code has changed. Its dedicated advisory job skips the desktop
+build dependencies and frontend installation.
 Cargo-deny checks the locked Rust workspace and Tauri dependency graphs for
 x86-64 Linux. npm audits the frontend lockfile, including development tools.
 The checks run before npm installs packages.
