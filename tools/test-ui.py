@@ -26,9 +26,9 @@ GROUPS = {
     'media': ('audio-controls', 'clip-naming', 'player-updates', 'replay'),
     'pointer': ('overview-wheel', 'regular-usage', 'ui-polish'),
 }
-# These four suites only capture diagnostic screenshots on failure.
+# These two suites only capture diagnostic screenshots on failure.
 SCREENSHOT_SUITES = {name for names in GROUPS.values() for name in names} - {
-    'clip-scrolling', 'layout', 'player-updates', 'trash-bin',
+    'clip-scrolling', 'player-updates',
 }
 # Require the behaviors behind each CI selection, even if a suite exits early.
 INTEGRATION = {
@@ -181,6 +181,8 @@ def private_display(group, log):
                 if daemon.poll() is not None or time.monotonic() >= deadline:
                     raise RuntimeError('Private Broadway display did not start')
                 time.sleep(.05)
+            if daemon.poll() is not None:
+                raise RuntimeError('Private Broadway display exited during startup')
         yield environment
 
 

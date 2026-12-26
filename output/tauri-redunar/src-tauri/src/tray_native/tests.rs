@@ -263,7 +263,8 @@ impl Host {
             .unwrap();
     }
     fn release_name(&self) {
-        self.bus
+        let reply = self
+            .bus
             .call_sync(
                 Some("org.freedesktop.DBus"),
                 "/org/freedesktop/DBus",
@@ -276,6 +277,11 @@ impl Host {
                 gio::Cancellable::NONE,
             )
             .unwrap();
+        assert_eq!(
+            reply.get::<(u32,)>(),
+            Some((1,)),
+            "watcher name was not released"
+        );
     }
 }
 impl Drop for Host {
@@ -485,6 +491,9 @@ fn absent_host_denial_and_another_apps_registration_never_allow_hiding() {
         settle(|| host.state.lock().unwrap().registrations == 1);
         assert!(!tray.registered());
         drop(tray);
+        // Closing the connection does not wait for the bus to observe the
+        // disconnect. Release the name before the next host requests it.
+        host.release_name();
         drop(host);
     }
 }

@@ -59,9 +59,10 @@ class UiRunnerTests(unittest.TestCase):
             self.assertEqual(RUNNER.main(), 2)
             required = json.loads(output.getvalue())['prerequisites']
             self.assertIn('Cairo', required['game-profile'][0])
-            for name in ('ui-polish', 'overview-wheel', 'regular-usage', 'replay'):
+            for name in ('ui-polish', 'overview-wheel', 'regular-usage', 'replay', 'layout', 'trash-bin'):
                 self.assertIn('Cairo', required[name][0])
             self.assertNotIn('player-updates', required)
+            self.assertNotIn('clip-scrolling', required)
             self.assertFalse(required['media'])
 
     def test_build_identity_rejects_changed_source_and_tampered_assets(self):
@@ -98,6 +99,17 @@ class UiRunnerTests(unittest.TestCase):
                     with self.assertRaises(RuntimeError), RUNNER.private_display('pointer', None):
                         self.fail('Invalid private display reached a suite')
                 stop.assert_called_once()
+
+    def test_broadway_exit_after_socket_creation_blocks_the_suite(self):
+        def start(command, **kwargs):
+            Path(kwargs['env']['XDG_RUNTIME_DIR'], 'http.sock').touch()
+            return SimpleNamespace(poll=lambda: 1)
+
+        with patch.object(subprocess, 'Popen', side_effect=start), patch.object(RUNNER, 'stop_process') as stop:
+            with self.assertRaisesRegex(RuntimeError, 'Broadway display exited'), \
+                    RUNNER.private_display('generic', None):
+                self.fail('Suite started after the display exited')
+            stop.assert_called_once()
 
     def test_split_display_number_uses_one_deadline(self):
         with patch.object(RUNNER.select, 'select', return_value=([1], [], [])) as ready, \
