@@ -1,7 +1,14 @@
 import {icon} from './icons.mjs';
 // Unified copy form. The native host validates and owns all media work.
 const escape = value => String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const clock = value => Number.isFinite(value)?`${Math.floor(value/60).toString().padStart(2,'0')}:${Math.floor(value%60).toString().padStart(2,'0')}`:'—';
+function clock(value) {
+ if(!Number.isFinite(value))return '—';
+ const ms=Math.round(value*1000);
+ const minutes=String(Math.floor(ms/60000)).padStart(2,'0');
+ const seconds=String(Math.floor(ms/1000)%60).padStart(2,'0');
+ const fraction=String(ms%1000).padStart(3,'0').replace(/0+$/,'');
+ return minutes+':'+seconds+(fraction?'.'+fraction:'');
+}
 const choices = (entries,value) => entries.map(([key,label])=>`<option value="${key}" ${String(value)===key?'selected':''}>${label}</option>`).join('');
 
 export const clipExportSize = bytes => typeof bytes==='number'&&Number.isFinite(bytes)&&bytes>=0?`${(bytes/1000000).toFixed(2)} MB`:null;
@@ -41,10 +48,19 @@ export function clipExportSnapshot({fileName,thumbnail='',sourceBytes=null,sourc
  return Object.freeze({fileName,thumbnail,sourceBytes,sourceDuration:known?sourceDuration:null,selectionStart,selectionEnd,copyRange:mode});
 }
 
+export const minimumTrimSeconds = 0.1;
+
+export function validTrimRange(start,end) {
+ // Match validate_trim_range. Subtracting two large timestamps can shorten
+ // an exact 100 ms selection by a few floating-point steps.
+ return Number.isFinite(start)&&Number.isFinite(end)&&start>=0&&end<=86400
+  &&end-start+2*Number.EPSILON*end>=minimumTrimSeconds;
+}
+
 function exportRange(snapshot,mode) {
  if(!['entire','selection'].includes(mode))throw Error('Choose the entire clip or selected range.');
  const start=mode==='entire'?0:snapshot.selectionStart,end=mode==='entire'?snapshot.sourceDuration:snapshot.selectionEnd;
- if(!Number.isFinite(start)||!Number.isFinite(end)||start<0||end>86400||end-start<.1
+ if(!validTrimRange(start,end)
   ||(snapshot.sourceDuration!==null&&end>snapshot.sourceDuration+.05))throw Error('Wait for a valid clip range of at least 0.1 seconds.');
  return {start,end};
 }

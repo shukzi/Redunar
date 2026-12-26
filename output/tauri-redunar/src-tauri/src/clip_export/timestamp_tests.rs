@@ -170,3 +170,54 @@ fn sparse_video_keeps_selected_duration_frame_holds_and_relative_audio_timing() 
         "private pass and output files must be removed"
     );
 }
+
+#[test]
+fn minimum_trim_at_nonzero_offset_encodes_three_frames_at_thirty_fps() {
+    let temporary = super::super::TemporaryExport::new().unwrap();
+    let input = temporary.directory.join("minimum.mp4");
+    run(Command::new("ffmpeg")
+        .args([
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=s=160x90:r=30:d=6",
+            "-c:v",
+            "libx264",
+            "-threads",
+            "2",
+        ])
+        .arg(&input));
+    let source = File::open(input).unwrap();
+    for output_format in [OutputFormat::Mp4, OutputFormat::Mkv] {
+        let options = ExportOptions {
+            output_format,
+            ..Default::default()
+        };
+        Encoding {
+            source: &source,
+            start: 4.0,
+            duration: super::super::validate_trim_range(4.0, 4.1).unwrap(),
+            audio_streams: 0,
+            options: &options,
+            job: &ExportJob::default(),
+            started: Instant::now(),
+            temporary_limit: 2_000_000,
+            quality_first: false,
+        }
+        .render(&temporary.path)
+        .unwrap();
+        let result = timing(&temporary.path);
+        assert_eq!(result["streams"][0]["nb_read_packets"], "3");
+        let duration = result["format"]["duration"]
+            .as_str()
+            .unwrap()
+            .parse::<f64>()
+            .unwrap();
+        assert!(
+            (duration - 0.1).abs() < 0.002,
+            "{output_format:?}: {duration}"
+        );
+    }
+}

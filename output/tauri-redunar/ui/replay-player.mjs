@@ -1,3 +1,4 @@
+import {minimumTrimSeconds,validTrimRange} from './clip-export.mjs';
 import {latestReplayRequest} from './replay-requests.mjs';
 import {renderReplayFilmstrip} from './replay-filmstrip.mjs';
 import {watchReplayLoading} from './replay-loading.mjs';
@@ -118,7 +119,7 @@ export function replayPlayer({query:$,selected:clip,call,native,applyVolume,
   if(Math.abs(video.currentTime-wanted)>.25)await seekPlayer(wanted);
   if(generation!==mediaActionGeneration)return;
  }
- function setTimelineValue(kind,value,preview=true){if(!videoReady||!playerDuration||exporting())return;const minimumGap=Math.min(.1,playerDuration);if(kind==='start'){trimStart=clamp(value,0,Math.max(0,trimEnd-minimumGap));if(playerPosition<trimStart)playerPosition=trimStart;}else if(kind==='end'){trimEnd=clamp(value,Math.min(playerDuration,trimStart+minimumGap),playerDuration);if(playerPosition>trimEnd)playerPosition=trimEnd;}else playerPosition=clamp(value,trimStart,trimEnd);updatePlayerUi();if(preview)seekPlayer(kind==='start'?trimStart:kind==='end'?Math.max(trimStart,trimEnd-.01):playerPosition);}
+ function setTimelineValue(kind,value,preview=true){if(!videoReady||!playerDuration||exporting())return;const minimumGap=Math.min(minimumTrimSeconds,playerDuration);if(kind==='start'){trimStart=clamp(value,0,Math.max(0,trimEnd-minimumGap));if(playerPosition<trimStart)playerPosition=trimStart;}else if(kind==='end'){trimEnd=clamp(value,Math.min(playerDuration,trimStart+minimumGap),playerDuration);if(playerPosition>trimEnd)playerPosition=trimEnd;}else playerPosition=clamp(value,trimStart,trimEnd);updatePlayerUi();if(preview)seekPlayer(kind==='start'?trimStart:kind==='end'?Math.max(trimStart,trimEnd-.01):playerPosition);}
  function togglePlayback(){
   const video=$('#clip-video');
   if(!video||!videoReady||exporting())return;
@@ -152,7 +153,7 @@ export function replayPlayer({query:$,selected:clip,call,native,applyVolume,
   const exportButton=$('#export-clip-button');
   if(exportButton){
    const adjusted=videoReady&&playerDuration>0&&(trimStart>0||trimEnd<playerDuration);
-   const selectable=adjusted&&trimEnd-trimStart>=.1;
+   const selectable=adjusted&&validTrimRange(trimStart,trimEnd);
    exportButton.hidden=!adjusted;
    exportButton.disabled=!native||!selectable||exporting();
    const label=exporting()?'Exporting…':'Export';
@@ -167,7 +168,7 @@ export function replayPlayer({query:$,selected:clip,call,native,applyVolume,
    ruler.querySelectorAll('span').forEach((label,index)=>{label.textContent=playerDuration>0?(playerDuration<6?preciseTime(playerDuration*index/6):time(playerDuration*index/6)):'—';});
   }
   const start=$('#trim-start-bar'),end=$('#trim-end-bar'),playhead=$('#clip-playhead'),selection=$('#trim-selection'),timeline=$('#clip-timeline');
-  for(const [element,value,min,max] of [[start,trimStart,0,Math.max(0,trimEnd-.1)],[end,trimEnd,Math.min(playerDuration,trimStart+.1),playerDuration]]){
+  for(const [element,value,min,max] of [[start,trimStart,0,Math.max(0,trimEnd-minimumTrimSeconds)],[end,trimEnd,Math.min(playerDuration,trimStart+minimumTrimSeconds),playerDuration]]){
    if(!element)continue;
    element.disabled=!videoReady||exporting();
    element.style.left=`${timelinePercent(value)}%`;
@@ -188,7 +189,7 @@ export function replayPlayer({query:$,selected:clip,call,native,applyVolume,
  function pointerMove(event){if(!timelineDrag)return;const value=pointerTimelineValue(event);if(value!==null)setTimelineValue(timelineDrag,value,false);}
  function pointerUp(event){if(!timelineDrag)return;const kind=timelineDrag,value=pointerTimelineValue(event);timelineDrag=null;if(value!==null)setTimelineValue(kind,value,true);}
  function pointerCancel(){timelineDrag=null;suppressTimelineClick=false;}
- function keyDown(event){const target=event.target.closest('[data-timeline]');if(!target||!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;event.preventDefault();const kind=target.dataset.timeline,current=kind==='start'?trimStart:kind==='end'?trimEnd:playerPosition;let value=current+(event.key==='ArrowRight'?1:-1)*(event.shiftKey?5:.25);if(event.key==='Home')value=kind==='seek'?trimStart:kind==='end'?trimStart+.1:0;if(event.key==='End')value=kind==='seek'?trimEnd:kind==='start'?trimEnd-.1:playerDuration;setTimelineValue(kind,value,true);}
+ function keyDown(event){const target=event.target.closest('[data-timeline]');if(!target||!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;event.preventDefault();const kind=target.dataset.timeline,current=kind==='start'?trimStart:kind==='end'?trimEnd:playerPosition;let value=current+(event.key==='ArrowRight'?1:-1)*(event.shiftKey?5:.25);if(event.key==='Home')value=kind==='seek'?trimStart:kind==='end'?trimStart+minimumTrimSeconds:0;if(event.key==='End')value=kind==='seek'?trimEnd:kind==='start'?trimEnd-minimumTrimSeconds:playerDuration;setTimelineValue(kind,value,true);}
 
  function resetTrim(){
   if(!videoReady||exporting())return;

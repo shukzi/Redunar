@@ -46,6 +46,7 @@ with WebviewFixture(__file__) as harness:
     bridge.idle=true;bridge.startupUpdateAvailable=false;
     const originalInvoke=window.__TAURI_INTERNALS__.invoke;
     window.__TAURI_INTERNALS__.invoke=async(command,args={})=>{
+     if(command==='suggest_clip_export_name')return 'fixture-trim';
      if(command==='clip_playback_path'){
       bridge.calls.push({command,args});
       return MEDIA[args.fileName===bridge.clips[0].file_name?0:1];
@@ -137,6 +138,20 @@ with WebviewFixture(__file__) as harness:
          const before=JSON.stringify(playerSnapshot());oldVideo.dispatchEvent(new Event('timeupdate'));
          check(JSON.stringify(playerSnapshot())===before,'detached player ignored');
          check(q('.clip-list')===rail,'rail retained');
+        """)
+        js("q('#trim-start-bar').dispatchEvent(new KeyboardEvent('keydown',{key:'End',bubbles:true}))")
+        test('The last 100 ms of a six-second clip can be exported', """
+         check(!q('#export-clip-button').disabled,'minimum selection enables export');
+         click('#export-clip-button');
+        """)
+        wait_for("q('#trim-export-form')")
+        test('The export form retains the minimum selection', """
+         const fields=q('#trim-export-form').elements;
+         check(q('[data-export-range-time]').textContent==='00:05.9–00:06','visible endpoints');
+         check(fields.copyRange.value==='selection','selected range');
+         check(Number(fields.start.value)===5.9&&Number(fields.end.value)===6,'exact endpoints');
+         check(!q('#trim-export-form [type=submit]').disabled,'submission enabled');
+         click('#trim-export-form [data-close]');
         """)
         route('overview')
         test('Navigation releases playback DOM without fixture errors', """

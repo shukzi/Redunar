@@ -197,7 +197,7 @@ pub async fn export_replay_clip(
     exports: tauri::State<'_, ClipExports>,
 ) -> Result<ExportedClip, String> {
     crate::backend::ensure_write_access()?;
-    let duration = validate_trim_range(start_seconds, end_seconds)?;
+    validate_trim_range(start_seconds, end_seconds)?;
     let options = options.unwrap_or_default();
     options.size_limit()?;
     let exports = exports.inner().clone();
@@ -216,7 +216,7 @@ pub async fn export_replay_clip(
             opened.game_name,
             ExportRequest {
                 start_seconds,
-                duration_seconds: duration,
+                end_seconds,
                 output_name: if automatic_name.unwrap_or(false) {
                     None
                 } else {
@@ -241,17 +241,38 @@ fn validate_trim_range(start_seconds: f64, end_seconds: f64) -> Result<f64, Stri
         return Err("The selected trim range is outside the supported clip duration".into());
     }
     let duration = end_seconds - start_seconds;
-    if duration < MINIMUM_TRIM_SECONDS {
+    // Match validTrimRange in the editor. Allow for rounding at both
+    // endpoints, less than one nanosecond even at the 24-hour limit.
+    let tolerance = 2.0 * f64::EPSILON * end_seconds;
+    if duration + tolerance < MINIMUM_TRIM_SECONDS {
         return Err("Select at least 0.1 seconds to export".into());
     }
-    Ok(duration)
+    Ok(duration.max(MINIMUM_TRIM_SECONDS))
 }
 
 struct ExportRequest {
     start_seconds: f64,
-    duration_seconds: f64,
+    end_seconds: f64,
     output_name: Option<String>,
     options: ExportOptions,
+}
+
+impl ExportRequest {
+    fn encoding_range(&self, source_duration: f64) -> Result<(f64, f64), String> {
+        if self.options.compression {
+            // Whole-clip requests use the duration inspected by the native host.
+            return Ok((0.0, validate_trim_range(0.0, source_duration)?));
+        }
+        // Reconstructing the endpoint from a rounded duration can push an
+        // accepted selection just past the source allowance.
+        if self.end_seconds > source_duration + 0.05 {
+            return Err("The selected range is outside this recording".into());
+        }
+        Ok((
+            self.start_seconds,
+            validate_trim_range(self.start_seconds, self.end_seconds)?,
+        ))
+    }
 }
 
 fn export_clip(
@@ -263,15 +284,7 @@ fn export_clip(
 ) -> Result<ExportedClip, String> {
     let started = Instant::now();
     let info = encoding::probe(&source, job, started)?;
-    let (start_seconds, duration_seconds) = if request.options.compression {
-        // Whole-clip requests use inspected native duration, never a UI trim.
-        (0.0, validate_trim_range(0.0, info.duration)?)
-    } else {
-        if request.start_seconds + request.duration_seconds > info.duration + 0.05 {
-            return Err("The selected range is outside this recording".into());
-        }
-        (request.start_seconds, request.duration_seconds)
-    };
+    let (start_seconds, duration_seconds) = request.encoding_range(info.duration)?;
     let temporary = TemporaryExport::new().map_err(|error| {
         format!("A private temporary export file could not be created: {error}")
     })?;
@@ -464,6 +477,32 @@ mod tests {
             !leaked,
             "failed initialization retained its temporary directory"
         );
+    }
+
+    #[test]
+    fn trim_range_checks_the_original_endpoint_against_the_source() {
+        let mut request = ExportRequest {
+            start_seconds: 0.135,
+            end_seconds: 0.235,
+            output_name: None,
+            options: ExportOptions::default(),
+        };
+        assert_eq!(request.encoding_range(0.185).unwrap(), (0.135, 0.1));
+        request.end_seconds = 0.235_001;
+        assert!(request.encoding_range(0.185).is_err());
+    }
+
+    #[test]
+    fn trim_range_matches_the_export_form() {
+        let cases: Vec<(f64, f64, bool)> =
+            serde_json::from_str(include_str!("../../tests/trim-ranges.json")).unwrap();
+        for (start, end, valid) in cases {
+            let result = validate_trim_range(start, end);
+            assert_eq!(result.is_ok(), valid, "{start} to {end}");
+            if let Ok(duration) = result {
+                assert!(duration >= MINIMUM_TRIM_SECONDS);
+            }
+        }
     }
 
     #[test]

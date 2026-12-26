@@ -1,3 +1,4 @@
+import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {normalizeExportOptions,clipExportForm,readClipExportOptions,clipExportSize,clipExportProgressLabel,clipExportProgressView,compressionSizePlan,bindClipExportForm,readClipExportRequest,clipExportSnapshot} from '../ui/clip-export.mjs';
@@ -37,6 +38,7 @@ test('export progress retains escaped source context and offers cancellation wit
  const view=clipExportProgressView({fileName:'lap <one>.mp4',sourceBytes:2500000,start:2,end:8});
  assert.match(view,/lap &lt;one&gt;\.mp4/);
  assert.match(view,/00:02–00:08/);
+ assert.match(clipExportProgressView({fileName:'x.mp4',start:4,end:4.1}),/00:04–00:04\.1/);
  assert.match(view,/Original · 2.50 MB/);
  assert.match(view,/data-export-working disabled aria-busy="true"/);
  assert.match(view,/data-export-cancel/);
@@ -260,4 +262,24 @@ test('automatic export names survive retries and format changes while custom edi
  change(retry,'outputName',suggestedOutputName);
  assert.equal(readClipExportRequest(retry).automaticName,true);
  assert.equal(readClipExportRequest(mountedForm(context)).automaticName,false);
+});
+
+test('submitted trim ranges use the same 100 ms boundary as the native exporter',()=>{
+ const ranges=JSON.parse(readFileSync(new URL('./trim-ranges.json',import.meta.url),'utf8'));
+ for(const [start,end,valid] of ranges){
+  const form=mountedForm({...context,start,end,sourceDuration:86400,copyRange:'selection'});
+  const label=`${start} to ${end}`;
+  if(!valid){
+   assert.throws(()=>readClipExportRequest(form),/valid clip range/,label);
+   continue;
+  }
+  const request=readClipExportRequest(form);
+  assert.deepEqual([request.start,request.end,request.copyRange],[start,end,'selection'],label);
+ }
+});
+
+test('the source duration allowance uses the original end of a minimum trim',()=>{
+ const selection={...context,sourceDuration:.185,start:.135,end:.235};
+ assert.equal(readClipExportRequest(mountedForm(selection)).end,.235);
+ assert.throws(()=>readClipExportRequest(mountedForm({...selection,end:.235001})),/valid clip range/);
 });

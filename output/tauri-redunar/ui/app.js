@@ -15,7 +15,7 @@ import {createRefreshFeedback,refreshButtonContent} from './refresh-feedback.mjs
 import { microphoneControlsMarkup, microphoneControls } from './microphone-controls.mjs';
 import { playbackVolume } from './playback-volume.mjs';
 import './clip-export.css';
-import { clipExportForm, bindClipExportForm, readClipExportRequest, clipExportProgressView, clipExportProgressLabel, clipExportSpinner } from './clip-export.mjs';
+import { validTrimRange, clipExportForm, bindClipExportForm, readClipExportRequest, clipExportProgressView, clipExportProgressLabel, clipExportSpinner } from './clip-export.mjs';
 import './disclosure-motion.css';
 import { installDisclosureMotion, setDisclosureOpen } from './disclosure-motion.mjs';
 import { clipPositions, animateClipArrival, mountClipThumbnail } from './clip-motion.mjs';
@@ -1519,7 +1519,7 @@ document.addEventListener('click',event=>{
   const {ready:videoReady,duration:playerDuration,start:trimStart,end:trimEnd}=player.range();
   if(!compression&&(!videoReady||!Number.isFinite(playerDuration)||playerDuration<=0||!(trimStart>0||trimEnd<playerDuration))){notify('Trim the clip before exporting.');return;}
   const start=compression?0:trimStart,end=compression?(selected.metadata?.duration_seconds||selected.duration||playerDuration):trimEnd;
-  if(!Number.isFinite(end)||end-start<.1){notify('Wait for the clip duration to load.');return;}
+  if(!validTrimRange(start,end)){notify('Wait for the clip duration to load.');return;}
   player.pause();
   const options={outputFormat:selected.file_name.toLowerCase().endsWith('.mkv')?'mkv':'mp4',maxSizeMb:null,compression};
   const sourceDuration=videoReady?playerDuration:(selected.metadata?.duration_seconds||selected.duration);
