@@ -151,7 +151,7 @@ when those archives provide a standalone license/notice file.
 | npm | tinyglobby | 0.2.17 | MIT | Tauri web UI lockfile | — |
 | npm | type-check | 0.4.0 | MIT | Tauri web UI lockfile | — |
 | npm | uri-js | 4.4.1 | BSD-2-Clause | Tauri web UI lockfile | — |
-| npm | vite | 6.4.5 | MIT | Tauri web UI lockfile | — |
+| npm | vite | 6.4.6 | MIT | Tauri web UI lockfile | — |
 | npm | which | 2.0.2 | ISC | Tauri web UI lockfile | — |
 | npm | word-wrap | 1.2.5 | MIT | Tauri web UI lockfile | — |
 | npm | yocto-queue | 0.1.0 | MIT | Tauri web UI lockfile | — |
@@ -592,7 +592,7 @@ workspace-level notice when preparing a public binary release.
 - npm `tinyglobby 0.2.17`: `MIT`
 - npm `type-check 0.4.0`: `MIT`
 - npm `uri-js 4.4.1`: `BSD-2-Clause`
-- npm `vite 6.4.5`: `MIT`
+- npm `vite 6.4.6`: `MIT`
 - npm `which 2.0.2`: `ISC`
 - npm `word-wrap 1.2.5`: `MIT`
 - npm `yocto-queue 0.1.0`: `MIT`

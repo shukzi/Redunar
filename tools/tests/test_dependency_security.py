@@ -59,7 +59,7 @@ class DependencySecurityTests(unittest.TestCase):
 
     def test_frontend_lock_excludes_affected_tooling(self):
         packages = json.loads((TAURI.parent / "package-lock.json").read_text())["packages"]
-        self.assertEqual(packages["node_modules/vite"]["version"], "6.4.5")
+        self.assertEqual(packages["node_modules/vite"]["version"], "6.4.6")
         self.assertEqual(packages["node_modules/source-map-js"]["version"], "1.2.2")
 
     def test_license_inventory_retains_vendored_third_party_notices(self):
