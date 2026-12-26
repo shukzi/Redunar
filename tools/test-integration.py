@@ -1,4 +1,4 @@
-"""Run portable socket and media fixtures, then the built frontend in WebKit."""
+"""Run socket, software Vulkan and media fixtures, then the built frontend in WebKit."""
 import fcntl
 import os
 from pathlib import Path
@@ -12,6 +12,7 @@ BUILD = ROOT / '.redunar-build'
 # Never select all ignored tests. Other fixtures require a game, GPU or long run.
 CASES = {
     'redunar-capture-vulkan': (
+        'overlay::tests::blend_pipeline_is_accepted_by_headless_vulkan',
         'fd_transport::tests::named_sender_path_survives_descriptor_transfer',
     ),
     'redunar-daemon': (
@@ -29,7 +30,19 @@ def run_cases(package, names, temporary):
     command = ['cargo', 'test', '--locked', '--offline', '--lib', '-p', package,
                '--target-dir', str(BUILD / 'checks/root'), '--', '--ignored', '--exact',
                '--test-threads=1', '--format=pretty', '--color=never', *names]
-    result = subprocess.run(command, cwd=ROOT, env=dict(os.environ, TMPDIR=temporary),
+    env = dict(os.environ, TMPDIR=temporary)
+    if package == 'redunar-capture-vulkan':
+        directory = Path(env.get('REDUNAR_LVP_DIR', '/usr/share/vulkan/icd.d'))
+        for filename in ('lvp_icd.x86_64.json', 'lvp_icd.json'):
+            manifest = directory / filename
+            if manifest.is_file():
+                break
+        else:
+            raise RuntimeError('Mesa Lavapipe is required for the headless Vulkan test.')
+        # Older loaders read VK_ICD_FILENAMES. Keep both overrides local to this run.
+        env.pop('VK_ADD_DRIVER_FILES', None)
+        env['VK_DRIVER_FILES'] = env['VK_ICD_FILENAMES'] = str(manifest.absolute())
+    result = subprocess.run(command, cwd=ROOT, env=env,
                             stdout=subprocess.PIPE, text=True)
     print(result.stdout, flush=True)
     result.check_returncode()

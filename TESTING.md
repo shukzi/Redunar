@@ -102,11 +102,19 @@ After `tools/validate.sh full` finishes, run the same integration checks as
 python3 tools/test-integration.py
 ```
 
-The runner selects seven ignored Rust tests by exact name. Four exercise
+The runner selects eight ignored Rust tests by exact name. Four exercise
 Unix socket permissions, cleanup, producer failure, descriptor transfer and
 Replay release routing. Three use FFprobe to identify H.264 and Opus streams
 in synthetic MP4 and Matroska files. Each selected test must run and pass.
-Use an environment with filesystem Unix sockets, FFprobe and libopus.
+The eighth creates the overlay blend pipeline with Mesa Lavapipe. This checks
+pipeline creation on a software Vulkan device. Hardware capture still needs
+separate testing.
+
+Use an environment with filesystem Unix sockets, FFprobe, libopus and Mesa
+Lavapipe (`mesa-vulkan-drivers` on Ubuntu). The runner looks for
+`lvp_icd.x86_64.json` or `lvp_icd.json` in `/usr/share/vulkan/icd.d`.
+Set `REDUNAR_LVP_DIR` to the directory containing the manifest for an isolated
+installation. If neither manifest exists, integration validation fails.
 
 The WebKit stage checks startup and History loading, per-game settings,
 Replay inventory recovery and decoded playback against the production build

@@ -43,9 +43,10 @@ impl Activation {
             return Err(io::Error::other("unsafe activation directory"));
         }
         if let Ok(meta) = fs::symlink_metadata(&path) {
+            // Permission and resource errors can hide a live listener.
             if !meta.file_type().is_socket()
                 || meta.uid() != parent.uid()
-                || connect_bounded(&path).is_ok()
+                || !matches!(connect_bounded(&path), Err(error) if error.kind() == io::ErrorKind::ConnectionRefused)
             {
                 return Err(io::Error::other(
                     "activation endpoint is already occupied or unsafe",
@@ -273,10 +274,36 @@ mod tests {
         fs::remove_dir_all(root).unwrap();
     }
     #[test]
+    fn inaccessible_listener_keeps_its_socket() {
+        let root = root("inaccessible");
+        let path = root.join("a.sock");
+        let listener = UnixListener::bind(&path).unwrap();
+        let original = fs::symlink_metadata(&path).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o400)).unwrap();
+        assert!(Activation::bind(path.clone()).is_err());
+        assert_eq!(fs::symlink_metadata(&path).unwrap().ino(), original.ino());
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+        connect_bounded(&path).unwrap();
+        drop(listener);
+        fs::remove_dir_all(root).unwrap();
+    }
+    #[test]
     fn stale_socket_symlink_malformed_and_slow_client() {
         let root = root("stale");
         let path = root.join("a.sock");
-        drop(UnixListener::bind(&path).unwrap());
+        let listener = UnixListener::bind(&path).unwrap();
+        let original = fs::symlink_metadata(&path).unwrap();
+        let duplicate = listener.try_clone().unwrap();
+        drop(listener);
+        // A concurrent fork can keep the listener alive until exec closes its copy.
+        assert!(Activation::bind(path.clone()).is_err());
+        assert_eq!(fs::symlink_metadata(&path).unwrap().ino(), original.ino());
+
+        // Shut down the shared socket so even inherited descriptors stop accepting.
+        // SAFETY: duplicate owns the listening descriptor throughout shutdown.
+        let result = unsafe { libc::shutdown(duplicate.as_raw_fd(), libc::SHUT_RDWR) };
+        assert_eq!(result, 0, "{}", io::Error::last_os_error());
+        drop(duplicate);
         let activation = Activation::bind(path.clone()).unwrap();
         let mut invalid = UnixStream::connect(&path).unwrap();
         invalid.write_all(b"InvalidOpenV1\r\n").unwrap();
