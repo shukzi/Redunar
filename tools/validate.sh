@@ -26,6 +26,7 @@ fi
 rustc --version
 node --version
 git diff --check
+git diff --cached --check
 python3 -m unittest discover -s tools/tests -p 'test_*.py'
 for script in tools/*.sh tools/lib/*.sh; do bash -n "$script"; done
 # Check the public POSIX entry point before any expensive native compilation.

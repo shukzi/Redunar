@@ -4,9 +4,15 @@
 
 ## How was it verified?
 
-<!-- Identify the tested revision, checks and results. For a fix, describe the
-failure before the change. Include relevant review outcomes and any checks
-that failed or could not run. Omit private logs, local paths and personal data. -->
+<!-- Complete each line. Use the first 12 or more characters of the tested
+branch commit. Omit private logs, local paths and personal data. -->
+- Revision:
+- Checks:
+- Results:
+- Limitations:
+
+<!-- Describe the previous failure for a fix. Include relevant review outcomes.
+List failed or skipped checks under Limitations, or write None. -->
 
 ## What could go wrong?
 

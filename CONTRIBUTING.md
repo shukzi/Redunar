@@ -196,6 +196,37 @@ fixture requirements.
 | Packaging or updates | Check affected packages, contents, permissions and upgrade behavior. Distinguish package inspection from installed runtime tests. |
 | Release candidate | Run `release` on the integrated candidate and follow the [release procedure](docs/RELEASING.md). |
 
+### Check the pull request
+
+Use the [PR template](.github/pull_request_template.md). Keep the three
+headings in order. Complete each verification field on its own line.
+
+- **Revision** identifies the tested branch commit. Use at least the first
+  12 characters of its SHA. Update the evidence after pushing new commits.
+- **Checks** names the commands or scenarios you ran.
+- **Results** describes what happened. For a fix, explain the original failure.
+- **Limitations** lists failed, skipped or unavailable checks. Write
+  `None` if there are no known limits.
+
+To check a draft locally, replace `PR_BODY_FILE` with the path to the
+description outside the checkout. Use a verified target ref.
+
+```sh
+python3 tools/check-pr.py --base origin/main --body PR_BODY_FILE
+```
+
+On pull requests, **Validate source** checks the event’s target and branch
+commits against the merge checkout before building. The branch must contain
+the target commit and its tree must match the merge result. The check rejects
+empty changes, whitespace errors and conflict markers reported by
+`git diff --check`. It also checks the description for missing fields,
+common placeholders and an outdated revision. Editing the PR reruns validation.
+
+A passing check establishes that the fields are present. Reviewers must
+confirm the evidence supports the change and resolve any reported failures.
+Keep branch protection current so a newer target commit requires another
+check.
+
 ### Review and merge decision
 
 Review the complete change against its recorded base, including new files.
