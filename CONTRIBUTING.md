@@ -102,17 +102,20 @@ package before building (vulkan-headers on Fedora, libvulkan-dev on Debian).
 The helper loads the installed Vulkan driver at runtime; no CUDA toolkit or
 separate NVIDIA SDK is needed for the Vulkan Video path.
 
+## Prepare release images
 
-Before the first compatibility build with a new pinned base image, prepare the
-build image while network access is available:
+Before the first release build, run this command with network access as the
+same user who will run rootless Podman during qualification.
 
 ```sh
-podman build --pull=missing --network=host --tag localhost/redunar-build-glibc-2.36:bookworm --file packaging/build-images/glibc-2.36.Containerfile packaging/build-images
+tools/bootstrap-release-images.sh
 ```
 
-This downloads only build dependencies into a rootless container image. The
-documented validation/release commands then use the cached image without network
-access; no application installation or runtime acceptance is part of bootstrap.
+This caches the compatibility build layers and pulls the pinned Arch image.
+Repeat the command if either image pin or the Containerfile changes, or if
+Podman loses the cached images or layers. The compatibility build and Arch
+packaging disable image pulls and container networking. Quick and full
+validation do not require these images.
 
 ## Build and state isolation
 

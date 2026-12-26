@@ -48,6 +48,10 @@ jobs:
             echo 'This tag predates release manifest verification. Use a new integrated release tag.' >&2
             exit 1
           fi
+          if [[ ! -x tools/bootstrap-release-images.sh ]]; then
+            echo 'This tag predates offline package qualification. Use a new integrated release tag.' >&2
+            exit 1
+          fi
           tools/check-release-inputs.sh "$RELEASE_TAG"
           printf 'commit=%s\n' "$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - uses: ./.github/actions/setup
@@ -70,12 +74,8 @@ jobs:
               exit 1
             }
           done
-      - name: Bootstrap compatibility image
-        run: |
-          podman build --pull=always --network=host \
-            --tag localhost/redunar-build-glibc-2.36:bookworm \
-            --file packaging/build-images/glibc-2.36.Containerfile \
-            packaging/build-images
+      - name: Bootstrap release images
+        run: tools/bootstrap-release-images.sh
       - name: Validate and prepare unsigned packages
         id: prepare
         env:

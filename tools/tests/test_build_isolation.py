@@ -26,6 +26,7 @@ class BuildIsolationTests(unittest.TestCase):
         (self.root / 'tools/lib').mkdir(parents=True)
         for name in ('build-linux-release.sh', 'build-ui.py', 'source-snapshot.py', 'prepare-release.sh'):
             shutil.copy2(TOOLS / name, self.root / 'tools' / name)
+        shutil.copy2(TOOLS / 'lib/release-images.sh', self.root / 'tools/lib/release-images.sh')
         shutil.copy2(TOOLS / 'lib/release-paths.sh', self.root / 'tools/lib/release-paths.sh')
         (self.root / '.gitignore').write_text('.redunar-build/\nnode_modules/\ntarget/\n**/dist/\n')
         (self.root / 'output/tauri-redunar').mkdir(parents=True)
@@ -56,6 +57,8 @@ import json, os, subprocess, sys, time
 from pathlib import Path
 if os.environ.get('FAKE_FAIL'):
     sys.exit(9)
+if sys.argv[1] in ('build', 'run'):
+    assert '--pull=never' in sys.argv and '--network=none' in sys.argv
 if sys.argv[1] == 'build':
     Path(sys.argv[sys.argv.index('--iidfile') + 1]).write_text('sha256:fixture-image')
 if sys.argv[1] == 'run':

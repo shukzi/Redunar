@@ -11,11 +11,8 @@ if [[ "$output_directory" != /* ]]; then
   output_directory="$workspace_root/$output_directory"
 fi
 
-mkdir -p "$output_directory"
-find "$output_directory" -maxdepth 1 -type f \( \
-  -name 'redunar-app-linux-*' -o -name '*.sha256' -o \
-  -name 'SHA256SUMS' -o -name 'SHA256SUMS.sig' -o -name 'VERSION' \
-\) -delete
+source "$workspace_root/tools/lib/release-images.sh"
+require_arch_image
 
 if [[ -z "$private_key" || "$private_key" != /* ]]; then
   printf '%s\n' 'build-install-assets.sh requires an absolute release private-key path as its second argument or REDUNAR_RELEASE_SIGNING_KEY' >&2
@@ -54,6 +51,12 @@ do
     exit 1
   fi
 done
+
+mkdir -p "$output_directory"
+find "$output_directory" -maxdepth 1 -type f \( \
+  -name 'redunar-app-linux-*' -o -name '*.sha256' -o \
+  -name 'SHA256SUMS' -o -name 'SHA256SUMS.sig' -o -name 'VERSION' \
+\) -delete
 
 rpm_directory=$(mktemp -d "$workspace_root/target/.install-rpm.XXXXXX")
 trap 'rm -rf -- "$rpm_directory"' EXIT

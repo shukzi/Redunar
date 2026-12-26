@@ -21,6 +21,10 @@
 
 ## Qualify before publication
 
+[Prepare the release images](../CONTRIBUTING.md#prepare-release-images) with
+network access before running qualification. Use the same Podman storage for
+both steps. A missing image stops the build.
+
 ```sh
 tools/prepare-release.sh vMAJOR.MINOR.PATCH
 ```
@@ -65,7 +69,8 @@ This uploads source-derived artifacts and logs. `publish=true` first performs
 the same qualification, then waits for the configured `release` environment's
 required review before signing and publishing.
 
-The workflow requires a tag that includes `tools/lib/release-assets.sh` and
+The workflow runs `tools/bootstrap-release-images.sh` before qualification.
+The tag must include that script, `tools/lib/release-assets.sh` and
 the corresponding manifest generation in `tools/prepare-release.sh`. Older
 tags lack these checks. Leave them unchanged and qualify a new version.
 

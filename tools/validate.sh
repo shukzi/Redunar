@@ -15,6 +15,11 @@ trap 'result=$?; printf "result=%s\nreport=%s\n" "$result" "$report"' EXIT
 printf 'date=%s\ncommit=%s\nmode=%s\n' "$(date -u +%FT%TZ)" "$(git rev-parse HEAD)" "$mode"
 git status --short
 python3 tools/source-snapshot.py --manifest-only "$workspace_root" "$report.source.json"
+if [[ "$mode" == release ]]; then
+  source tools/lib/release-images.sh
+  require_arch_image
+  export CARGO_NET_OFFLINE=true npm_config_offline=true
+fi
 # Fail before native compilation when the checkout is not bootstrapped.
 for command in rustc cargo node npm python3; do
   command -v "$command" >/dev/null || { printf 'Missing validation dependency: %s\n' "$command" >&2; exit 1; }

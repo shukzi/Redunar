@@ -4,6 +4,9 @@ set -euo pipefail
 workspace_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 cd -- "$workspace_root"
 source tools/lib/release-checks.sh
+source tools/lib/release-images.sh
+require_arch_image
+export CARGO_NET_OFFLINE=true npm_config_offline=true
 export CARGO_TARGET_DIR="$workspace_root/.redunar-build/checks/tauri"
 mkdir -p "$workspace_root/target"
 release_check_root=$(mktemp -d "${TMPDIR:-/tmp}/redunar-release.XXXXXX")

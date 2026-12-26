@@ -3,7 +3,7 @@ set -euo pipefail
 
 workspace_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 output_directory=${1:-"$workspace_root/target/packages"}
-arch_image='docker.io/library/archlinux@sha256:5b987b0196907ea97dd10e7b48e7d403c35c0389986da015aa86cf8d0b058084'
+source "$workspace_root/tools/lib/release-images.sh"
 
 if [[ "$output_directory" != /* ]]; then
   output_directory="$workspace_root/$output_directory"
@@ -12,9 +12,7 @@ command -v podman >/dev/null 2>&1 || {
   printf '%s\n' 'podman is required to build the native Arch package' >&2
   exit 1
 }
-if ! podman image exists "$arch_image"; then
-  podman pull "$arch_image"
-fi
+require_arch_image
 
 version=$(awk '$1 == "Version:" { print $2; exit }' "$workspace_root/packaging/redunar-app.spec")
 release=$(awk '$1 == "Release:" { print $2; exit }' "$workspace_root/packaging/redunar-app.spec")
@@ -42,7 +40,7 @@ sed \
 install -m 0644 "$workspace_root/packaging/arch/redunar-app.install" \
   "$package_build_root/redunar-app.install"
 
-podman run --rm --network=none --userns=keep-id \
+podman run --rm --pull=never --network=none --userns=keep-id \
   --user "$(id -u):$(id -g)" \
   --env HOME=/build/home \
   --volume "$package_build_root:/build:Z" \

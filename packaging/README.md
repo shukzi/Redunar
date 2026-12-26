@@ -6,6 +6,8 @@ is `redunar-app`, with its version and release defined in
 
 ## Build and verify
 
+[Prepare the release images](../CONTRIBUTING.md#prepare-release-images)
+before building compatibility binaries or an Arch package.
 Use [the release procedure](../docs/RELEASING.md) for qualification before
 publication. Compatibility binaries live under
 `.redunar-build/linux/native/tauri/release` and their source/hash records under
