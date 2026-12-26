@@ -20,6 +20,14 @@ Rust tests and strict Clippy. `release` adds compatibility builds and package
 release gates. These commands also validate the Tauri workspace. A root-only
 Cargo check does not cover it.
 
+Each mode checks the [frontend size budgets](PERFORMANCE.md#automated-regression-checks)
+after building the UI. To inspect the totals separately, run
+`npm --prefix output/tauri-redunar run build` followed by
+`python3 tools/check-ui-size.py`. Missing or empty output for any required
+type fails the check. The Node suite covers startup and background polling.
+The Rust tests in `full` and `release` check overlay refresh rates and
+Replay memory limits using synthetic inputs.
+
 Focused checks include:
 
 ```sh

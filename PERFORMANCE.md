@@ -18,6 +18,29 @@ During active capture, target less than 1% of one CPU core for Redunar's capture
 overlay, audio, and replay workers. Measure game frame pacing, encoder cost,
 CPU, GPU, memory, drops, and backpressure separately.
 
+## Automated regression checks
+
+The [validation checks](TESTING.md#validation-entry-points) limit the
+uncompressed frontend build to 280 KiB of JavaScript, 295 KiB of CSS and
+6 KiB of HTML. Each limit covers all chunks of that type, including deferred
+chunks. These budgets allow about 8% growth over the initial JavaScript and
+CSS sizes and 2 KiB for changes to the entry page. They exclude fonts,
+images and other assets. A larger bundle warrants review even when the
+startup time on one machine stays the same.
+
+Synthetic tests check that hidden windows leave no runtime polling timer,
+even across 100 visibility cycles. With a pending update check, startup
+performs one initial runtime refresh and renders without waiting for the
+update. OpenGL checks hardware and closed-menu telemetry every 50 ms.
+The Vulkan fixture expects 40 frame summaries over ten seconds at 100 FPS
+and retains 240 intervals. Replay tests exercise the [memory and spool
+limits](#replay-bounds) independently of the configured constants.
+
+Review any proposed increase against the previous build with the same
+inputs. Record the measured change, its cause and the cost of alternatives.
+These checks bound output size and work counts. Measure startup latency,
+idle CPU, RSS and game frame pacing separately on the target system.
+
 ## Collection rules
 
 - Discover sensors once and sample cached paths at 1 Hz.

@@ -1520,7 +1520,7 @@ mod tests {
     #[test]
     fn queued_payload_bytes_have_a_fixed_bound_and_release_exactly() {
         let shared = SharedStats::default();
-        assert!(shared.reserve_queued_bytes(MAX_QUEUED_BYTES));
+        assert!(shared.reserve_queued_bytes(32 * 1024 * 1024));
         assert!(!shared.reserve_queued_bytes(1));
         assert_eq!(
             shared.queued_bytes.load(Ordering::Acquire),

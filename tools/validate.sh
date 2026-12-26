@@ -40,6 +40,7 @@ tauri_target="$build_root/checks/tauri"
 cargo check --locked --offline --workspace --all-targets --target-dir "$root_target"
 # Tauri embeds ui/dist even for checks; always build it before checking a fresh checkout.
 npm --prefix output/tauri-redunar run build
+python3 tools/check-ui-size.py
 cargo check --locked --offline --manifest-path output/tauri-redunar/src-tauri/Cargo.toml --all-targets --target-dir "$tauri_target"
 node --test output/tauri-redunar/tests/*.test.mjs
 if [[ "$mode" != quick ]]; then

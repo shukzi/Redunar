@@ -2452,6 +2452,14 @@ mod tests {
         assert_eq!(state.preset, Preset::FpsOnly);
         assert_eq!(state.scale_percent, 100);
         assert_eq!(state.edge_spacing.pixels(), 48);
+
+        // A closed menu shares the hardware read cadence even at 1,000 FPS.
+        for millisecond in 1..=1_000_u64 {
+            state.refresh(1 + millisecond * 1_000_000);
+            let expected = 1 + (millisecond / 50) * 50_000_000;
+            assert_eq!(state.last_hardware_read_ns, expected);
+            assert_eq!(state.last_menu_read_ns, expected);
+        }
         fs::remove_file(path).expect("remove telemetry");
     }
 
