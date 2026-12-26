@@ -255,6 +255,40 @@ sys.exit(runner['cli']())
             self.assertIn('deadline', result['reason'])
             self.assertLess(time.monotonic()-started, 3)
 
+    def test_interruption_survives_failed_final_git_check(self):
+        before = {'commit': 'revision', 'source_sha256': 'source'}
+        failure = subprocess.CalledProcessError(-15, ['git'])
+        with tempfile.TemporaryDirectory() as root, patch.object(RUNNER, 'ROOT', Path(root)), \
+                patch.object(sys, 'argv', ['test-ui.py', '--suite', 'clip-scrolling']), \
+                patch.object(RUNNER, 'source_snapshot', side_effect=[before, failure]), \
+                patch.object(RUNNER, 'build_problem', return_value=None), \
+                patch.object(RUNNER, 'prerequisites', return_value=[]), \
+                patch.object(RUNNER, 'run_suite', side_effect=KeyboardInterrupt('SIGTERM')), \
+                redirect_stdout(io.StringIO()):
+            with self.assertRaisesRegex(KeyboardInterrupt, 'SIGTERM'):
+                RUNNER.main()
+            report = json.loads(next(Path(root).rglob('results.json')).read_text())
+            self.assertIsNone(report['source_unchanged'])
+            self.assertTrue(report['assets_unchanged'])
+            self.assertEqual(report['verification_errors'], {'source_unchanged': 'CalledProcessError'})
+            self.assertIn('SIGTERM', report['suites']['clip-scrolling']['reason'])
+            self.assertEqual(report['suites']['layout']['status'], 'not_run')
+
+    def test_unverified_assets_fail_an_otherwise_successful_run(self):
+        before = {'commit': 'revision', 'source_sha256': 'source'}
+        with tempfile.TemporaryDirectory() as root, patch.object(RUNNER, 'ROOT', Path(root)), \
+                patch.object(sys, 'argv', ['test-ui.py', '--suite', 'clip-scrolling']), \
+                patch.object(RUNNER, 'source_snapshot', return_value=before), \
+                patch.object(RUNNER, 'asset_hashes', side_effect=[{}, PermissionError()]), \
+                patch.object(RUNNER, 'build_problem', return_value=None), \
+                patch.object(RUNNER, 'prerequisites', return_value=[]), \
+                patch.object(RUNNER, 'run_suite', return_value={'status': 'passed'}), \
+                redirect_stdout(io.StringIO()):
+            self.assertEqual(RUNNER.main(), 1)
+            report = json.loads(next(Path(root).rglob('results.json')).read_text())
+            self.assertTrue(report['source_unchanged'])
+            self.assertIsNone(report['assets_unchanged'])
+
     def test_blocked_preflight_never_starts_a_suite(self):
         args = SimpleNamespace(list=False, integration=False, group=['media'], suite=[], preflight=True, timeout=1)
         with tempfile.TemporaryDirectory() as temporary, \

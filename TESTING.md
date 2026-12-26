@@ -241,6 +241,9 @@ Results and screenshots go to a unique `.redunar-build/reports/ui/` directory.
 Results distinguish passed, failed, blocked and unselected tests. Exit 1 reports
 failure; exit 2 reports blocked prerequisites. A blocked group is not a pass.
 Each suite must exit successfully and record at least one named check.
+The runner saves suite outcomes before it rechecks the source and build.
+A `null` value for `source_unchanged` or `assets_unchanged` means verification
+did not finish. The run cannot pass without both comparisons.
 The report distinguishes a suite exit status from a terminating signal,
 a deadline and an interruption of the runner. An exit status of 143 alone
 does not identify the sender or prove that the suite received a signal.

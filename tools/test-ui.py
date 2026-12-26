@@ -226,6 +226,32 @@ def arguments():
     return parser.parse_args()
 
 
+def finish_report(run, report, before):
+    path = run/'results.json'
+
+    def save():
+        pending = run/'results.tmp'
+        pending.write_text(json.dumps(report, indent=2)+'\n')
+        pending.replace(path)
+
+    # Preserve the suite outcomes before running Git or reading build files.
+    # A missing comparison must never count as a successful verification.
+    report.update(source_unchanged=None, assets_unchanged=None)
+    save()
+    print('Report: '+str(path), flush=True)
+    comparisons = (
+        ('source_unchanged', source_snapshot, before),
+        ('assets_unchanged', lambda: asset_hashes(ROOT/'output/tauri-redunar/ui/dist'), report['assets']),
+    )
+    for field, read, expected in comparisons:
+        try:
+            report[field] = read() == expected
+        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+            report.setdefault('verification_errors', {})[field] = type(error).__name__
+            print(f'Could not verify {field} ({type(error).__name__})', file=sys.stderr)
+    save()
+
+
 def main():
     args = arguments()
     if args.list:
@@ -297,10 +323,7 @@ def main():
                     detail = ' '.join(reasons) or result.get('reason', '')
                     print(name+': '+result['status']+(' — '+detail if detail else ''), flush=True)
         finally:
-            report['source_unchanged'] = source_snapshot() == before
-            report['assets_unchanged'] = asset_hashes(ROOT/'output/tauri-redunar/ui/dist') == report['assets']
-            (run/'results.json').write_text(json.dumps(report, indent=2)+'\n')
-            print('Report: '+str(run/'results.json'), flush=True)
+            finish_report(run, report, before)
         statuses = {item['status'] for item in report['suites'].values()}
         if 'failed' in statuses or not report['source_unchanged'] or not report['assets_unchanged']:
             return 1
