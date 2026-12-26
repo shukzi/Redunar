@@ -28,6 +28,12 @@ type fails the check. The Node suite covers startup and background polling.
 The Rust tests in `full` and `release` check overlay refresh rates and
 Replay memory limits using synthetic inputs.
 
+The Python tooling suite tests the release checks for obsolete helper
+messages, installer placeholders and RPM exclusions with local fixtures.
+A forbidden match or a search error must stop qualification. These tests
+run without building packages. The release gate checks the generated
+installer and, when rpmbuild is available, the RPM itself.
+
 Focused checks include:
 
 ```sh

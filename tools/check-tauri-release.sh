@@ -3,6 +3,7 @@ set -euo pipefail
 
 workspace_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 cd -- "$workspace_root"
+source tools/lib/release-checks.sh
 export CARGO_TARGET_DIR="$workspace_root/.redunar-build/checks/tauri"
 mkdir -p "$workspace_root/target"
 release_check_root=$(mktemp -d "${TMPDIR:-/tmp}/redunar-release.XXXXXX")
@@ -128,7 +129,7 @@ test ! -u "$staging_root/usr/libexec/redunar-update-helper"
 test ! -g "$staging_root/usr/libexec/redunar-update-helper"
 test ! -e "$staging_root/usr/libexec/redunar-kms-helper"
 rg -Fq 'Command::new(pkexec)' output/tauri-redunar/src-tauri/src/updates.rs
-! rg -Fq 'restricted helper was not authorized' output/tauri-redunar/src-tauri/src output/tauri-redunar/ui/app.js
+check_helper_wording output/tauri-redunar/src-tauri/src output/tauri-redunar/ui/app.js
 rg -Fq 'RedunarService::for_tauri()' output/tauri-redunar/src-tauri/src/backend.rs
 
 installer_output="$release_check_root/install-assets"
@@ -177,7 +178,7 @@ openssl dgst -sha256 -verify "$test_public_key" \
   -signature "$installer_output/SHA256SUMS.sig" \
   "$installer_output/SHA256SUMS" >/dev/null
 tools/render-public-installer.sh example/redunar "$installer_output/install.sh" "$test_public_key"
-! grep -Eq '@REDUNAR_(GITHUB_REPOSITORY|RELEASE_PUBLIC_KEY_PEM|CONFIGURATION_HELPER)@' "$installer_output/install.sh"
+check_installer_placeholders "$installer_output/install.sh"
 REDUNAR_GLIBC_VERSION=2.36 "$installer_output/install.sh" --check \
   | grep -Fq 'https://github.com/example/redunar/releases/latest/download/'
 
@@ -192,15 +193,13 @@ if command -v rpmbuild >/dev/null 2>&1; then
   grep -Fxq '/usr/lib64/gstreamer-1.0/libgstlibav.so' <<<"$rpm_requirements"
   grep -Fxq '/usr/lib64/gstreamer-1.0/libgstautodetect.so' <<<"$rpm_requirements"
   grep -Fxq '/usr/lib64/gstreamer-1.0/libgstpulseaudio.so' <<<"$rpm_requirements"
-  ! grep -Eq '^ffmpeg(-free|-libs)?([[:space:]]|$)' <<<"$rpm_requirements"
   rpm_conflicts=$(query_rpm -qp --qf '[%{CONFLICTNAME}\n][%{OBSOLETENAME}\n]' "$rpm_path")
-  ! grep -Eiq 'ffmpeg|libavcodec' <<<"$rpm_conflicts"
   rpm_scripts=$(query_rpm -qp --scripts "$rpm_path")
   grep -Fq 'postinstall scriptlet' <<<"$rpm_scripts"
   grep -Fq '/usr/bin/udevadm control --reload-rules' <<<"$rpm_scripts"
   grep -Fq '/usr/bin/udevadm trigger --subsystem-match=input --sysname-match=event* --property-match=ID_INPUT_KEYBOARD=1 --action=change' <<<"$rpm_scripts"
   grep -Fq '/usr/bin/udevadm trigger --subsystem-match=input --sysname-match=event* --property-match=ID_INPUT_MOUSE=1 --action=change' <<<"$rpm_scripts"
-  ! grep -Eiq 'pkexec|polkit|steam|/usr/bin/sudo' <<<"$rpm_scripts"
+  check_rpm_exclusions "$rpm_requirements" "$rpm_conflicts" "$rpm_scripts"
 fi
 
 printf '%s\n' 'Redunar Tauri release checks passed.'
