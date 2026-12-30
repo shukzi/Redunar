@@ -23,6 +23,8 @@ fn completion_claims_exit_once_and_rejects_new_launches() {
     assert!(f.engine.prepare_background_exit(generation).unwrap());
     assert!(!f.engine.prepare_background_exit(generation).unwrap());
     assert!(f.engine.ensure_idle().is_err());
+    assert!(f.engine.finish_for_exit(Err("Steam busy".into())).is_err());
+    f.engine.ensure_idle().unwrap();
     f.engine.tick(&MonitorSnapshot::default());
     assert!(f.engine.lifecycle.pending.is_none());
 }

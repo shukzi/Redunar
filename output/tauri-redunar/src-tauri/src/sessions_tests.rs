@@ -997,4 +997,6 @@ fn update_restart_claim_is_serialized_with_launch_and_blocks_new_sessions() {
     f.engine.claim_update_restart().unwrap();
     assert!(f.engine.shutdown);
     assert!(f.engine.start(f.plan("/bin/true", &[])).is_err());
+    assert!(f.engine.finish_for_exit(Err("Steam busy".into())).is_err());
+    f.engine.ensure_idle().unwrap();
 }

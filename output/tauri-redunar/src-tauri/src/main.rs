@@ -425,10 +425,6 @@ fn main() {
         .expect("Could not open Redunar");
     app.run(|app, event| {
         if let tauri::RunEvent::ExitRequested { ref api, .. } = event {
-            let Ok(_guard) = steam_setup::access() else {
-                api.prevent_exit();
-                return;
-            };
             // Keep the app visible if session cleanup needs user attention.
             if let Err(error) = app.state::<sessions::Sessions>().end_for_exit() {
                 api.prevent_exit();

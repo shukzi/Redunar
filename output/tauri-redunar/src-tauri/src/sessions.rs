@@ -310,13 +310,8 @@ impl Sessions {
     }
 
     pub fn end_for_exit(&self) -> Result<(), String> {
-        let mut engine = lock(&self.shared.engine);
-        engine.shutdown = true;
-        let result = engine.finish();
-        if result.is_err() {
-            engine.shutdown = false;
-        }
-        result
+        let access = crate::steam_setup::access();
+        lock(&self.shared.engine).finish_for_exit(access)
     }
 
     pub fn shutdown(&self) {
@@ -402,6 +397,20 @@ impl Engine {
             shutdown: false,
             lifecycle: crate::session_lifecycle::Lifecycle::default(),
         }
+    }
+
+    fn finish_for_exit(
+        &mut self,
+        access: Result<std::sync::MutexGuard<'_, ()>, String>,
+    ) -> Result<(), String> {
+        // Both background exit and update restart may have claimed shutdown
+        // before the desktop delivers its exit event. Any veto releases it.
+        self.shutdown = true;
+        let result = access.and_then(|_guard| self.finish());
+        if result.is_err() {
+            self.shutdown = false;
+        }
+        result
     }
 
     fn claim_update_restart(&mut self) -> Result<(), String> {

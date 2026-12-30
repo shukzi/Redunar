@@ -335,7 +335,7 @@ fn account_has_exact_launch_options(
     app_id: SteamAppId,
     expected: &str,
 ) -> Result<AccountLaunchOptions, SteamLaunchOptionsReason> {
-    let Some(document) = read_vdf(path).map_err(vdf_reason)? else {
+    let Some(document) = read_vdf(path, true).map_err(vdf_reason)? else {
         return Ok(AccountLaunchOptions::NotConfigured);
     };
     launch_options_value(&document, app_id).map_or(Ok(AccountLaunchOptions::Ambiguous), |value| {
@@ -621,6 +621,19 @@ mod tests {
             SteamLaunchOptionsStatus::Unavailable(SteamLaunchOptionsReason::ConfigurationMalformed)
         );
 
+        for directive in ["#base", "#include"] {
+            fs::write(
+                &config,
+                format!(r#""UserLocalConfigStore" {{ {directive} "external.vdf" }}"#),
+            )
+            .unwrap();
+            assert_eq!(
+                fixture.detector().status(Fixture::app_id(), EXPECTED),
+                SteamLaunchOptionsStatus::Unavailable(
+                    SteamLaunchOptionsReason::ConfigurationMalformed
+                )
+            );
+        }
         let oversized = File::create(&config).expect("oversized config");
         oversized
             .set_len(super::super::steam_discovery::MAX_VDF_BYTES + 1)

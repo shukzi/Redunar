@@ -747,7 +747,7 @@ fn is_shared_runtime(executable: &Path) -> bool {
 }
 
 fn read_vdf_if_present(path: &Path) -> Option<VdfObject> {
-    read_vdf(path).ok().flatten()
+    read_vdf(path, false).ok().flatten()
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -762,7 +762,7 @@ pub(super) enum VdfReadError {
     Malformed,
 }
 
-pub(super) fn read_vdf(path: &Path) -> Result<Option<VdfObject>, VdfReadError> {
+pub(super) fn read_vdf(path: &Path, editable: bool) -> Result<Option<VdfObject>, VdfReadError> {
     let metadata = match fs::symlink_metadata(path) {
         Ok(metadata) => metadata,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
@@ -790,6 +790,9 @@ pub(super) fn read_vdf(path: &Path) -> Result<Option<VdfObject>, VdfReadError> {
         return Err(VdfReadError::Oversized);
     }
     let text = std::str::from_utf8(&bytes).map_err(|_| VdfReadError::InvalidUtf8)?;
+    if editable {
+        return parse_editable_vdf(text).map(Some);
+    }
     VdfParser::new(text)
         .parse()
         .map(Some)
