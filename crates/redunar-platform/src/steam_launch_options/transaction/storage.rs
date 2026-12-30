@@ -146,12 +146,17 @@ impl Snapshot {
 }
 
 pub(super) fn account_key(home: &Path) -> Result<String, String> {
+    verified_document(home).map(|(key, _)| key)
+}
+
+// A reminder and a write must agree on which account and syntax are safe.
+pub(super) fn verified_document(home: &Path) -> Result<(String, super::VdfObject), String> {
     let dir = Directory::open(home)?;
     let snapshot = Snapshot::read(&dir, CONFIG)?;
-    document(&snapshot.text)?;
+    let doc = document(&snapshot.text)?;
     dir.check(home)?;
     snapshot.matches(&dir, CONFIG)?;
-    Ok(dir.key)
+    Ok((dir.key, doc))
 }
 
 pub(super) fn apply(

@@ -92,7 +92,7 @@ pub struct State {
 pub async fn steam_integration_state() -> Result<State, String> {
     let service = backend::service();
     tauri::async_runtime::spawn_blocking(move || {
-        let pending = service
+        let pending: Vec<Change> = service
             .steam_queue()?
             .pending()
             .map(|(game, app, enable)| Change {
@@ -101,7 +101,12 @@ pub async fn steam_integration_state() -> Result<State, String> {
                 enable,
             })
             .collect();
-        let mut error = FAILURE.lock().unwrap().clone();
+        // A successful combined restart can drain the queue while the worker sleeps.
+        let mut error = if pending.is_empty() {
+            None
+        } else {
+            FAILURE.lock().unwrap().clone()
+        };
         let saved = service.saved_steam_options().unwrap_or_else(|reason| {
             error = Some(reason);
             Vec::new()
@@ -153,6 +158,8 @@ pub async fn change_steam_integration(
             .collect::<Result<Vec<_>, String>>()?;
         let deferred = service.change_steam(&requests, timing)?;
         if deferred || timing == Timing::Cancel {
+            // The worker will revalidate the revised batch on its next attempt.
+            *FAILURE.lock().unwrap() = None;
             app.state::<Worker>()
                 .wake
                 .send(true)

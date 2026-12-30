@@ -247,3 +247,17 @@ fn flatpak_alias_is_never_an_edit_destination() {
     assert!(f.edit(&[change(42, true)]).is_err());
     assert_eq!(f.text(), INPUT);
 }
+
+#[test]
+fn reminder_rejects_configuration_directives() {
+    let fixture = Fixture::new();
+    assert!(verified_document(&fixture.home).is_ok());
+    for directive in ["#base", "#include"] {
+        let ambiguous = INPUT.replace(
+            r#""42" {"#,
+            &format!(r#""42" {{ {directive} "external.vdf" "#),
+        );
+        fs::write(&fixture.config, ambiguous).unwrap();
+        assert!(verified_document(&fixture.home).is_err());
+    }
+}

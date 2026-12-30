@@ -173,10 +173,7 @@ fn plan(text: &str, changes: &[Change]) -> Result<String, String> {
 pub fn steam_saved_options(
     expected: &[(SteamAppId, String)],
 ) -> Result<Vec<(u32, Option<bool>)>, String> {
-    let (_, path) = locate(&home()?)?;
-    let doc = crate::steam_discovery::read_vdf(&path)
-        .map_err(|e| vdf_reason(e).to_string())?
-        .ok_or(INVALID)?;
+    let (_, doc) = storage::verified_document(&home()?)?;
     let apps = launch_apps(&doc).map_err(|()| INVALID)?.ok_or(INVALID)?;
     expected
         .iter()
