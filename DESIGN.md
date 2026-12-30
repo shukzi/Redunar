@@ -220,9 +220,11 @@ the error beside the retained content and keep Refresh library available.
 **Scan installed games** opens **Add games to library**. Select all applies
 to eligible new entries. Limit each import to 64 games and the remaining
 space in the 256-game catalog. Show saved games without importing them again.
-For native Steam games, offer **Restart Steam now**, **When Steam closes**
-(the default while Steam runs) and **Skip setup**. With Steam closed, offer
-**Set up now** or **Skip setup**. Make any restart explicit in the action bar.
+For native Steam games, ask **Restart Steam to apply launch options?** or,
+when Steam is closed, **Set up Steam launch options?** Default to **No**,
+which adds the games without scheduling setup. Make any restart explicit in
+the action bar. In **Manage Steam integration**, offer **Restart Steam now**
+and **When Steam closes** (the default while Steam runs).
 
 Keep **Manage Steam integration** in the Library actions menu. Also offer it
 from scan results for saved games and from **More → Edit launch settings**

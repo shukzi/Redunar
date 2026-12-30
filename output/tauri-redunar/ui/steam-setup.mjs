@@ -19,7 +19,7 @@ function setupContent(setup) {
   const missing = setup.configuration_state === 'not-configured';
   const running = setup.configuration_state === 'steam-running';
   const options = escape(setup.launch_options || '');
-  const instruction = '<p>Paste this into the Launch Options for this game in Steam. Then press Play.</p>';
+  const instruction = !missing ? '<p>Check Launch Options in Steam. Only paste this command if the field is empty.</p>' : '<p>Paste this into the Launch Options for this game in Steam. Then press Play.</p>';
   const field = options ? `<div class="steam-options-field">
     <textarea id="steam-launch-options" aria-label="Steam Launch Options" rows="2" readonly spellcheck="false">${options}</textarea>
     <button class="button${configured?'':' primary'}" type="button" aria-label="Copy" data-copy-steam-options="${options}">${copyButtonContent(false)}</button>

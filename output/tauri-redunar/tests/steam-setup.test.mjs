@@ -82,7 +82,7 @@ test('unavailable setup never offers an unusable launch option', async () => {
 test('running Steam gives a launch step without turning ambiguity into success', async () => {
   const view=panel();
   await refreshSteamSetup(view,'1',async()=>({...setup,configuration_state:'steam-running',status:'Needs attention: Steam is running, so its in-memory Launch Options may differ from the saved file'}));
-  assert.match(view.content.innerHTML,/Paste this into the Launch Options for this game in Steam\. Then press Play\./);
+  assert.match(view.content.innerHTML,/Only paste this command if the field is empty/);
   assert.match(view.content.innerHTML,/data-copy-steam-options/);
   assert.match(view.content.innerHTML,/Check Steam launch options/);
   assert.doesNotMatch(view.content.innerHTML,/data-steam-missing|data-steam-configured/);
@@ -118,4 +118,11 @@ test('unchanged setup evidence preserves the existing option field', async () =>
   Object.defineProperty(view.content,'innerHTML',{get:()=>markup,set:()=>{writes++;}});
   await refreshSteamSetup(view,'1',async()=>setup);
   assert.equal(writes,0);
+});
+
+test('custom launcher text never gets a replacement instruction',async()=>{
+ const view=panel();
+ await refreshSteamSetup(view,'1',async()=>({...setup,configuration_state:'needs-attention',status:'This game already has custom Launch Options. Keep the existing command.'}));
+ assert.match(view.content.innerHTML,/Keep the existing command/);
+ assert.doesNotMatch(view.content.innerHTML,/Paste this into/);
 });

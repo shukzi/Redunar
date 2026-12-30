@@ -28,6 +28,13 @@
 #dialog .steam-list small {margin-left:auto;font-size:11px;color:var(--muted);text-align:right}
 #dialog .steam-list strong {font-weight:500;overflow-wrap:anywhere}
 #dialog .steam-timing {margin-top:18px;font-size:13px}
+#dialog #discovery-form .steam-timing:not([hidden]) {display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+#dialog #discovery-form .steam-timing>div {margin:0;gap:0;flex-wrap:nowrap}
+#dialog #discovery-form [data-when] {min-width:68px;border-radius:0 6px 6px 0}
+#dialog #discovery-form [data-when]:first-child {border-radius:6px 0 0 6px;margin-right:-1px}
+#dialog #discovery-form [data-when][aria-pressed=true] {position:relative}
+#dialog #discovery-form [data-when]::after {content:'✓';margin-left:8px;visibility:hidden}
+#dialog #discovery-form [data-when][aria-pressed=true]::after {visibility:visible}
 #dialog :is(.steam-timing>div,.steam-modes) {display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
 #dialog .steam-modes {margin:0 0 18px}
 #dialog :is(.steam-timing,.steam-modes) button {flex:1 1 auto;padding:8px 10px;min-height:36px;font-size:12px}

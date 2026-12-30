@@ -61,13 +61,13 @@ Both choices keep saved replays and their folder.
 For a native Steam game:
 
 1. Open Redunar and scan for installed games in Library.
-2. Select your games and choose when to set up Steam. Redunar can restart
-   Steam now or wait until Steam closes. Choose **Skip setup** to add games
-   without changing Steam.
+2. Select your games. Choose **Yes** to set up launch options and restart
+   Steam if it’s running. Choose **No** to add games without setting up Steam.
 3. After setup, launch the game from Steam or Redunar.
 
 Use **Library → ••• → Manage Steam integration** to set up more games, remove
-integration or cancel pending changes. If Redunar is closed when Steam exits,
+integration or cancel pending changes. Choose **When Steam closes** to defer
+setup without restarting Steam. If Redunar is closed when Steam exits,
 open Redunar while Steam is closed to apply pending changes.
 
 Automatic setup requires one native Steam account and leaves custom Launch

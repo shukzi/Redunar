@@ -62,6 +62,7 @@ pub enum SteamLaunchOptionsReason {
     ConfigurationMalformed,
     ConfigurationUnreadable,
     DuplicateConfigurationEntries,
+    CustomOptions,
     MultipleAccountsDisagree,
     SteamRunning,
     ProcessStateUnavailable,
@@ -92,6 +93,9 @@ impl fmt::Display for SteamLaunchOptionsReason {
             Self::ConfigurationUnreadable => "A Steam configuration file could not be read",
             Self::DuplicateConfigurationEntries => {
                 "Steam contains duplicate app or Launch Options entries"
+            }
+            Self::CustomOptions => {
+                "This game already has custom Launch Options. Keep the existing command."
             }
             Self::MultipleAccountsDisagree => {
                 "Steam user accounts do not agree on this game's Launch Options"
@@ -166,7 +170,10 @@ impl SteamLaunchOptionsDetector {
                 // Steam must be running for a game launch. A persisted exact
                 // match is sufficient to proceed; an unconfigured or mixed
                 // disk state remains ambiguous until Steam is restarted.
-                SteamLaunchOptionsStatus::Configured => SteamLaunchOptionsStatus::Configured,
+                SteamLaunchOptionsStatus::Configured
+                | SteamLaunchOptionsStatus::Ambiguous(SteamLaunchOptionsReason::CustomOptions) => {
+                    disk_status
+                }
                 _ => SteamLaunchOptionsStatus::Ambiguous(SteamLaunchOptionsReason::SteamRunning),
             },
             Err(reason) => SteamLaunchOptionsStatus::Unavailable(reason),
@@ -183,6 +190,7 @@ impl SteamLaunchOptionsDetector {
             return Err(SteamLaunchOptionsReason::NativeSteamNotFound);
         }
 
+        let mut custom = false;
         let mut configured = 0_usize;
         let mut not_configured = 0_usize;
         for root in roots {
@@ -190,6 +198,10 @@ impl SteamLaunchOptionsDetector {
                 match account_has_exact_launch_options(&config, app_id, expected)? {
                     AccountLaunchOptions::Configured => configured += 1,
                     AccountLaunchOptions::NotConfigured => not_configured += 1,
+                    AccountLaunchOptions::Custom => {
+                        custom = true;
+                        not_configured += 1;
+                    }
                     AccountLaunchOptions::Ambiguous => {
                         return Ok(SteamLaunchOptionsStatus::Ambiguous(
                             SteamLaunchOptionsReason::DuplicateConfigurationEntries,
@@ -200,6 +212,9 @@ impl SteamLaunchOptionsDetector {
         }
 
         Ok(match (configured, not_configured) {
+            (0, _) if custom => {
+                SteamLaunchOptionsStatus::Ambiguous(SteamLaunchOptionsReason::CustomOptions)
+            }
             (0, _) => SteamLaunchOptionsStatus::NotConfigured,
             (_, 0) => SteamLaunchOptionsStatus::Configured,
             _ => SteamLaunchOptionsStatus::Ambiguous(
@@ -215,6 +230,19 @@ fn native_steam_roots(home_directory: &Path) -> Result<Vec<PathBuf>, SteamLaunch
     }
     let canonical_home = fs::canonicalize(home_directory)
         .map_err(|_| SteamLaunchOptionsReason::HomeDirectoryUnavailable)?;
+    // The sandbox directory or its parents can themselves be aliases.
+    let mut sandbox_roots = Vec::new();
+    for dir in [
+        ".var/app",
+        ".var/app/com.valvesoftware.Steam",
+        ".var/app/com.valvesoftware.Steam/.local/share/Steam",
+    ] {
+        match canonical_home.join(dir).canonicalize() {
+            Ok(path) => sandbox_roots.push(path),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(_) => return Err(SteamLaunchOptionsReason::SteamDataUnsafe),
+        }
+    }
     let mut roots = BTreeSet::new();
     for candidate in [
         home_directory.join(".local/share/Steam"),
@@ -232,6 +260,7 @@ fn native_steam_roots(home_directory: &Path) -> Result<Vec<PathBuf>, SteamLaunch
             .map_err(|_| SteamLaunchOptionsReason::SteamDataUnreadable)?;
         if !canonical.starts_with(&canonical_home)
             || canonical.starts_with(canonical_home.join(".var/app"))
+            || sandbox_roots.iter().any(|root| canonical.starts_with(root))
             || !fs::metadata(&canonical).is_ok_and(|metadata| metadata.is_dir())
         {
             return Err(SteamLaunchOptionsReason::SteamDataUnsafe);
@@ -295,6 +324,7 @@ fn account_configurations(root: &Path) -> Result<Vec<PathBuf>, SteamLaunchOption
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum AccountLaunchOptions {
+    Custom,
     Configured,
     NotConfigured,
     Ambiguous,
@@ -311,6 +341,8 @@ fn account_has_exact_launch_options(
     launch_options_value(&document, app_id).map_or(Ok(AccountLaunchOptions::Ambiguous), |value| {
         Ok(if value == Some(expected) {
             AccountLaunchOptions::Configured
+        } else if value.is_some_and(|v| !v.is_empty()) {
+            AccountLaunchOptions::Custom
         } else {
             AccountLaunchOptions::NotConfigured
         })
@@ -520,7 +552,7 @@ mod tests {
         );
         assert_eq!(
             fixture.detector().status(Fixture::app_id(), EXPECTED),
-            SteamLaunchOptionsStatus::NotConfigured
+            SteamLaunchOptionsStatus::Ambiguous(SteamLaunchOptionsReason::CustomOptions)
         );
 
         fixture.write_account("1001", APP_ID + 1, Some(EXPECTED));

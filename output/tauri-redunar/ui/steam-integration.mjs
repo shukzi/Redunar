@@ -17,10 +17,12 @@ export function scanRows(candidates,games){
 }
 
 function choices(state,scan){
- const options=state.running===false?[['now',scan?'Set up now':'Apply now']]:state.running?[['restart','Restart Steam now'],['closed','When Steam closes']]:[];
- if(scan)options.push(['skip','Skip setup']);
- return `<div class="steam-timing" role="group" aria-label="Steam integration">
- <strong>${scan?'Steam integration':'Apply changes'}</strong>
+ const label=scan?(state.running?'Restart Steam to apply launch options?':'Set up Steam launch options?'):'Apply changes';
+ if(scan&&state.running==null)return '<div class="steam-timing">Steam status unavailable. You can set up Steam later.</div>';
+ const options=scan?[[state.running?'restart':'now','Yes'],['skip','No']]:
+  state.running===false?[['now','Apply now']]:state.running?[['restart','Restart Steam now'],['closed','When Steam closes']]:[];
+ return `<div class="steam-timing" role="group" aria-label="${label}">
+ <strong>${label}</strong>
  <div>${options.map(([id,label])=>`<button type="button" class="button" data-when="${id}">${label}</button>`).join('')}</div>
  ${state.running==null?'<small>Steam status unavailable. Try again later.</small>':''}</div>`;
 }
@@ -42,7 +44,7 @@ function bind(form,rows,state,scan,limit=512){
  const buttons=[...form.querySelectorAll('[data-when]')];
  const submit=form.querySelector('[type=submit]');
  if(scan)boxes.slice(limit).forEach(box=>{box.checked=false;});
- let when=state.running===false?'now':state.running?'closed':'skip';
+ let when=scan?'skip':state.running===false?'now':state.running?'closed':'skip';
  function read(){
   const selected=boxes.filter(b=>b.checked).map(b=>rows[b.dataset.index]);
   return {selected,when:selected.some(r=>r.app)?when:'skip'};

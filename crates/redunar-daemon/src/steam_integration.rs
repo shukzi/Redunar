@@ -359,7 +359,11 @@ fn check_game_markers(process: &Path) -> Result<(), String> {
         let (key, value) = (&entry[..index], &entry[index + 1..]);
         if matches!(
             key,
-            b"SteamAppId" | b"SteamGameId" | b"STEAM_COMPAT_APP_ID" | b"STEAM_COMPAT_DATA_PATH"
+            b"SteamAppId"
+                | b"SteamGameId"
+                | b"SteamOverlayGameId"
+                | b"STEAM_COMPAT_APP_ID"
+                | b"STEAM_COMPAT_DATA_PATH"
         ) && !value.is_empty()
             && value != b"0"
         {
@@ -471,6 +475,8 @@ mod tests {
         assert!(check_game_markers(&root).is_err());
         let env = root.join("environ");
         fs::write(&env, b"SteamAppId=0\0STEAM_COMPAT_APP_ID=42\0").unwrap();
+        assert!(check_game_markers(&root).is_err());
+        fs::write(&env, b"SteamAppId=0\0SteamOverlayGameId=42\0").unwrap();
         assert!(check_game_markers(&root).is_err());
         let mut bytes = vec![0; 65537];
         bytes.extend_from_slice(b"SteamGameId=42\0");

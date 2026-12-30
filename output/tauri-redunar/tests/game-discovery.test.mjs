@@ -55,7 +55,17 @@ test('only imported native Steam games with one matching profile reach setup',()
 test('untrusted titles stay text and an unknown Steam state cannot request restart',()=>{
  const {html}=scanContent([{...candidate('Steam',7,'/usr/bin/steam'),name:'<img src=x>'}],[],{running:null});
  assert.doesNotMatch(html,/<img|data-when="restart"/);
- assert.match(html,/data-when="skip"/);
+ assert.match(html,/Steam status unavailable/);
+ assert.doesNotMatch(html,/data-when=/);
+});
+test('scan offers only Yes and No and never schedules a change',()=>{
+ for(const running of [true,false]){
+  const {html}=scanContent([candidate('Steam',7,'/usr/bin/steam')],[],{running});
+  assert.match(html,running?/Restart Steam to apply launch options/:/Set up Steam launch options/);
+  assert.match(html,running?/data-when="restart">Yes/:/data-when="now">Yes/);
+  assert.match(html,/data-when="skip">No/);
+  assert.doesNotMatch(html,/data-when="closed"/);
+ }
 });
 
 test('respect native launcher identity and preserve existing commands in mixed batches',async()=>{

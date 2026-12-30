@@ -115,7 +115,7 @@ with WebviewFixture(__file__) as harness:
         test('Configured Steam games retain their copyable option and unrelated drafts',"check(q('[data-steam-configured]'),'verified setup');check(q('.steam-setup-card').offsetHeight===missingHeight,'same height for either Steam result');check(q('.steam-setup-card').textContent.includes('Start this game in Steam or Redunar.'),'launch instruction');check(q('.steam-configured-details')&&!q('.steam-configured-details').open&&!q('[data-action=check-steam-setup]'),'compact configured status');q('.steam-configured-details').open=true;check(q('#steam-launch-options'),'configured option retained');check(q('[data-game-field=overlay]').checked===false&&!q('.game-save-bar').hidden,'draft preserved after changed evidence');")
         snap('steam-play-configured')
         js("bridge.steamSetup.configuration_state='steam-running';bridge.steamSetup.configured=false;bridge.steamSetup.status='Needs attention: Steam is running, so its in-memory Launch Options may differ from the saved file';window.dispatchEvent(new Event('focus'))");pump()
-        test('Running Steam keeps compact setup without claiming setup success',"const text=q('.steam-setup-card').textContent;check(q('[data-steam-running]')&&q('.steam-setup-card').offsetHeight===missingHeight,'same compact Steam banner');check(!q('.steam-setup-status')&&!q('[data-action=check-steam-setup]'),'no routine status or retry');check(text.includes('Paste this into the Launch Options for this game in Steam. Then press Play.'),'clear next step');check(!text.includes('Needs attention')&&!text.includes('in-memory')&&!text.includes('before it is saved')&&!text.includes('configured'),'no technical warning or false confirmation');check(q('#steam-launch-options'),'actionable value retained');")
+        test('Running Steam keeps compact setup without claiming setup success',"const text=q('.steam-setup-card').textContent;check(q('[data-steam-running]')&&q('.steam-setup-card').offsetHeight===missingHeight,'same compact Steam banner');check(!q('.steam-setup-status')&&!q('[data-action=check-steam-setup]'),'no routine status or retry');check(text.includes('Only paste this command if the field is empty.'),'clear next step');check(!text.includes('Needs attention')&&!text.includes('in-memory')&&!text.includes('before it is saved')&&!text.includes('configured'),'no technical warning or false confirmation');check(q('#steam-launch-options'),'actionable value retained');")
         snap('steam-play-running')
         js("bridge.steamSetup.configuration_state='needs-attention';bridge.steamSetup.status='Steam user accounts do not agree on this game’s Launch Options';window.dispatchEvent(new Event('focus'))");pump()
         test('Other ambiguous Steam reasons remain visible and retryable',"check(q('.steam-setup-status').textContent==='Steam setup needs attention','other ambiguity');check(q('.steam-setup-card').textContent.includes('Steam user accounts do not agree'),'other explanation retained');check(!q('[data-action=check-steam-setup]').disabled,'ambiguity retry available');")
@@ -160,10 +160,11 @@ with WebviewFixture(__file__) as harness:
             click('#dialog [data-close]');click('[data-action=scan-games]');
         """)
         wait_for("q('#dialog').open&&q('#discovery-form [data-when=skip]')")
-        test('Reopening discovery restores selection and deferred setup', """
+        test('Reopening discovery restores selection and defaults to adding games only', """
             check(q('#dialog-error').hidden&&!q('#dialog-error').textContent,'no stale error');
             check(q('[value="steam:730"]').checked,'eligible game selected again');
-            check(q('[data-when=closed]').getAttribute('aria-pressed')==='true','deferred by default');
+            check(!q('[data-when=closed]')&&q('[data-when=skip]').getAttribute('aria-pressed')==='true','no setup by default');
+            click('[data-when=restart]');
             click('[data-when=skip]');
             check(q('[data-when=skip]').getAttribute('aria-pressed')==='true','import without setup');
         """)

@@ -70,11 +70,14 @@ with WebviewFixture(__file__) as h:
     h.pump(300)
     h.test('Scan selection survives management and submits once',"""
         check(q('[value="steam:123"]').checked,'new game retained');
+        check(qa('[data-when]').map(b=>b.textContent).join()==='Yes,No','scan choices');
+        click('[data-when=restart]');
+        check(q('#discovery-form [type=submit]').textContent==='Add and restart Steam','explicit restart');
         bridge.steamState.saved.push([123,false]);bridge.setHandler('import_discovered_games',async()=>[...bridge.catalog,{...games[0],id:'6',steam_app_id:123}]);
         click('#discovery-form [type=submit]');
     """,400)
-    h.test('Only the newly imported native Steam game is queued',"""
-        check(edits().length===3&&edits().at(-1).args.when==='closed','one deferred change');
+    h.test('Only the newly imported native Steam game requests a restart',"""
+        check(edits().length===3&&edits().at(-1).args.when==='restart','one restart request');
         check(JSON.stringify(edits().at(-1).args.changes)==='[{"game":"6","app":123,"enable":true}]','both IDs');
     """)
     h.js("""

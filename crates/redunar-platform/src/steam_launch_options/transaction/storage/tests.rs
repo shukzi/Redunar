@@ -241,4 +241,9 @@ fn flatpak_alias_is_never_an_edit_destination() {
     symlink(&sandbox, &native).unwrap();
     assert!(f.edit(&[change(42, true)]).is_err());
     assert_eq!(f.text(), INPUT);
+    let relocated = f.home.join("sandbox");
+    fs::rename(f.home.join(".var/app"), &relocated).unwrap();
+    symlink(&relocated, f.home.join(".var/app")).unwrap();
+    assert!(f.edit(&[change(42, true)]).is_err());
+    assert_eq!(f.text(), INPUT);
 }
