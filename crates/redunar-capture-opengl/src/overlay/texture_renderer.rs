@@ -93,6 +93,7 @@ type BindVertexArray = unsafe extern "C" fn(c_uint);
 #[derive(Clone, Copy)]
 struct Functions {
     get_integer: GetInteger,
+    pixel_store: unsafe extern "C" fn(c_uint, c_int),
     get_boolean: GetBoolean,
     get_string: GetString,
     is_enabled: IsEnabled,
@@ -139,6 +140,7 @@ struct Functions {
 impl Functions {
     fn load() -> Option<Self> {
         Some(Self {
+            pixel_store: super::super::resolve_gl_function(b"glPixelStorei\0")?,
             get_integer: super::super::resolve_gl_function(b"glGetIntegerv\0")?,
             get_boolean: super::super::resolve_gl_function(b"glGetBooleanv\0")?,
             get_string: super::super::resolve_gl_function(b"glGetString\0")?,
@@ -201,13 +203,20 @@ pub(super) const SURFACE_NOTICE: usize = 1;
 pub(super) const SURFACE_MENU: usize = 2;
 pub(super) const SURFACE_CURSOR: usize = 3;
 
+const GL_SAMPLER_BINDING: c_uint = 0x8919;
+type BindSampler = unsafe extern "C" fn(c_uint, c_uint);
+const GL_FRAMEBUFFER_SRGB: c_uint = 0x8DB9;
 struct Resources {
+    bind_sampler: Option<BindSampler>,
+    unpack: Unpack,
+    can_toggle_srgb: bool,
     context: usize,
     program: c_uint,
     textures: [c_uint; SURFACE_COUNT],
     buffer: c_uint,
     vertex_array: c_uint,
     rect_uniform: c_int,
+    opacity_uniform: c_int,
     texture_uniform: c_int,
     uploaded_revisions: [u64; SURFACE_COUNT],
 }
@@ -246,6 +255,7 @@ pub(super) unsafe fn draw(
     height: i32,
     revision: u64,
     pixels: &[u8],
+    opacity: u8,
 ) -> bool {
     if context == 0 || width <= 0 || height <= 0 {
         return false;
@@ -281,6 +291,7 @@ pub(super) unsafe fn draw(
             height,
             revision,
             pixels,
+            opacity,
             (origin.0, origin.1, width, height),
         )
     }
@@ -327,7 +338,8 @@ pub(super) unsafe fn draw_clipped(
     let surface = surface.min(SURFACE_COUNT - 1);
     unsafe {
         draw_with(
-            &functions, resources, surface, viewport, origin, width, height, revision, pixels, clip,
+            &functions, resources, surface, viewport, origin, width, height, revision, pixels, 255,
+            clip,
         )
     }
 }
@@ -407,12 +419,19 @@ unsafe fn create_resources(
         return None;
     }
     Some(Resources {
+        bind_sampler: unsafe { sampler_binding(functions, version) },
+        unpack: unsafe { Unpack::detect(functions, version) },
+        can_toggle_srgb: api == ApiFlavor::Desktop
+            && version.first().is_some_and(|v| matches!(v, b'3'..=b'9')),
         context,
         program,
         textures,
         buffer,
         vertex_array,
         rect_uniform: unsafe { (functions.get_uniform_location)(program, c"u_rect".as_ptr()) },
+        opacity_uniform: unsafe {
+            (functions.get_uniform_location)(program, c"u_opacity".as_ptr())
+        },
         texture_uniform: unsafe {
             (functions.get_uniform_location)(program, c"u_texture".as_ptr())
         },
@@ -460,6 +479,7 @@ unsafe fn draw_with(
     height: i32,
     revision: u64,
     pixels: &[u8],
+    opacity: u8,
     clip: (i32, i32, i32, i32),
 ) -> bool {
     let Some(bind_vertex_array) = functions.bind_vertex_array else {
@@ -509,6 +529,14 @@ unsafe fn draw_with(
     let w = width as f32 * 2.0 / viewport[2] as f32;
     let h = height as f32 * 2.0 / viewport[3] as f32;
     unsafe {
+        // The shared RGBA surface already contains display-encoded colors.
+        // Disable a second conversion for this draw only on desktop GL 3+.
+        let restore_srgb = matches!(surface, SURFACE_NOTICE | SURFACE_MENU)
+            && resources.can_toggle_srgb
+            && (functions.is_enabled)(GL_FRAMEBUFFER_SRGB) != 0;
+        if restore_srgb {
+            (functions.disable)(GL_FRAMEBUFFER_SRGB);
+        }
         (functions.bind_framebuffer)(target, 0);
         (functions.color_mask)(GL_TRUE, GL_TRUE, GL_TRUE, GL_FALSE);
         (functions.enable)(GL_BLEND);
@@ -528,20 +556,43 @@ unsafe fn draw_with(
         (functions.tex_parameter_i)(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
         (functions.tex_parameter_i)(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
         if resources.uploaded_revisions[surface] != revision {
-            (functions.tex_image_2d)(
-                GL_TEXTURE_2D,
-                0,
-                GL_RGBA.cast_signed(),
-                width,
-                height,
-                0,
-                GL_RGBA,
-                GL_UNSIGNED_BYTE,
-                pixels.as_ptr().cast(),
+            // Upload the full raster even when a smaller viewport fits the menu.
+            let (width, height) = if surface == SURFACE_MENU {
+                (
+                    super::panel::RASTER_WIDTH.cast_signed(),
+                    super::panel::RASTER_HEIGHT.cast_signed(),
+                )
+            } else {
+                (width, height)
+            };
+            resources.unpack.with_tight_rows(
+                functions.get_integer,
+                functions.pixel_store,
+                functions.bind_buffer,
+                || {
+                    (functions.tex_image_2d)(
+                        GL_TEXTURE_2D,
+                        0,
+                        GL_RGBA.cast_signed(),
+                        width,
+                        height,
+                        0,
+                        GL_RGBA,
+                        GL_UNSIGNED_BYTE,
+                        pixels.as_ptr().cast(),
+                    );
+                },
             );
             resources.uploaded_revisions[surface] = revision;
         }
         (functions.uniform_1i)(resources.texture_uniform, 0);
+        (functions.uniform_4f)(
+            resources.opacity_uniform,
+            f32::from(opacity) / 255.0,
+            0.,
+            0.,
+            0.,
+        );
         (functions.uniform_4f)(resources.rect_uniform, x, y, w, h);
         bind_vertex_array(resources.vertex_array);
         (functions.bind_buffer)(GL_ARRAY_BUFFER, resources.buffer);
@@ -555,7 +606,24 @@ unsafe fn draw_with(
         (functions.enable_vertex_attrib_array)(1);
         (functions.vertex_attrib_pointer)(0, 2, GL_FLOAT, GL_FALSE, 16, std::ptr::null());
         (functions.vertex_attrib_pointer)(1, 2, GL_FLOAT, GL_FALSE, 16, 8_usize as *const c_void);
+        // Game samplers override filtering and can require mipmaps that
+        // the single-level overlay textures do not have.
+        let mut sampler = 0;
+        if let Some(bind) = resources.bind_sampler {
+            (functions.get_integer)(GL_SAMPLER_BINDING, &raw mut sampler);
+            if sampler != 0 {
+                bind(0, 0);
+            }
+        }
         (functions.draw_arrays)(GL_TRIANGLE_STRIP, 0, 4);
+        if sampler != 0
+            && let Some(bind) = resources.bind_sampler
+        {
+            bind(0, sampler.cast_unsigned());
+        }
+        if restore_srgb {
+            (functions.enable)(GL_FRAMEBUFFER_SRGB);
+        }
         bind_vertex_array(c_uint::from_ne_bytes(old_vertex_array.to_ne_bytes()));
         (functions.use_program)(c_uint::from_ne_bytes(old_program.to_ne_bytes()));
         (functions.bind_buffer)(
@@ -629,12 +697,184 @@ unsafe fn framebuffer_target(functions: &Functions) -> c_uint {
 fn shader_sources(api: ApiFlavor, core: bool) -> (&'static CStr, &'static CStr) {
     if api == ApiFlavor::Embedded {
         (c"attribute vec2 a_position; attribute vec2 a_uv; uniform vec4 u_rect; varying vec2 v_uv; void main(){v_uv=a_uv; gl_Position=vec4(u_rect.xy+a_position*u_rect.zw,0.0,1.0);}",
-         c"precision mediump float; varying vec2 v_uv; uniform sampler2D u_texture; void main(){gl_FragColor=texture2D(u_texture,v_uv);}")
+         c"precision mediump float; varying vec2 v_uv; uniform sampler2D u_texture; uniform vec4 u_opacity; void main(){gl_FragColor=texture2D(u_texture,v_uv)*u_opacity.x;}")
     } else if core {
         (c"#version 330 core\nin vec2 a_position; in vec2 a_uv; uniform vec4 u_rect; out vec2 v_uv; void main(){v_uv=a_uv; gl_Position=vec4(u_rect.xy+a_position*u_rect.zw,0.0,1.0);}",
-         c"#version 330 core\nin vec2 v_uv; uniform sampler2D u_texture; out vec4 color; void main(){color=texture(u_texture,v_uv);}")
+         c"#version 330 core\nin vec2 v_uv; uniform sampler2D u_texture; uniform vec4 u_opacity; out vec4 color; void main(){color=texture(u_texture,v_uv)*u_opacity.x;}")
     } else {
         (c"#version 120\nattribute vec2 a_position; attribute vec2 a_uv; uniform vec4 u_rect; varying vec2 v_uv; void main(){v_uv=a_uv; gl_Position=vec4(u_rect.xy+a_position*u_rect.zw,0.0,1.0);}",
-         c"#version 120\nvarying vec2 v_uv; uniform sampler2D u_texture; void main(){gl_FragColor=texture2D(u_texture,v_uv);}")
+         c"#version 120\nvarying vec2 v_uv; uniform sampler2D u_texture; uniform vec4 u_opacity; void main(){gl_FragColor=texture2D(u_texture,v_uv)*u_opacity.x;}")
+    }
+}
+
+unsafe fn sampler_binding(functions: &Functions, version: &[u8]) -> Option<BindSampler> {
+    let bind = super::super::resolve_gl_function(b"glBindSampler\0")?;
+    if let Some(es) = version.strip_prefix(b"OpenGL ES ") {
+        return (es >= &b"3.0"[..]).then_some(bind);
+    }
+    if version >= &b"3.3"[..] {
+        return Some(bind);
+    }
+    if version >= &b"3.0"[..] {
+        type GetStringI = unsafe extern "C" fn(c_uint, c_uint) -> *const u8;
+        let get: GetStringI = super::super::resolve_gl_function(b"glGetStringi\0")?;
+        let mut count = 0;
+        // GL_NUM_EXTENSIONS and indexed GL_EXTENSIONS are valid on GL 3+.
+        unsafe {
+            (functions.get_integer)(0x821D, &raw mut count);
+        }
+        for index in 0..u32::try_from(count).ok()? {
+            let ptr = unsafe { get(0x1F03, index) };
+            if !ptr.is_null() && unsafe { CStr::from_ptr(ptr.cast()) } == c"GL_ARB_sampler_objects"
+            {
+                return Some(bind);
+            }
+        }
+    } else {
+        let ptr = unsafe { (functions.get_string)(0x1F03) };
+        if !ptr.is_null()
+            && unsafe { CStr::from_ptr(ptr.cast()) }
+                .to_bytes()
+                .split(|&b| b == b' ')
+                .any(|e| e == b"GL_ARB_sampler_objects")
+        {
+            return Some(bind);
+        }
+    }
+    None
+}
+
+const GL_UNPACK_ALIGNMENT: c_uint = 0x0CF5;
+const GL_UNPACK_ROW_LENGTH: c_uint = 0x0CF2;
+const GL_UNPACK_SKIP_ROWS: c_uint = 0x0CF3;
+const GL_UNPACK_SKIP_PIXELS: c_uint = 0x0CF4;
+const GL_PIXEL_UNPACK_BUFFER: c_uint = 0x88EC;
+const GL_PIXEL_UNPACK_BUFFER_BINDING: c_uint = 0x88EF;
+
+#[derive(Clone, Copy)]
+struct Unpack {
+    rows: bool,
+    buffer: bool,
+}
+impl Unpack {
+    unsafe fn detect(functions: &Functions, version: &[u8]) -> Self {
+        let es2 = version.starts_with(b"OpenGL ES 2.");
+        if !es2 && !version.starts_with(b"2.0") {
+            return Self {
+                rows: true,
+                buffer: true,
+            };
+        }
+        // Only legacy contexts need the extension string. Core profiles
+        // reject GL_EXTENSIONS with glGetString.
+        let ptr = unsafe { (functions.get_string)(0x1F03) };
+        let extensions = if ptr.is_null() {
+            &[][..]
+        } else {
+            unsafe { CStr::from_ptr(ptr.cast()) }.to_bytes()
+        };
+        let has = |name: &[u8]| extensions.split(|&b| b == b' ').any(|ext| ext == name);
+        Self {
+            rows: !es2 || has(b"GL_EXT_unpack_subimage"),
+            buffer: has(b"GL_ARB_pixel_buffer_object")
+                || has(b"GL_EXT_pixel_buffer_object")
+                || has(b"GL_NV_pixel_buffer_object"),
+        }
+    }
+
+    // A bound unpack buffer turns the CPU address into a byte offset.
+    // Row strides and skips could also read past the private pixel array.
+    unsafe fn with_tight_rows(
+        self,
+        get: GetInteger,
+        store: unsafe extern "C" fn(c_uint, c_int),
+        bind: BindBuffer,
+        upload: impl FnOnce(),
+    ) {
+        let mut buffer = 0;
+        let mut fields = [
+            (GL_UNPACK_ALIGNMENT, 4, 0),
+            (GL_UNPACK_ROW_LENGTH, 0, 0),
+            (GL_UNPACK_SKIP_ROWS, 0, 0),
+            (GL_UNPACK_SKIP_PIXELS, 0, 0),
+        ];
+        let active = if self.rows {
+            &mut fields[..]
+        } else {
+            &mut fields[..1]
+        };
+        unsafe {
+            if self.buffer {
+                get(GL_PIXEL_UNPACK_BUFFER_BINDING, &raw mut buffer);
+                if buffer != 0 {
+                    bind(GL_PIXEL_UNPACK_BUFFER, 0);
+                }
+            }
+            for (name, value, old) in &mut *active {
+                get(*name, old);
+                if *old != *value {
+                    store(*name, *value);
+                }
+            }
+            upload();
+            for &(name, value, old) in active.iter() {
+                if old != value {
+                    store(name, old);
+                }
+            }
+            if buffer != 0 {
+                bind(GL_PIXEL_UNPACK_BUFFER, buffer.cast_unsigned());
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::Cell;
+    thread_local! { static STATE: Cell<[i32;5]> = const { Cell::new([8,800,2,4,7]) }; }
+    fn index(name: u32) -> usize {
+        [
+            GL_UNPACK_ALIGNMENT,
+            GL_UNPACK_ROW_LENGTH,
+            GL_UNPACK_SKIP_ROWS,
+            GL_UNPACK_SKIP_PIXELS,
+            GL_PIXEL_UNPACK_BUFFER_BINDING,
+        ]
+        .iter()
+        .position(|&n| n == name)
+        .unwrap()
+    }
+    unsafe extern "C" fn get(name: u32, p: *mut i32) {
+        unsafe {
+            p.write(STATE.get()[index(name)]);
+        }
+    }
+    unsafe extern "C" fn store(name: u32, v: i32) {
+        let mut state = STATE.get();
+        state[index(name)] = v;
+        STATE.set(state);
+    }
+    unsafe extern "C" fn bind(target: u32, v: u32) {
+        if target == GL_PIXEL_UNPACK_BUFFER {
+            unsafe {
+                store(GL_PIXEL_UNPACK_BUFFER_BINDING, v.cast_signed());
+            }
+        }
+    }
+    #[test]
+    fn upload_isolates_and_restores_game_unpack_state() {
+        let original = STATE.get();
+        for (supported, expected) in [(true, [4, 0, 0, 0, 0]), (false, [4, 800, 2, 4, 7])] {
+            let unpack = Unpack {
+                rows: supported,
+                buffer: supported,
+            };
+            unsafe {
+                unpack.with_tight_rows(get, store, bind, || assert_eq!(STATE.get(), expected));
+            }
+            assert_eq!(STATE.get(), original);
+        }
     }
 }

@@ -31,12 +31,12 @@ const MOTION_LIMIT: i32 = 4_096;
 const POINTER_BASE_GAIN_MILLI: i64 = 8_500;
 const POINTER_SPEED_GAIN_MILLI: i64 = 300;
 const POINTER_SPEED_LIMIT: i64 = 32;
-const POINTER_VERTICAL_RATIO_MILLI: i64 = 1_568;
+const POINTER_VERTICAL_RATIO_MILLI: i64 = 1_517;
 const KEYBOARD_REFRESH_INTERVAL: Duration = Duration::from_secs(1);
 const EVENT_TICK: Duration = Duration::from_millis(8);
 const CHORD_BATCH_WINDOW: Duration = Duration::from_millis(4);
 const MAX_CHORD_BATCH: usize = 32;
-const MOTION_INTERVAL: Duration = Duration::from_millis(8);
+const MOTION_INTERVAL: Duration = Duration::from_millis(4);
 const MENU_PING_INTERVAL: Duration = Duration::from_millis(500);
 const MENU_INACTIVITY_TIMEOUT: Duration = Duration::from_secs(30);
 const CONTROL_TIMEOUT: Duration = Duration::from_millis(500);
@@ -476,7 +476,12 @@ fn monitor_events(
     let mut pressed = HashSet::new();
     let mut menu = MenuCapture::closed(Instant::now());
     while !stop.load(Ordering::Acquire) {
-        match receiver.recv_timeout(EVENT_TICK) {
+        let tick = if menu.pointer_grabbed {
+            MOTION_INTERVAL
+        } else {
+            EVENT_TICK
+        };
+        match receiver.recv_timeout(tick) {
             Ok(event) => {
                 let events = chord_event_batch(receiver, event);
                 for event in events {
@@ -777,28 +782,38 @@ fn process_pointer_input(
         match event {
             PointerEvent::MotionX(_) | PointerEvent::MotionY(_) => menu.pending_motion.add(event),
             PointerEvent::LeftButton(pressed) => {
-                if !send_menu_button(menu, pressed).unwrap_or(false) {
+                // A motion and click can arrive in one device read. Hit test
+                // both button edges at their actual pointer positions.
+                if !flush_motion(menu, Instant::now())
+                    || !send_menu_button(menu, pressed).unwrap_or(false)
+                {
                     return false;
                 }
             }
         }
     }
     let now = Instant::now();
-    if now.duration_since(menu.last_motion_sent) >= MOTION_INTERVAL
-        && let Some((x, y)) = menu.pending_motion.take()
-    {
-        let (x, y) = accelerated_pointer_motion(x, y);
-        let command = format!("MENU MOVE {x} {y}\n");
-        if !request_keeps_menu_open(menu, command.as_bytes()).unwrap_or(false) {
-            return false;
-        }
-        menu.last_motion_sent = now;
+    if now.duration_since(menu.last_motion_sent) >= MOTION_INTERVAL && !flush_motion(menu, now) {
+        return false;
     }
     if now.duration_since(menu.last_ping) >= MENU_PING_INTERVAL {
         if !request_keeps_menu_open(menu, b"MENU PING\n").unwrap_or(false) {
             return false;
         }
         menu.last_ping = now;
+    }
+    true
+}
+
+fn flush_motion(menu: &mut MenuCapture, now: Instant) -> bool {
+    if let Some((x, y)) = menu.pending_motion.take() {
+        let (x, y) =
+            accelerated_pointer_motion(x, y, now.saturating_duration_since(menu.last_motion_sent));
+        let command = format!("MENU MOVE {x} {y}\n");
+        if !request_keeps_menu_open(menu, command.as_bytes()).unwrap_or(false) {
+            return false;
+        }
+        menu.last_motion_sent = now;
     }
     true
 }
@@ -835,8 +850,12 @@ fn bounded_motion(current: i32, delta: i32) -> i32 {
         .clamp(-MOTION_LIMIT, MOTION_LIMIT)
 }
 
-fn accelerated_pointer_motion(x: i32, y: i32) -> (i32, i32) {
-    let speed = i64::from(x.unsigned_abs().max(y.unsigned_abs())).min(POINTER_SPEED_LIMIT);
+fn accelerated_pointer_motion(x: i32, y: i32, elapsed: Duration) -> (i32, i32) {
+    // Keep the original gain curve calibrated to eight milliseconds of motion.
+    let micros =
+        i64::try_from(elapsed.clamp(MOTION_INTERVAL, EVENT_TICK).as_micros()).unwrap_or(8000);
+    let speed = (8000 * i64::from(x.unsigned_abs().max(y.unsigned_abs())) / micros)
+        .min(POINTER_SPEED_LIMIT);
     let gain = POINTER_BASE_GAIN_MILLI + speed * POINTER_SPEED_GAIN_MILLI;
     let scaled = |value: i32, axis_ratio: i64| {
         let numerator = i64::from(value)
@@ -1038,14 +1057,19 @@ mod tests {
 
     #[test]
     fn raw_mouse_motion_gets_continuous_aspect_corrected_acceleration() {
-        let slow = accelerated_pointer_motion(1, 1);
-        let medium = accelerated_pointer_motion(6, 6);
-        let fast = accelerated_pointer_motion(12, 12);
+        let slow = accelerated_pointer_motion(1, 1, MOTION_INTERVAL);
+        let medium = accelerated_pointer_motion(6, 6, MOTION_INTERVAL);
+        let fast = accelerated_pointer_motion(12, 12, MOTION_INTERVAL);
+        let full = accelerated_pointer_motion(12, 12, EVENT_TICK);
+        assert!(full.0.abs_diff(medium.0 * 2) <= 1 && full.1.abs_diff(medium.1 * 2) <= 1);
         assert!(slow.0 > 0);
         assert!(slow.1 > slow.0);
         assert!(medium.0 > slow.0 * 6);
         assert!(fast.0 > medium.0 * 2);
-        assert_eq!(accelerated_pointer_motion(i32::MAX, 0).0, MOTION_LIMIT);
+        assert_eq!(
+            accelerated_pointer_motion(i32::MAX, 0, MOTION_INTERVAL).0,
+            MOTION_LIMIT
+        );
     }
 
     #[test]
@@ -1089,17 +1113,24 @@ mod tests {
         peer.set_read_timeout(Some(CONTROL_TIMEOUT)).unwrap();
         let server = thread::spawn(move || {
             let mut reader = BufReader::new(&mut peer);
-            for expected in ["MENU BUTTON 1\n", "MENU BUTTON 0\n"] {
+            for expected in [
+                "MENU MOVE ",
+                "MENU BUTTON 1\n",
+                "MENU MOVE ",
+                "MENU BUTTON 0\n",
+            ] {
                 let mut request = String::new();
                 reader.read_line(&mut request).unwrap();
-                assert_eq!(request, expected);
+                assert!(request.starts_with(expected));
                 reader.get_mut().write_all(b"OK GRAB\n").unwrap();
             }
         });
         let mut menu = MenuCapture::closed(now);
         menu.opened(control, now, true);
         assert!(process_pointer_input(&mut menu, || Ok(vec![
+            PointerEvent::MotionX(10),
             PointerEvent::LeftButton(true),
+            PointerEvent::MotionX(10),
             PointerEvent::LeftButton(false),
         ])));
         assert!(menu.open);

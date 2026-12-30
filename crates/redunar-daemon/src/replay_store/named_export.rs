@@ -139,6 +139,7 @@ impl ReplayClipStore {
                 path: destination,
                 original_file_name,
                 bytes,
+                video_duration_ns: None,
                 clips_removed_for_quota: 0,
                 bytes_removed_for_quota: 0,
             })

@@ -290,6 +290,8 @@ fn memory_snapshot_streams_decodable_video_and_mixed_audio_in_both_containers() 
         let clip = store
             .save_streaming_tracks(&stream, &mut packets, &audio, format)
             .unwrap();
+        assert_eq!(clip.video_duration_ns, Some(2_000_000_000));
+        assert_eq!(clip.bytes, std::fs::metadata(&clip.path).unwrap().len());
         assert_mixed_audio(&clip.path);
         let decode = Command::new("ffmpeg")
             .args(["-v", "error", "-xerror", "-i"])

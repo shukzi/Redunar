@@ -356,8 +356,14 @@ impl ProductionGameSessionCoordinator {
     }
 
     pub(crate) fn move_replay_menu_cursor(&self, dx: i32, dy: i32, now: Instant) {
-        lock_unpoisoned(&self.inner.replay_menu).move_cursor(dx, dy, now);
-        self.publish_replay_menu();
+        let snapshot = {
+            let mut menu = lock_unpoisoned(&self.inner.replay_menu);
+            menu.move_cursor(dx, dy, now);
+            menu.motion_telemetry(self.next_menu_revision())
+        };
+        if let Some(snapshot) = snapshot {
+            let _ = self.send_replay_menu(snapshot);
+        }
     }
 
     pub(crate) fn replay_menu_button(
@@ -371,18 +377,23 @@ impl ProductionGameSessionCoordinator {
             && runtime.buffered_duration_ns >= 1_000_000_000;
         let (save, closed) = {
             let mut menu = lock_unpoisoned(&self.inner.replay_menu);
-            let save = menu.button(pressed, ready, now);
+            let save = menu.button(
+                pressed,
+                ready,
+                &lock_unpoisoned(&self.inner.replay_preferences),
+                now,
+            );
             (save, !menu.is_visible())
         };
         if let Some(action) = save {
             match action {
                 ReplayMenuAction::Save(duration) => self.save_replay(duration)?,
                 ReplayMenuAction::SetOutputFormat(format) => {
-                    let preferences =
-                        replay_preferences::set_output_format(&self.inner.clip_games_state, format)
-                            .map_err(|error| ReplayRuntimeError::new(error.to_string()))?;
+                    replay_preferences::set_output_format(&self.inner.clip_games_state, format)
+                        .map_err(|error| ReplayRuntimeError::new(error.to_string()))?;
                     self.inner.replay.set_output_format(format);
-                    *lock_unpoisoned(&self.inner.replay_preferences) = preferences;
+                    // Preserve resolved per-game shortcuts and microphone settings.
+                    lock_unpoisoned(&self.inner.replay_preferences).output_format = format;
                 }
             }
         }
@@ -589,13 +600,21 @@ impl ProductionGameSessionCoordinator {
         let _ = self.try_publish_replay_menu();
     }
 
-    fn try_publish_replay_menu(&self) -> Result<(), ReplayRuntimeError> {
-        let revision = self
-            .inner
+    fn next_menu_revision(&self) -> u64 {
+        self.inner
             .replay_menu_revision
             .fetch_add(2, Ordering::Relaxed)
-            .saturating_add(2);
-        let telemetry = self.replay_menu_telemetry(revision);
+            .saturating_add(2)
+    }
+
+    fn try_publish_replay_menu(&self) -> Result<(), ReplayRuntimeError> {
+        self.send_replay_menu(self.replay_menu_telemetry(self.next_menu_revision()))
+    }
+
+    fn send_replay_menu(
+        &self,
+        telemetry: redunar_capture::ReplayMenuTelemetry,
+    ) -> Result<(), ReplayRuntimeError> {
         let state = lock_unpoisoned(&self.inner.state);
         let capture = state
             .capture
@@ -649,7 +668,7 @@ impl ProductionGameSessionCoordinator {
     /// Returns an error if no capture runtime is active or its telemetry file
     /// cannot be updated.
     pub fn publish_replay_saved_notice(&self) -> Result<(), ReplayRuntimeError> {
-        let completed = self.inner.replay.status().completed_save_revision;
+        let (completed, receipt) = self.inner.replay.completed_notice();
         let mut state = lock_unpoisoned(&self.inner.state);
         let CoordinatorState {
             capture,
@@ -660,7 +679,7 @@ impl ProductionGameSessionCoordinator {
             capture
                 .as_ref()
                 .ok_or_else(|| ReplayRuntimeError::new("the game session has no capture runtime"))?
-                .publish_replay_saved_notice()
+                .publish_receipt(receipt)
                 .map_err(|error| ReplayRuntimeError::new(error.to_string()))
         })
     }
@@ -2042,6 +2061,105 @@ mod tests {
             overlay: GameSessionFeatureRequest::Enabled,
             replay: GameSessionFeatureRequest::Enabled,
         }
+    }
+
+    #[test]
+    fn live_outside_click_setting_only_controls_backdrop_dismissal() {
+        let root = std::env::temp_dir().join(format!("redunar-dismiss-{}", std::process::id()));
+        let service = crate::RedunarService::with_state_directory(root.clone());
+        let coordinator = service.game_session_coordinator();
+        let now = Instant::now();
+        for (dx, dy) in [(0, -10000), (10000, 0), (0, 10000), (-10000, 0)] {
+            {
+                let mut menu = lock_unpoisoned(&coordinator.inner.replay_menu);
+                *menu = ReplayMenuState::default();
+                menu.toggle(now);
+                menu.move_cursor(dx, dy, now);
+            }
+            for enabled in [false, true] {
+                service.set_replay_outside_click(enabled).unwrap();
+                assert!(!coordinator.replay_menu_button(true, now).unwrap());
+                assert_eq!(coordinator.replay_menu_button(false, now).unwrap(), enabled);
+                assert_eq!(coordinator.replay_menu_is_visible(), !enabled);
+            }
+        }
+        service.set_replay_outside_click(false).unwrap();
+        for escape in [true, false] {
+            lock_unpoisoned(&coordinator.inner.replay_menu).toggle(now);
+            coordinator.replay_menu_button(true, now).unwrap();
+            if escape {
+                coordinator.close_replay_menu();
+            } else {
+                assert!(!coordinator.toggle_replay_menu(now).unwrap());
+            }
+            let closed = coordinator.replay_menu_telemetry(2);
+            assert!(!closed.visible && !closed.pointer_pressed);
+        }
+        drop(coordinator);
+        drop(service);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn in_game_format_can_replace_either_saved_app_choice() {
+        use crate::ReplayOutputFormat::{Matroska, Mp4};
+        for (app, menu, dx) in [(Mp4, Matroska, 2600), (Matroska, Mp4, 4000)] {
+            let root =
+                std::env::temp_dir().join(format!("redunar-format-{app:?}-{}", std::process::id()));
+            let service = crate::RedunarService::with_state_directory(root.clone());
+            let profile = service.load_game_catalog().unwrap().global_profile;
+            service.set_replay_output_format(menu).unwrap();
+            service
+                .save_global_workspace(profile, profile, menu, app)
+                .unwrap();
+            let coordinator = service.game_session_coordinator();
+            let now = Instant::now();
+            lock_unpoisoned(&coordinator.inner.replay_menu).toggle(now);
+            assert_eq!(
+                coordinator.replay_menu_telemetry(2).output_format,
+                u8::from(app == Mp4)
+            );
+            coordinator.move_replay_menu_cursor(dx, -4000, now);
+            for pressed in [true, false] {
+                assert!(!coordinator.replay_menu_button(pressed, now).unwrap());
+            }
+            assert_eq!(
+                coordinator.replay_menu_telemetry(4).output_format,
+                u8::from(menu == Mp4)
+            );
+            assert_eq!(coordinator.replay_runtime().output_format(), menu);
+            assert_eq!(service.replay_preferences().unwrap().output_format, menu);
+            drop(coordinator);
+            drop(service);
+            std::fs::remove_dir_all(root).unwrap();
+        }
+    }
+
+    #[test]
+    fn menu_format_change_preserves_resolved_game_preferences() {
+        let root = std::env::temp_dir().join(format!("redunar-menu-format-{}", std::process::id()));
+        let coordinator = ProductionGameSessionCoordinator::new(root.clone());
+        let mut expected = coordinator.effective_replay_preferences();
+        expected.microphone_gain_db = 12;
+        expected.save_shortcuts = vec![crate::ReplayShortcutBinding {
+            shortcut: "F8".into(),
+            duration: ReplayDuration::Seconds30,
+        }];
+        *lock_unpoisoned(&coordinator.inner.replay_preferences) = expected.clone();
+        let now = Instant::now();
+        lock_unpoisoned(&coordinator.inner.replay_menu).toggle(now);
+        coordinator.move_replay_menu_cursor(4000, -4000, now);
+        for pressed in [true, false] {
+            assert!(!coordinator.replay_menu_button(pressed, now).unwrap());
+        }
+        expected.output_format = crate::ReplayOutputFormat::Mp4;
+        assert_eq!(coordinator.effective_replay_preferences(), expected);
+        let global = replay_preferences::load(&root).unwrap();
+        assert_eq!(global.output_format, expected.output_format);
+        assert!(global.save_shortcuts.is_empty());
+        assert_eq!(global.microphone_gain_db, 0);
+        drop(coordinator);
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

@@ -6,8 +6,8 @@ mod texture_renderer;
 
 use redunar_capture::{
     OVERLAY_HARDWARE_TELEMETRY_BYTES, OverlayFailureReason, REPLAY_MENU_TELEMETRY_BYTES,
-    REPLAY_MENU_VARIABLE_FPS, ReplayMenuStatus, ReplayMenuTelemetry,
-    decode_overlay_hardware_telemetry, decode_replay_menu_telemetry,
+    ReplayMenuTelemetry, decode_overlay_hardware_telemetry, decode_replay_menu_telemetry,
+    menu as panel,
 };
 use redunar_core::{OverlayEdgeSpacing, OverlayMetricSet, overlay_font};
 use std::env;
@@ -29,24 +29,21 @@ const OVERLAY_OPACITY_ENV: &str = "REDUNAR_OVERLAY_OPACITY_PERCENT";
 
 const PANEL_MARGIN: i32 = OverlayEdgeSpacing::DEFAULT_PIXELS as i32;
 const TELEMETRY_INTERVAL_NS: u64 = 50_000_000;
-const MENU_TELEMETRY_INTERVAL_NS: u64 = 8_000_000;
-const REPLAY_SAVED_NOTICE_NS: u64 = 3_000_000_000;
+const MENU_TELEMETRY_INTERVAL_NS: u64 = 4_000_000;
+use redunar_capture::notice;
+const REPLAY_SAVED_NOTICE_NS: u64 = notice::LIFETIME;
 const FRAME_HISTORY_CAPACITY: usize = 240;
 const TELEMETRY_HEADER_HEIGHT: i32 = 25;
 const TELEMETRY_ROW_HEIGHT: i32 = 24;
 const RIBBON_BRAND_WIDTH: i32 = 94;
 const RIBBON_HEIGHT: i32 = 44;
-const REPLAY_MENU_WIDTH: i32 = 520;
-const REPLAY_MENU_HEIGHT: i32 = 286;
-const REPLAY_MENU_SCALE_PERCENT: u8 = 160;
+const REPLAY_MENU_WIDTH: i32 = panel::WIDTH.cast_signed();
+const REPLAY_MENU_HEIGHT: i32 = panel::HEIGHT.cast_signed();
+const REPLAY_MENU_SCALE_PERCENT: u8 = panel::MAX_SCALE;
 const REPLAY_CURSOR_WIDTH: i32 = overlay_font::GLYPH_WIDTH.cast_signed();
 const REPLAY_CURSOR_HEIGHT: i32 = overlay_font::GLYPH_HEIGHT.cast_signed();
 const SAVED_NOTICE_WIDTH: i32 = 340;
 const SAVED_NOTICE_HEIGHT: i32 = 88;
-/// The Replay menu's selected-cell and save-button fill, converted from the
-/// approved reference surface (#21090b).
-const MENU_SELECTED_FILL: [f32; 4] = [0.015, 0.003, 0.003, 1.0];
-
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum ApiFlavor {
     Desktop,
@@ -82,8 +79,6 @@ struct Palette {
     muted: [f32; 4],
     text: [f32; 4],
     divider: [f32; 4],
-    highlight: [f32; 4],
-    secondary: [f32; 4],
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -172,6 +167,7 @@ struct OverlayState {
     branding_visible: bool,
     hardware: MetricSnapshot,
     menu: Option<ReplayMenuTelemetry>,
+    receipt: notice::Receipt,
     replay_saved_revision: u16,
     replay_saved_until_ns: u64,
     history: FrameHistory,
@@ -201,6 +197,7 @@ impl OverlayState {
             hardware: MetricSnapshot::default(),
             menu: None,
             replay_saved_revision: 0,
+            receipt: redunar_capture::notice::Receipt::default(),
             replay_saved_until_ns: 0,
             history: FrameHistory::default(),
         }
@@ -248,6 +245,7 @@ impl OverlayState {
                 self.hardware.gpu_temperature_c =
                     telemetry.gpu_temperature_tenths_celsius.map(round_temp);
                 if telemetry.replay_saved_revision != self.replay_saved_revision {
+                    self.receipt = telemetry.receipt;
                     self.replay_saved_revision = telemetry.replay_saved_revision;
                     if telemetry.replay_saved_revision == 0 {
                         self.replay_saved_until_ns = 0;
@@ -506,8 +504,13 @@ pub(crate) fn render(context: usize, api: ApiFlavor) {
         branding_visible: state.branding_visible,
     };
     let menu = state.menu.filter(|menu| menu.visible);
-    let saved_notice =
-        (state.replay_saved_until_ns > now_ns).then_some(u64::from(state.replay_saved_revision));
+    let saved_notice = (state.replay_saved_until_ns > now_ns).then(|| {
+        (
+            state.replay_saved_revision,
+            state.receipt,
+            notice::opacity(state.replay_saved_until_ns - now_ns),
+        )
+    });
     drop(state);
     let Some(viewport) = texture_renderer::viewport() else {
         report_renderer_error();
@@ -526,9 +529,9 @@ pub(crate) fn render(context: usize, api: ApiFlavor) {
         requested = true;
         rendered &= render_menu_surface(context, api, viewport, menu);
     }
-    if let Some(revision) = saved_notice {
+    if let Some((revision, receipt, opacity)) = saved_notice {
         requested = true;
-        rendered &= render_saved_notice_surface(context, api, viewport, revision);
+        rendered &= render_saved_notice_surface(context, api, viewport, revision, receipt, opacity);
     }
     if requested && rendered {
         if !ACTIVE_REPORTED.swap(true, Ordering::Relaxed) {
@@ -622,6 +625,7 @@ fn render_metrics_surface(
             height,
             cache.revision,
             &cache.pixels,
+            255,
         )
     }
 }
@@ -662,15 +666,12 @@ fn render_menu_surface(
     let Ok(mut cache) = MENU_CACHE.try_lock() else {
         return true;
     };
-    let menu_key = menu_without_pointer_motion(menu);
-    if cache.config_menu != Some(menu_key) || cache.width != width || cache.height != height {
-        let mut canvas = Canvas::new(width, height);
-        render_replay_menu(&mut canvas, menu, scale);
+    let menu_key = panel::key(menu);
+    if cache.config_menu != Some(menu_key) {
+        cache.pixels.resize(panel::BYTES, 0);
+        panel::paint(&mut cache.pixels, menu);
         cache.revision = cache.revision.wrapping_add(1).max(1);
         cache.config_menu = Some(menu_key);
-        cache.width = width;
-        cache.height = height;
-        cache.pixels = canvas.pixels;
     }
     let menu_rendered = unsafe {
         texture_renderer::draw(
@@ -683,19 +684,11 @@ fn render_menu_surface(
             height,
             cache.revision,
             &cache.pixels,
+            255,
         )
     };
     drop(cache);
     menu_rendered && render_menu_cursor(context, api, viewport, origin, scale, menu)
-}
-
-fn menu_without_pointer_motion(mut menu: ReplayMenuTelemetry) -> ReplayMenuTelemetry {
-    menu.revision = 0;
-    menu.pointer_pressed = false;
-    menu.cursor_x = 0;
-    menu.cursor_y = 0;
-    menu.click_revision = 0;
-    menu
 }
 
 fn render_menu_cursor(
@@ -708,17 +701,19 @@ fn render_menu_cursor(
 ) -> bool {
     let width = scale_value(REPLAY_CURSOR_WIDTH, scale).max(1);
     let height = scale_value(REPLAY_CURSOR_HEIGHT, scale).max(1);
-    let menu_width = scale_value(REPLAY_MENU_WIDTH, scale);
     let menu_height = scale_value(REPLAY_MENU_HEIGHT, scale);
-    let logical_x = i32::from(menu.cursor_x.min(10_000)) * REPLAY_MENU_WIDTH / 10_000;
-    let logical_y = i32::from(menu.cursor_y.min(10_000)) * REPLAY_MENU_HEIGHT / 10_000;
-    let x = scale_value(logical_x, scale);
-    let y_from_top = scale_value(logical_y, scale);
+    let x = panel::pointer_axis(
+        menu.cursor_x,
+        menu_origin.0 - viewport[0],
+        scale_value(REPLAY_MENU_WIDTH, scale),
+        viewport[2],
+        width,
+    );
+    let top = viewport[3] - (menu_origin.1 - viewport[1]) - menu_height;
+    let y = panel::pointer_axis(menu.cursor_y, top, menu_height, viewport[3], height);
     let origin = (
-        menu_origin.0.saturating_add(x),
-        menu_origin
-            .1
-            .saturating_add(menu_height - y_from_top - height),
+        viewport[0].saturating_add(x),
+        viewport[1].saturating_add(viewport[3] - y - height),
     );
     let Ok(mut cache) = CURSOR_CACHE.try_lock() else {
         return true;
@@ -744,7 +739,7 @@ fn render_menu_cursor(
             height,
             cache.revision,
             &cache.pixels,
-            (menu_origin.0, menu_origin.1, menu_width, menu_height),
+            (viewport[0], viewport[1], viewport[2], viewport[3]),
         )
     }
 }
@@ -753,27 +748,52 @@ fn render_saved_notice_surface(
     context: usize,
     api: ApiFlavor,
     viewport: [i32; 4],
-    source_revision: u64,
+    revision: u16,
+    receipt: notice::Receipt,
+    opacity: u8,
 ) -> bool {
-    let scale = effective_scale(
-        viewport,
-        SAVED_NOTICE_WIDTH,
-        SAVED_NOTICE_HEIGHT,
-        100,
-        PANEL_MARGIN,
-    );
+    let warning = revision & 0x8000 != 0;
+    let (w, h) = if warning {
+        (SAVED_NOTICE_WIDTH, SAVED_NOTICE_HEIGHT)
+    } else {
+        (
+            i32::try_from(notice::WIDTH).unwrap(),
+            i32::try_from(notice::HEIGHT).unwrap(),
+        )
+    };
+    let scale = effective_scale(viewport, w, h, 100, PANEL_MARGIN);
     if scale == 0 {
         return true;
     }
-    let width = scale_value(SAVED_NOTICE_WIDTH, scale).max(1);
-    let height = scale_value(SAVED_NOTICE_HEIGHT, scale).max(1);
-    let origin = (viewport[0] + PANEL_MARGIN, viewport[1] + PANEL_MARGIN);
+    let width = scale_value(w, scale).max(1);
+    let height = scale_value(h, scale).max(1);
+    let source_revision =
+        u64::from(revision) | (u64::from(u32::from_le_bytes(receipt.encode())) << 16);
+    let opacity = if warning { 255 } else { opacity };
+    let origin = (
+        viewport[0] + PANEL_MARGIN - (255 - i32::from(opacity)) * 10 / 255,
+        viewport[1] + PANEL_MARGIN,
+    );
     let Ok(mut cache) = NOTICE_CACHE.try_lock() else {
         return true;
     };
     if cache.source_revision != source_revision || cache.width != width || cache.height != height {
-        let mut canvas = Canvas::new(width, height);
-        render_saved_notice(&mut canvas, scale, source_revision & 0x8000 != 0);
+        let mut canvas = Canvas::reuse(width, height, std::mem::take(&mut cache.pixels));
+        if warning {
+            render_storage_warning(&mut canvas, scale);
+        } else if scale == 100 {
+            receipt.paint(&mut canvas.pixels);
+        } else {
+            let mut source = vec![0; notice::BYTES];
+            receipt.paint(&mut source);
+            let w = usize::try_from(width).unwrap_or(1);
+            let h = usize::try_from(height).unwrap_or(1);
+            for (i, pixel) in canvas.pixels.chunks_exact_mut(4).enumerate() {
+                let j =
+                    4 * ((i / w * notice::HEIGHT / h) * notice::WIDTH + i % w * notice::WIDTH / w);
+                pixel.copy_from_slice(&source[j..j + 4]);
+            }
+        }
         cache.revision = cache.revision.wrapping_add(1).max(1);
         cache.source_revision = source_revision;
         cache.width = width;
@@ -791,242 +811,22 @@ fn render_saved_notice_surface(
             height,
             cache.revision,
             &cache.pixels,
+            opacity,
         )
     }
 }
 
-#[expect(
-    clippy::too_many_lines,
-    reason = "the fixed Replay menu geometry stays auditable"
-)]
+#[cfg(test)]
 fn render_replay_menu(canvas: &mut Canvas, menu: ReplayMenuTelemetry, scale: u32) {
-    let palette = menu_palette();
-    canvas.fill_rounded_rect(
-        0,
-        0,
-        canvas.width,
-        canvas.height,
-        scale_value(12, scale).max(2),
-        with_alpha(palette.panel, 0.96),
-        palette.divider,
-    );
-    clear_scaled_rect(canvas, (0, 0), 0, 65, 520, 1, scale, palette.divider);
-    for x in [173, 346] {
-        clear_scaled_rect(canvas, (0, 0), x, 0, 1, 66, scale, palette.divider);
-    }
-    for (left, right, label) in [
-        (0, 173, b"CAPTURE".as_slice()),
-        (173, 346, b"QUALITY".as_slice()),
-        (346, 520, b"BUFFER".as_slice()),
-    ] {
-        draw_text_centered(canvas, label, left, right, 12, 1, scale, palette.muted);
-    }
-    let capture = match menu.frame_rate {
-        60 => b"60 FPS".as_slice(),
-        REPLAY_MENU_VARIABLE_FPS => b"VARIABLE".as_slice(),
-        _ => b"-- FPS".as_slice(),
-    };
-    let quality = match menu.quality {
-        0 => b"EFFICIENT".as_slice(),
-        1 => b"BALANCED".as_slice(),
-        _ => b"HIGH".as_slice(),
-    };
-    let mut buffered = FixedText::<12>::default();
-    match menu.status {
-        ReplayMenuStatus::Unavailable => buffered.push_bytes(b"N/A"),
-        ReplayMenuStatus::Inactive => buffered.push_bytes(b"OFF"),
-        ReplayMenuStatus::Saving => buffered.push_bytes(b"SAVING"),
-        ReplayMenuStatus::Failed => buffered.push_bytes(b"ERROR"),
-        ReplayMenuStatus::Buffering => {
-            buffered.push_number(Some(menu.available_seconds));
-            buffered.push_bytes(b" SEC");
-        }
-    }
-    draw_text_centered(canvas, capture, 0, 173, 35, 2, scale, palette.text);
-    draw_text_centered(canvas, quality, 173, 346, 35, 2, scale, palette.text);
-    draw_text_centered(
-        canvas,
-        buffered.as_bytes(),
-        346,
-        520,
-        35,
-        2,
-        scale,
-        palette.text,
-    );
-    draw_text_scaled(
-        canvas,
-        (0, 0),
-        24,
-        78,
-        b"Instant Replay",
-        2,
-        scale,
-        palette.text,
-    );
-    let overlay_shortcut = menu.overlay_shortcut.as_bytes();
-    if !overlay_shortcut.is_empty() {
-        draw_text_right(canvas, overlay_shortcut, 496, 91, 1, scale, palette.muted);
-    }
-
-    draw_outline(canvas, 24, 124, 472, 84, 6, scale, palette.divider);
-    for column in 1..4 {
-        clear_scaled_rect(
-            canvas,
-            (0, 0),
-            24 + column * 118,
-            130,
-            1,
-            72,
-            scale,
-            palette.divider,
-        );
-    }
-    clear_scaled_rect(canvas, (0, 0), 30, 166, 460, 1, scale, palette.divider);
-    let durations: [&[u8]; 8] = [
-        b"15 SEC", b"30 SEC", b"1 MIN", b"2 MIN", b"3 MIN", b"5 MIN", b"10 MIN", b"15 MIN",
-    ];
-    for (index, label) in durations.into_iter().enumerate() {
-        let left = 24 + i32::try_from(index % 4).unwrap_or(0) * 118;
-        let top = 124 + i32::try_from(index / 4).unwrap_or(0) * 42;
-        let selected = index == usize::from(menu.selected_duration_index.min(7));
-        if selected {
-            clear_scaled_rect(
-                canvas,
-                (0, 0),
-                left + 2,
-                top + 2,
-                114,
-                38,
-                scale,
-                MENU_SELECTED_FILL,
-            );
-            clear_scaled_rect(
-                canvas,
-                (0, 0),
-                left + 8,
-                top + 39,
-                102,
-                2,
-                scale,
-                palette.accent,
-            );
-        } else if menu.hover_target == u8::try_from(index + 1).unwrap_or(0) {
-            clear_scaled_rect(
-                canvas,
-                (0, 0),
-                left,
-                top + 40,
-                118,
-                2,
-                scale,
-                palette.accent,
-            );
-        }
-        draw_text_centered(
-            canvas,
-            label,
-            left,
-            left + 118,
-            top + 17,
-            1,
-            scale,
-            if selected {
-                palette.highlight
-            } else {
-                palette.text
-            },
-        );
-    }
-
-    draw_outline(canvas, 24, 222, 180, 46, 6, scale, palette.divider);
-    clear_scaled_rect(canvas, (0, 0), 114, 228, 1, 34, scale, palette.divider);
-    let format_left = if menu.output_format == 0 { 24 } else { 114 };
-    clear_scaled_rect(
-        canvas,
-        (0, 0),
-        format_left + 2,
-        224,
-        86,
-        42,
-        scale,
-        MENU_SELECTED_FILL,
-    );
-    clear_scaled_rect(
-        canvas,
-        (0, 0),
-        format_left + 8,
-        265,
-        74,
-        2,
-        scale,
-        palette.accent,
-    );
-    draw_text_centered(
-        canvas,
-        b"MKV",
-        24,
-        114,
-        239,
-        1,
-        scale,
-        if menu.output_format == 0 {
-            palette.text
-        } else {
-            palette.secondary
-        },
-    );
-    draw_text_centered(
-        canvas,
-        b"MP4",
-        114,
-        204,
-        239,
-        1,
-        scale,
-        if menu.output_format == 1 {
-            palette.text
-        } else {
-            palette.secondary
-        },
-    );
-
-    let save_color = if menu.save_enabled {
-        palette.accent
-    } else {
-        palette.divider
-    };
-    draw_outline(canvas, 220, 222, 276, 46, 6, scale, save_color);
-    if menu.save_enabled {
-        clear_scaled_rect(canvas, (0, 0), 222, 224, 272, 42, scale, MENU_SELECTED_FILL);
-    }
-    let save_labels: [&[u8]; 8] = [
-        b"SAVE LAST 15 SEC",
-        b"SAVE LAST 30 SEC",
-        b"SAVE LAST 1 MIN",
-        b"SAVE LAST 2 MIN",
-        b"SAVE LAST 3 MIN",
-        b"SAVE LAST 5 MIN",
-        b"SAVE LAST 10 MIN",
-        b"SAVE LAST 15 MIN",
-    ];
-    draw_text_centered(
-        canvas,
-        save_labels[usize::from(menu.selected_duration_index.min(7))],
-        220,
-        496,
-        239,
-        1,
-        scale,
-        if menu.save_enabled {
-            palette.highlight
-        } else {
-            palette.muted
-        },
-    );
-    let save_shortcut = menu.save_shortcut.as_bytes();
-    if !save_shortcut.is_empty() {
-        draw_text_right(canvas, save_shortcut, 488, 274, 1, scale, palette.muted);
+    assert_eq!(scale, 100);
+    let mut pixels = vec![0; panel::BYTES];
+    panel::paint(&mut pixels, menu);
+    let stride = usize::try_from(canvas.width).unwrap() * 4;
+    for (row, dst) in pixels
+        .chunks_exact(panel::RASTER_WIDTH as usize * 4)
+        .zip(canvas.pixels.chunks_exact_mut(stride))
+    {
+        dst[..row.len()].copy_from_slice(row);
     }
 }
 
@@ -1056,7 +856,7 @@ fn render_pointer(canvas: &mut Canvas) {
     }
 }
 
-fn render_saved_notice(canvas: &mut Canvas, scale: u32, warning: bool) {
+fn render_storage_warning(canvas: &mut Canvas, scale: u32) {
     let palette = notice_palette();
     canvas.fill_rounded_rect(
         0,
@@ -1067,49 +867,13 @@ fn render_saved_notice(canvas: &mut Canvas, scale: u32, warning: bool) {
         with_alpha(palette.panel, 0.96),
         palette.divider,
     );
-    if warning {
-        draw_text_scaled(
-            canvas,
-            (0, 0),
-            24,
-            17,
-            b"Storage full",
-            2,
-            scale,
-            palette.text,
-        );
-        draw_text_scaled(
-            canvas,
-            (0, 0),
-            24,
-            54,
-            b"Free space to resume saving",
-            1,
-            scale,
-            palette.muted,
-        );
-        return;
-    }
-    clear_scaled_rect(canvas, (0, 0), 24, 37, 2, 15, scale, palette.accent);
-    clear_scaled_rect(canvas, (0, 0), 24, 50, 14, 2, scale, palette.accent);
-    for index in 0..13 {
-        clear_scaled_rect(
-            canvas,
-            (0, 0),
-            25 + index,
-            49 - index,
-            2,
-            2,
-            scale,
-            palette.accent,
-        );
-    }
+
     draw_text_scaled(
         canvas,
         (0, 0),
-        58,
+        24,
         17,
-        b"Moment saved.",
+        b"Storage full",
         2,
         scale,
         palette.text,
@@ -1117,81 +881,12 @@ fn render_saved_notice(canvas: &mut Canvas, scale: u32, warning: bool) {
     draw_text_scaled(
         canvas,
         (0, 0),
-        58,
+        24,
         54,
-        b"Saved to your local library",
+        b"Free space to resume saving",
         1,
         scale,
         palette.muted,
-    );
-}
-
-#[expect(
-    clippy::too_many_arguments,
-    reason = "centered text geometry is explicit"
-)]
-fn draw_text_centered(
-    canvas: &mut Canvas,
-    text: &[u8],
-    left: i32,
-    right: i32,
-    y: i32,
-    glyph_scale: i32,
-    scale: u32,
-    color: [f32; 4],
-) {
-    let width =
-        i32::try_from(text.len()).unwrap_or(i32::MAX) * overlay_font::GLYPH_ADVANCE * glyph_scale;
-    let x = left + (right - left - width).max(0) / 2;
-    draw_text_scaled(canvas, (0, 0), x, y, text, glyph_scale, scale, color);
-}
-
-fn draw_text_right(
-    canvas: &mut Canvas,
-    text: &[u8],
-    right: i32,
-    y: i32,
-    glyph_scale: i32,
-    scale: u32,
-    color: [f32; 4],
-) {
-    let width =
-        i32::try_from(text.len()).unwrap_or(i32::MAX) * overlay_font::GLYPH_ADVANCE * glyph_scale;
-    draw_text_scaled(
-        canvas,
-        (0, 0),
-        right - width,
-        y,
-        text,
-        glyph_scale,
-        scale,
-        color,
-    );
-}
-
-#[expect(clippy::too_many_arguments, reason = "outline geometry is explicit")]
-fn draw_outline(
-    canvas: &mut Canvas,
-    x: i32,
-    y: i32,
-    width: i32,
-    height: i32,
-    radius: i32,
-    scale: u32,
-    color: [f32; 4],
-) {
-    let x = scale_value(x, scale);
-    let y = scale_value(y, scale);
-    let width = scale_value(width, scale).max(1);
-    let height = scale_value(height, scale).max(1);
-    canvas.fill_rounded_rect(
-        x,
-        y,
-        width,
-        height,
-        scale_value(radius, scale).max(2),
-        [0.0; 4],
-        color,
     );
 }
 
@@ -1894,21 +1589,7 @@ const fn palette_from_index(index: u8) -> Palette {
     }
 }
 
-/// The Replay menu keeps fixed Redunar control colors (#262930 grid, #eb2933
-/// control red, #ff5a63 selected text) independent of the metric palettes.
-const fn menu_palette() -> Palette {
-    Palette {
-        panel: [0.003, 0.003, 0.003, 1.0],
-        accent: [0.831, 0.022, 0.033, 1.0],
-        muted: [0.275, 0.242, 0.279, 1.0],
-        text: [0.888, 0.871, 0.847, 1.0],
-        divider: [0.019, 0.022, 0.03, 1.0],
-        highlight: [1.0, 0.102, 0.125, 1.0],
-        secondary: [0.624, 0.571, 0.597, 1.0],
-    }
-}
-
-/// The Moment saved pill keeps its own quiet surface and receipt colors.
+/// Storage warnings retain their own palette.
 const fn notice_palette() -> Palette {
     Palette {
         panel: [0.007, 0.007, 0.01, 1.0],
@@ -1916,8 +1597,6 @@ const fn notice_palette() -> Palette {
         muted: [0.402, 0.361, 0.376, 1.0],
         text: [0.888, 0.871, 0.847, 1.0],
         divider: [0.033, 0.033, 0.036, 1.0],
-        highlight: [0.839, 0.195, 0.22, 1.0],
-        secondary: [0.402, 0.361, 0.376, 1.0],
     }
 }
 
@@ -1935,8 +1614,6 @@ impl Palette {
             muted,
             text,
             divider,
-            highlight: accent,
-            secondary: text,
         }
     }
 }
@@ -2165,9 +1842,9 @@ mod tests {
 
     use super::{
         Canvas, Corner, FixedText, FrameHistory, Layout, MetricSnapshot, OverlayEdgeSpacing,
-        OverlayState, PANEL_MARGIN, Preset, REPLAY_MENU_HEIGHT, REPLAY_MENU_WIDTH, RenderConfig,
-        SAVED_NOTICE_HEIGHT, SAVED_NOTICE_WIDTH, draw_text_scaled, layout_extent, metric_value,
-        palette_from_index, panel_origin, render_plan, render_replay_menu, render_saved_notice,
+        OverlayState, PANEL_MARGIN, Preset, RenderConfig, SAVED_NOTICE_HEIGHT, SAVED_NOTICE_WIDTH,
+        draw_text_scaled, layout_extent, metric_value, palette_from_index, panel_origin,
+        render_plan, render_replay_menu, render_storage_warning,
     };
     use redunar_capture::{
         OVERLAY_HARDWARE_TELEMETRY_BYTES, OverlayHardwareTelemetry, REPLAY_MENU_TELEMETRY_BYTES,
@@ -2408,6 +2085,7 @@ mod tests {
                 opacity_percent: 50,
                 scale_percent: 100,
                 edge_spacing_px: Some(48),
+                receipt: redunar_capture::notice::Receipt::default(),
                 replay_saved_revision: 0,
                 metrics_visible: Some(true),
                 branding_visible: true,
@@ -2439,6 +2117,7 @@ mod tests {
             hardware: MetricSnapshot::default(),
             menu: None,
             replay_saved_revision: 0,
+            receipt: redunar_capture::notice::Receipt::default(),
             replay_saved_until_ns: 0,
             history: FrameHistory::default(),
         };
@@ -2482,8 +2161,8 @@ mod tests {
         let palette = palette_from_index(0);
         let (width, height, draw): (i32, i32, Box<dyn Fn(&mut Canvas)>) = match surface.as_str() {
             "menu" => (
-                REPLAY_MENU_WIDTH,
-                REPLAY_MENU_HEIGHT,
+                super::panel::RASTER_WIDTH.cast_signed(),
+                super::panel::RASTER_HEIGHT.cast_signed(),
                 Box::new(|canvas| {
                     render_replay_menu(
                         canvas,
@@ -2511,10 +2190,26 @@ mod tests {
                 }),
             ),
             "notice" => (
+                i32::try_from(super::notice::WIDTH).unwrap(),
+                i32::try_from(super::notice::HEIGHT).unwrap(),
+                Box::new(|canvas| {
+                    let mut pixels = vec![0; super::notice::BYTES];
+                    super::notice::Receipt::new(Some(30_000_000_000), 48_000_000)
+                        .paint(&mut pixels);
+                    for (src, dst) in pixels.chunks_exact(super::notice::WIDTH * 4).zip(
+                        canvas
+                            .pixels
+                            .chunks_exact_mut(usize::try_from(canvas.width).unwrap() * 4),
+                    ) {
+                        dst[..src.len()].copy_from_slice(src);
+                    }
+                }),
+            ),
+            "storage" => (
                 SAVED_NOTICE_WIDTH,
                 SAVED_NOTICE_HEIGHT,
                 Box::new(|canvas| {
-                    render_saved_notice(canvas, 100, false);
+                    render_storage_warning(canvas, 100);
                 }),
             ),
             "ribbon" => {
@@ -2651,6 +2346,7 @@ mod tests {
                 opacity_percent: 50,
                 scale_percent: 100,
                 edge_spacing_px: None,
+                receipt: redunar_capture::notice::Receipt::default(),
                 replay_saved_revision: 3,
                 metrics_visible: Some(false),
                 branding_visible: true,
@@ -2703,6 +2399,7 @@ mod tests {
             hardware: MetricSnapshot::default(),
             menu: None,
             replay_saved_revision: 0,
+            receipt: redunar_capture::notice::Receipt::default(),
             replay_saved_until_ns: 0,
             history: FrameHistory::default(),
         };
@@ -2716,11 +2413,14 @@ mod tests {
             state.replay_saved_until_ns,
             100 + super::REPLAY_SAVED_NOTICE_NS
         );
-        let mut menu_canvas = Canvas::new(super::REPLAY_MENU_WIDTH, super::REPLAY_MENU_HEIGHT);
+        let mut menu_canvas = Canvas::new(
+            super::panel::RASTER_WIDTH.cast_signed(),
+            super::panel::RASTER_HEIGHT.cast_signed(),
+        );
         render_replay_menu(&mut menu_canvas, menu, 100);
         assert!(menu_canvas.pixels.iter().any(|byte| *byte != 0));
         let mut notice_canvas = Canvas::new(super::SAVED_NOTICE_WIDTH, super::SAVED_NOTICE_HEIGHT);
-        render_saved_notice(&mut notice_canvas, 100, false);
+        render_storage_warning(&mut notice_canvas, 100);
         assert!(notice_canvas.pixels.iter().any(|byte| *byte != 0));
         fs::remove_file(path).expect("remove telemetry");
     }

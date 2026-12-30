@@ -48,10 +48,27 @@ struct RuntimeState {
     /// drained them. The save worker pushes under the same mutex that bumps
     /// the completed-save revision, so the two always move together.
     committed_clips: VecDeque<String>,
+    receipt: redunar_capture::notice::Receipt,
     received_frame_count: u64,
     observed_packet_count: u64,
     last_encoded_progress: Option<Instant>,
     output_format: ReplayOutputFormat,
+}
+
+impl RuntimeState {
+    fn record_commit(&mut self, stored: crate::StoredReplayClip) {
+        // Attribution uses the stable identity, even when the
+        // visible filename contains a game name and counter.
+        if self.committed_clips.len() >= MAX_COMMITTED_CLIP_NAMES {
+            self.committed_clips.pop_front();
+        }
+        self.committed_clips.push_back(stored.original_file_name);
+        self.status.phase = ReplayPhase::Buffering;
+        self.status.last_failure = None;
+        self.receipt =
+            redunar_capture::notice::Receipt::new(stored.video_duration_ns, stored.bytes);
+        self.status.completed_save_revision = self.status.completed_save_revision.saturating_add(1);
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -103,12 +120,18 @@ impl ProductionReplayRuntime {
                 save_cancel: None,
                 stopping: false,
                 committed_clips: VecDeque::new(),
+                receipt: redunar_capture::notice::Receipt::default(),
                 received_frame_count: 0,
                 observed_packet_count: 0,
                 last_encoded_progress: None,
                 output_format: ReplayOutputFormat::Matroska,
             })),
         }
+    }
+
+    pub(crate) fn completed_notice(&self) -> (u64, redunar_capture::notice::Receipt) {
+        let state = lock_unpoisoned(&self.inner);
+        (state.status.completed_save_revision, state.receipt)
     }
 
     #[must_use]
@@ -505,18 +528,7 @@ impl ProductionReplayRuntime {
                 match result {
                     Ok(stored) if state.status.phase == ReplayPhase::Saving => {
                         crate::diagnostic_log::log("Replay event=save_committed");
-                        // Attribution uses the stable identity, even when the
-                        // visible filename contains a game name and counter.
-                        if state.committed_clips.len() >= MAX_COMMITTED_CLIP_NAMES {
-                            state.committed_clips.pop_front();
-                        }
-                        state
-                            .committed_clips
-                            .push_back(stored.original_file_name.clone());
-                        state.status.phase = ReplayPhase::Buffering;
-                        state.status.last_failure = None;
-                        state.status.completed_save_revision =
-                            state.status.completed_save_revision.saturating_add(1);
+                        state.record_commit(stored);
                     }
                     Err(error) if state.status.phase == ReplayPhase::Saving => {
                         // Clip assembly is isolated from the active encoder and

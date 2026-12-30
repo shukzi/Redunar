@@ -1,4 +1,5 @@
 use crate::{ReplayOutputFormat, ReplayPhase, ReplayPreferences, ReplayRuntimeStatus};
+use redunar_capture::menu;
 use redunar_capture::{
     REPLAY_MENU_VARIABLE_FPS, ReplayMenuStatus, ReplayMenuTelemetry, ReplayShortcutLabel,
 };
@@ -7,7 +8,11 @@ use redunar_core::ReplaySettings;
 use redunar_core::{ReplayDuration, ReplayFrameRate, ReplayQuality};
 use std::time::{Duration, Instant};
 
-const CURSOR_MAX: i32 = 10_000;
+// Preserve the helper's panel-relative motion gain while allowing another
+// half-panel of travel on each side before reaching the viewport edge.
+fn normalized(value: i32) -> u16 {
+    u16::try_from(i32::midpoint(value.clamp(-5000, 15000), 5000)).unwrap_or_default()
+}
 const WATCHDOG_TIMEOUT: Duration = Duration::from_secs(2);
 const DURATIONS: [ReplayDuration; 8] = [
     ReplayDuration::Seconds15,
@@ -23,6 +28,7 @@ const DURATIONS: [ReplayDuration; 8] = [
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Target {
     None,
+    Gap,
     Duration(u8),
     Save,
     Format(ReplayOutputFormat),
@@ -43,6 +49,7 @@ pub(crate) struct ReplayMenuState {
     selected: u8,
     click_revision: u16,
     last_input: Option<Instant>,
+    published: Option<ReplayMenuTelemetry>,
 }
 
 impl Default for ReplayMenuState {
@@ -56,12 +63,14 @@ impl Default for ReplayMenuState {
             selected: 1,
             click_revision: 0,
             last_input: None,
+            published: None,
         }
     }
 }
 
 impl ReplayMenuState {
     pub(crate) fn toggle(&mut self, now: Instant) -> bool {
+        self.published = None;
         self.visible = !self.visible;
         self.pressed = false;
         self.pressed_target = Target::None;
@@ -70,6 +79,7 @@ impl ReplayMenuState {
     }
 
     pub(crate) fn close(&mut self) {
+        self.published = None;
         self.visible = false;
         self.pressed = false;
         self.pressed_target = Target::None;
@@ -78,8 +88,8 @@ impl ReplayMenuState {
 
     pub(crate) fn move_cursor(&mut self, dx: i32, dy: i32, now: Instant) {
         if self.visible {
-            self.cursor_x = (self.cursor_x + dx).clamp(0, CURSOR_MAX);
-            self.cursor_y = (self.cursor_y + dy).clamp(0, CURSOR_MAX);
+            self.cursor_x = (self.cursor_x + dx).clamp(-5000, 15000);
+            self.cursor_y = (self.cursor_y + dy).clamp(-5000, 15000);
             self.last_input = Some(now);
         }
     }
@@ -88,13 +98,15 @@ impl ReplayMenuState {
         &mut self,
         pressed: bool,
         replay_ready: bool,
+        preferences: &ReplayPreferences,
         now: Instant,
     ) -> Option<ReplayMenuAction> {
         if !self.visible {
             return None;
         }
         self.last_input = Some(now);
-        let target = hit_test(self.cursor_x, self.cursor_y);
+        self.published = None;
+        let target = hit_test(self.cursor_x, self.cursor_y, self.shortcut(preferences));
         if pressed {
             self.pressed = true;
             self.pressed_target = target;
@@ -115,8 +127,8 @@ impl ReplayMenuState {
                 return duration.map(ReplayMenuAction::Save);
             }
             Target::Format(format) => return Some(ReplayMenuAction::SetOutputFormat(format)),
-            Target::None => self.close(),
-            Target::Save => {}
+            Target::None if preferences.close_overlay_on_outside_click => self.close(),
+            Target::None | Target::Save | Target::Gap => {}
         }
         None
     }
@@ -143,31 +155,49 @@ impl ReplayMenuState {
         false
     }
 
-    pub(crate) fn telemetry(
-        &self,
-        revision: u64,
-        runtime: ReplayRuntimeStatus,
-        format: ReplayOutputFormat,
-        preferences: &ReplayPreferences,
-    ) -> ReplayMenuTelemetry {
+    fn shortcut(&self, preferences: &ReplayPreferences) -> ReplayShortcutLabel {
         let selected_duration = DURATIONS
             .get(usize::from(self.selected))
             .copied()
             .unwrap_or(ReplayDuration::Seconds30);
-        let save_shortcut = preferences
+        preferences
             .save_shortcuts
             .iter()
             .find(|binding| binding.duration == selected_duration)
             .map_or(ReplayShortcutLabel::EMPTY, |binding| {
                 ReplayShortcutLabel::from_shortcut(&binding.shortcut)
-            });
-        ReplayMenuTelemetry {
+            })
+    }
+    // The heartbeat refreshes recording details. Motion must not compete
+    // with the recorder or audio worker for their runtime locks.
+    pub(crate) fn motion_telemetry(&mut self, revision: u64) -> Option<ReplayMenuTelemetry> {
+        let snapshot = self.published.as_mut()?;
+        snapshot.revision = revision;
+        snapshot.cursor_x = normalized(self.cursor_x);
+        snapshot.cursor_y = normalized(self.cursor_y);
+        snapshot.hover_target = target_code(hit_test(
+            self.cursor_x,
+            self.cursor_y,
+            snapshot.save_shortcut,
+        ));
+        Some(*snapshot)
+    }
+
+    pub(crate) fn telemetry(
+        &mut self,
+        revision: u64,
+        runtime: ReplayRuntimeStatus,
+        format: ReplayOutputFormat,
+        preferences: &ReplayPreferences,
+    ) -> ReplayMenuTelemetry {
+        let save_shortcut = self.shortcut(preferences);
+        let snapshot = ReplayMenuTelemetry {
             revision,
             visible: self.visible,
             pointer_pressed: self.pressed,
-            cursor_x: u16::try_from(self.cursor_x).unwrap_or(0),
-            cursor_y: u16::try_from(self.cursor_y).unwrap_or(0),
-            hover_target: target_code(hit_test(self.cursor_x, self.cursor_y)),
+            cursor_x: normalized(self.cursor_x),
+            cursor_y: normalized(self.cursor_y),
+            hover_target: target_code(hit_test(self.cursor_x, self.cursor_y, save_shortcut)),
             pressed_target: target_code(self.pressed_target),
             selected_duration_index: self.selected,
             status: status(runtime.phase),
@@ -183,10 +213,13 @@ impl ReplayMenuState {
                 && runtime.buffered_duration_ns >= 1_000_000_000,
             overlay_shortcut: ReplayShortcutLabel::from_shortcut(&preferences.overlay_shortcut),
             save_shortcut,
-        }
+        };
+        self.published = self.visible.then_some(snapshot);
+        snapshot
     }
 
     pub(crate) fn set_initial_duration(&mut self, duration: ReplayDuration) {
+        self.published = None;
         if let Some(index) = DURATIONS
             .iter()
             .position(|candidate| *candidate == duration)
@@ -196,28 +229,24 @@ impl ReplayMenuState {
     }
 }
 
-fn hit_test(x: i32, y: i32) -> Target {
-    // These normalized bounds mirror the exact 520x286 Vulkan menu controls.
-    if (462..9_539).contains(&x) && (4_336..7_273).contains(&y) {
-        let column = ((x - 462) * 4 / (9_539 - 462)).clamp(0, 3);
-        let row = ((y - 4_336) * 2 / (7_273 - 4_336)).clamp(0, 1);
-        return Target::Duration(u8::try_from(row * 4 + column).unwrap_or(0));
+fn hit_test(x: i32, y: i32, shortcut: ReplayShortcutLabel) -> Target {
+    let (x, y) = menu::pointer(normalized(x), normalized(y));
+    let (Ok(x), Ok(y)) = (u32::try_from(x), u32::try_from(y)) else {
+        return Target::None;
+    };
+    match menu::hit(x, y, shortcut) {
+        code @ 1..=8 => Target::Duration(code - 1),
+        menu::SAVE => Target::Save,
+        menu::MKV => Target::Format(ReplayOutputFormat::Matroska),
+        menu::MP4 => Target::Format(ReplayOutputFormat::Mp4),
+        _ if x < menu::WIDTH && y < menu::HEIGHT => Target::Gap,
+        _ => Target::None,
     }
-    if (4_231..9_539).contains(&x) && (7_763..9_371).contains(&y) {
-        return Target::Save;
-    }
-    if (462..2_193).contains(&x) && (7_763..9_371).contains(&y) {
-        return Target::Format(ReplayOutputFormat::Matroska);
-    }
-    if (2_193..3_924).contains(&x) && (7_763..9_371).contains(&y) {
-        return Target::Format(ReplayOutputFormat::Mp4);
-    }
-    Target::None
 }
 
 const fn target_code(target: Target) -> u8 {
     match target {
-        Target::None => 0,
+        Target::None | Target::Gap => 0,
         Target::Duration(index) => index + 1,
         Target::Save => 9,
         Target::Format(ReplayOutputFormat::Matroska) => 10,
@@ -259,13 +288,54 @@ mod tests {
         let now = Instant::now();
         let mut state = ReplayMenuState::default();
         state.toggle(now);
-        state.move_cursor(0, 3_500, now);
-        assert_eq!(state.button(true, true, now), None);
+        state.move_cursor(3_000, 4_000, now);
         assert_eq!(
-            state.button(false, true, now),
+            state.button(true, true, &ReplayPreferences::default(), now),
+            None
+        );
+        assert_eq!(
+            state.button(false, true, &ReplayPreferences::default(), now),
             Some(ReplayMenuAction::Save(ReplayDuration::Seconds30))
         );
-        assert_eq!(state.button(false, true, now), None);
+        assert_eq!(
+            state.button(false, true, &ReplayPreferences::default(), now),
+            None
+        );
+    }
+
+    #[test]
+    fn extended_save_button_matches_the_selected_shortcut() {
+        let now = Instant::now();
+        let preferences = ReplayPreferences {
+            save_shortcuts: vec![crate::ReplayShortcutBinding {
+                shortcut: "Ctrl+Alt+G".into(),
+                duration: ReplayDuration::Seconds30,
+            }],
+            ..ReplayPreferences::default()
+        };
+        let mut state = ReplayMenuState::default();
+        state.toggle(now);
+        state.move_cursor(1000, 4000, now);
+        assert_eq!(
+            hit_test(6000, 9000, ReplayShortcutLabel::EMPTY),
+            Target::Gap
+        );
+        assert_eq!(
+            state
+                .telemetry(
+                    2,
+                    ReplayRuntimeStatus::unavailable(ReplaySettings::default()),
+                    ReplayOutputFormat::Mp4,
+                    &preferences
+                )
+                .hover_target,
+            menu::SAVE
+        );
+        assert_eq!(state.button(true, true, &preferences, now), None);
+        assert_eq!(
+            state.button(false, true, &preferences, now),
+            Some(ReplayMenuAction::Save(ReplayDuration::Seconds30))
+        );
     }
 
     #[test]
@@ -273,9 +343,15 @@ mod tests {
         let now = Instant::now();
         let mut state = ReplayMenuState::default();
         state.toggle(now);
-        state.move_cursor(4_900, 4_900, now);
-        assert_eq!(state.button(true, true, now), None);
-        assert_eq!(state.button(false, true, now), None);
+        state.move_cursor(5_100, 5_100, now);
+        assert_eq!(
+            state.button(true, true, &ReplayPreferences::default(), now),
+            None
+        );
+        assert_eq!(
+            state.button(false, true, &ReplayPreferences::default(), now),
+            None
+        );
         assert!(!state.is_visible());
     }
 
@@ -285,18 +361,21 @@ mod tests {
         let mut state = ReplayMenuState::default();
         state.toggle(now);
         state.move_cursor(-3_450, 0, now);
-        state.button(true, true, now);
-        assert_eq!(state.button(false, true, now), None);
+        state.button(true, true, &ReplayPreferences::default(), now);
+        assert_eq!(
+            state.button(false, true, &ReplayPreferences::default(), now),
+            None
+        );
         assert_eq!(state.selected, 0);
     }
 
     #[test]
     fn every_duration_cell_selects_the_expected_bounded_option() {
         let now = Instant::now();
-        let left = 462;
+        let left = 440;
         let right = 9_539;
-        let top = 4_336;
-        let bottom = 7_273;
+        let top = 4_800;
+        let bottom = 7_500;
         let column_width = (right - left) / 4;
         let row_height = (bottom - top) / 2;
 
@@ -307,8 +386,14 @@ mod tests {
             state.toggle(now);
             state.cursor_x = left + column * column_width + column_width / 2;
             state.cursor_y = top + row * row_height + row_height / 2;
-            assert_eq!(state.button(true, true, now), None);
-            assert_eq!(state.button(false, true, now), None);
+            assert_eq!(
+                state.button(true, true, &ReplayPreferences::default(), now),
+                None
+            );
+            assert_eq!(
+                state.button(false, true, &ReplayPreferences::default(), now),
+                None
+            );
             assert_eq!(state.selected, u8::try_from(index).unwrap_or(0));
             assert!(state.is_visible());
         }
@@ -319,40 +404,82 @@ mod tests {
         let now = Instant::now();
         let mut state = ReplayMenuState::default();
         state.toggle(now);
-        state.cursor_x = 5_000;
-        state.cursor_y = 8_500;
+        state.cursor_x = 8_000;
+        state.cursor_y = 9_000;
 
-        assert_eq!(state.button(true, false, now), None);
-        assert_eq!(state.button(false, false, now), None);
+        assert_eq!(
+            state.button(true, false, &ReplayPreferences::default(), now),
+            None
+        );
+        assert_eq!(
+            state.button(false, false, &ReplayPreferences::default(), now),
+            None
+        );
         assert!(state.is_visible());
 
-        assert_eq!(state.button(true, true, now), None);
         assert_eq!(
-            state.button(false, true, now),
+            state.button(true, true, &ReplayPreferences::default(), now),
+            None
+        );
+        assert_eq!(
+            state.button(false, true, &ReplayPreferences::default(), now),
             Some(ReplayMenuAction::Save(ReplayDuration::Seconds30))
         );
         assert!(!state.is_visible());
-        assert_eq!(state.button(false, true, now), None);
+        assert_eq!(
+            state.button(false, true, &ReplayPreferences::default(), now),
+            None
+        );
     }
 
     #[test]
     fn format_targets_return_the_selected_container_without_closing() {
         let now = Instant::now();
         for (x, expected) in [
-            (1_000, ReplayOutputFormat::Matroska),
-            (3_000, ReplayOutputFormat::Mp4),
+            (7_600, ReplayOutputFormat::Matroska),
+            (9_000, ReplayOutputFormat::Mp4),
         ] {
             let mut state = ReplayMenuState::default();
             state.toggle(now);
             state.cursor_x = x;
-            state.cursor_y = 8_500;
-            assert_eq!(state.button(true, true, now), None);
+            state.cursor_y = 1_000;
             assert_eq!(
-                state.button(false, true, now),
+                state.button(true, true, &ReplayPreferences::default(), now),
+                None
+            );
+            assert_eq!(
+                state.button(false, true, &ReplayPreferences::default(), now),
                 Some(ReplayMenuAction::SetOutputFormat(expected))
             );
             assert!(state.is_visible());
         }
+    }
+
+    #[test]
+    fn format_and_duration_gaps_neither_save_nor_dismiss() {
+        let now = Instant::now();
+        let mut state = ReplayMenuState::default();
+        state.toggle(now);
+        for (x, y) in [(8300, 1000), (2670, 5500), (2000, 6150), (5000, 3000)] {
+            state.cursor_x = x;
+            state.cursor_y = y;
+            assert_eq!(hit_test(x, y, ReplayShortcutLabel::EMPTY), Target::Gap);
+            state.button(true, true, &ReplayPreferences::default(), now);
+            assert_eq!(
+                state.button(false, true, &ReplayPreferences::default(), now),
+                None
+            );
+            assert!(state.is_visible());
+            assert_eq!(state.selected, 1);
+        }
+        state.cursor_x = 7600;
+        state.cursor_y = 1000;
+        state.button(true, true, &ReplayPreferences::default(), now);
+        state.cursor_x = 9000;
+        assert_eq!(
+            state.button(false, true, &ReplayPreferences::default(), now),
+            None
+        );
     }
 
     #[test]
@@ -381,11 +508,35 @@ mod tests {
     }
 
     #[test]
+    fn motion_matches_full_snapshot_and_never_reuses_closed_or_pressed_state() {
+        let mut state = ReplayMenuState::default();
+        let now = Instant::now();
+        let prefs = ReplayPreferences::default();
+        let runtime = ReplayRuntimeStatus::unavailable(ReplaySettings::default());
+        state.toggle(now);
+        assert!(state.motion_telemetry(2).is_none());
+        state.telemetry(4, runtime, ReplayOutputFormat::Mp4, &prefs);
+        for (dx, dy) in [(3000, -4000), (-3000, 4000), (-4000, 4000), (-4000, 4000)] {
+            state.move_cursor(dx, dy, now);
+            let motion = state.motion_telemetry(6).unwrap();
+            assert_eq!(
+                motion,
+                state.telemetry(6, runtime, ReplayOutputFormat::Mp4, &prefs)
+            );
+        }
+        state.button(true, false, &prefs, now);
+        assert!(state.motion_telemetry(8).is_none());
+        state.telemetry(10, runtime, ReplayOutputFormat::Mp4, &prefs);
+        state.close();
+        assert!(state.motion_telemetry(12).is_none());
+    }
+
+    #[test]
     fn watchdog_closes_and_cancels_a_pressed_button() {
         let now = Instant::now();
         let mut state = ReplayMenuState::default();
         state.toggle(now);
-        state.button(true, true, now);
+        state.button(true, true, &ReplayPreferences::default(), now);
         assert!(state.close_if_stale(now + WATCHDOG_TIMEOUT + Duration::from_millis(1)));
         assert!(!state.visible);
         assert!(!state.pressed);

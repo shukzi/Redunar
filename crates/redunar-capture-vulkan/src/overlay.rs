@@ -35,7 +35,9 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{LazyLock, Mutex};
 
+mod notice_surface;
 mod saved_notice;
+use redunar_capture::{menu as panel, notice};
 
 const OVERLAY_VISIBLE_ENV: &str = "REDUNAR_OVERLAY_VISIBLE";
 const REPLAY_PRODUCTION_ENV: &str = "REDUNAR_REPLAY_PRODUCTION";
@@ -58,7 +60,7 @@ const MENU_POLL_IDLE_NS: u64 = 50_000_000;
 const FRAME_HISTORY_CAPACITY: usize = 240;
 const SUMMARY_INTERVAL_NS: u64 = 250_000_000;
 const REPLAY_MENU_ANIMATION_NS: u64 = 135_000_000;
-const REPLAY_SAVED_NOTICE_NS: u64 = 3_000_000_000;
+const REPLAY_SAVED_NOTICE_NS: u64 = notice::LIFETIME;
 const MAX_REASONABLE_INTERVAL_NS: u64 = 2_000_000_000;
 const MAX_QUEUE_FAMILIES: usize = 64;
 const MAX_DEVICES: usize = 8;
@@ -71,21 +73,8 @@ const MAX_QUEUE_CONTEXTS: usize = 16;
 const MAX_ACCENT_RECTS: usize = 96;
 const MAX_TEXT_GLYPHS: usize = 384;
 
-const REPLAY_MENU_WIDTH: u32 = 520;
-const REPLAY_MENU_HEIGHT: u32 = 286;
-const REPLAY_MENU_FACTS_HEIGHT: u32 = 66;
-const REPLAY_MENU_DURATION_X: i32 = 24;
-const REPLAY_MENU_DURATION_Y: i32 = 124;
-const REPLAY_MENU_DURATION_WIDTH: u32 = 472;
-const REPLAY_MENU_DURATION_HEIGHT: u32 = 84;
-const REPLAY_MENU_SAVE_X: i32 = 220;
-const REPLAY_MENU_SAVE_Y: i32 = 222;
-const REPLAY_MENU_SAVE_WIDTH: u32 = 276;
-const REPLAY_MENU_SAVE_HEIGHT: u32 = 46;
-const REPLAY_MENU_FORMAT_X: i32 = 24;
-const REPLAY_MENU_FORMAT_Y: i32 = 222;
-const REPLAY_MENU_FORMAT_WIDTH: u32 = 180;
-const REPLAY_MENU_FORMAT_HEIGHT: u32 = 46;
+const REPLAY_MENU_WIDTH: u32 = panel::WIDTH;
+const REPLAY_MENU_HEIGHT: u32 = panel::HEIGHT;
 const REPLAY_MENU_CORNER_RADIUS: u8 = 12;
 const REPLAY_MENU_CONTROL_RADIUS: u32 = 6;
 /// Panel shader palette slot for the Replay menu's near-black surface. The
@@ -174,6 +163,8 @@ static PANEL_VERTEX_SHADER: AlignedShader<1164> =
     AlignedShader(*include_bytes!("shaders/panel.vert.spv"));
 static PANEL_FRAGMENT_SHADER: AlignedShader<4652> =
     AlignedShader(*include_bytes!("shaders/panel.frag.spv"));
+static NOTICE_SHADER: AlignedShader<{ include_bytes!("shaders/notice.frag.spv").len() }> =
+    AlignedShader(*include_bytes!("shaders/notice.frag.spv"));
 static GLYPH_VERTEX_SHADER: AlignedShader<1448> =
     AlignedShader(*include_bytes!("shaders/glyph.vert.spv"));
 static GLYPH_FRAGMENT_SHADER: AlignedShader<10736> =
@@ -184,6 +175,7 @@ static GLYPH_FRAGMENT_SHADER: AlignedShader<10736> =
 /// setup is skipped for that device.
 #[derive(Clone, Copy)]
 pub(crate) struct DeviceFunctions {
+    notice: Option<notice_surface::Api>,
     get_swapchain_images: PfnGetSwapchainImagesKhr,
     create_semaphore: PfnCreateSemaphore,
     destroy_semaphore: PfnDestroySemaphore,
@@ -235,6 +227,7 @@ impl DeviceFunctions {
         }
 
         Some(Self {
+            notice: unsafe { notice_surface::Api::load(next, device) },
             get_swapchain_images: load!(GET_SWAPCHAIN_IMAGES, PfnGetSwapchainImagesKhr),
             create_semaphore: load!(CREATE_SEMAPHORE, PfnCreateSemaphore),
             destroy_semaphore: load!(DESTROY_SEMAPHORE, PfnDestroySemaphore),
@@ -546,6 +539,7 @@ enum OverlayPlacement {
     Corner,
     ReplayMenu,
     SavedNotice,
+    StorageWarning,
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -844,7 +838,7 @@ impl OverlayPlan {
             // Match the desktop design's visual weight at common 1080p and
             // 1440p game resolutions. `effective_scale_percent` still fits
             // this down on smaller swapchains.
-            scale_percent: 160,
+            scale_percent: panel::MAX_SCALE,
             edge_spacing: OverlayEdgeSpacing::default(),
             placement: OverlayPlacement::ReplayMenu,
             animation_progress: menu.animation_progress,
@@ -857,9 +851,11 @@ impl OverlayPlan {
         };
         push_replay_menu_grid(&mut plan, menu);
         push_replay_menu_text(&mut plan, menu);
-        let cursor_x = normalized_coordinate(menu.cursor_x, REPLAY_MENU_WIDTH);
-        let cursor_y = normalized_coordinate(menu.cursor_y, REPLAY_MENU_HEIGHT);
-        push_replay_pointer(&mut plan, cursor_x, cursor_y);
+        push_replay_pointer(
+            &mut plan,
+            i32::from(menu.cursor_x),
+            i32::from(menu.cursor_y),
+        );
         plan
     }
 }
@@ -879,172 +875,39 @@ fn push_replay_pointer(plan: &mut OverlayPlan, x: i32, y: i32) {
     });
 }
 
-fn normalized_coordinate(value: u16, extent: u32) -> i32 {
-    i32::try_from(u32::from(value.min(10_000)).saturating_mul(extent) / 10_000).unwrap_or(0)
-}
-
 #[cfg(test)]
-fn replay_menu_hit_target(x: i32, y: i32) -> u8 {
-    if x >= REPLAY_MENU_DURATION_X
-        && x < REPLAY_MENU_DURATION_X + i32::try_from(REPLAY_MENU_DURATION_WIDTH).unwrap_or(0)
-        && y >= REPLAY_MENU_DURATION_Y
-        && y < REPLAY_MENU_DURATION_Y + i32::try_from(REPLAY_MENU_DURATION_HEIGHT).unwrap_or(0)
-    {
-        let column = (x - REPLAY_MENU_DURATION_X) / 118;
-        let row = (y - REPLAY_MENU_DURATION_Y) / 42;
-        return u8::try_from(row * 4 + column + 1).unwrap_or(0);
-    }
-    if x >= REPLAY_MENU_SAVE_X
-        && x < REPLAY_MENU_SAVE_X + i32::try_from(REPLAY_MENU_SAVE_WIDTH).unwrap_or(0)
-        && (REPLAY_MENU_SAVE_Y
-            ..REPLAY_MENU_SAVE_Y + i32::try_from(REPLAY_MENU_SAVE_HEIGHT).unwrap_or(0))
-            .contains(&y)
-    {
-        return 9;
-    }
-    if (REPLAY_MENU_FORMAT_X..REPLAY_MENU_FORMAT_X + 90).contains(&x)
-        && (REPLAY_MENU_FORMAT_Y
-            ..REPLAY_MENU_FORMAT_Y + i32::try_from(REPLAY_MENU_FORMAT_HEIGHT).unwrap_or(0))
-            .contains(&y)
-    {
-        return 10;
-    }
-    if (REPLAY_MENU_FORMAT_X + 90..REPLAY_MENU_FORMAT_X + 180).contains(&x)
-        && (REPLAY_MENU_FORMAT_Y
-            ..REPLAY_MENU_FORMAT_Y + i32::try_from(REPLAY_MENU_FORMAT_HEIGHT).unwrap_or(0))
-            .contains(&y)
-    {
-        return 11;
-    }
-    0
+fn replay_menu_hit_target(x: u32, y: u32) -> u8 {
+    panel::hit(x, y, ReplayShortcutLabel::EMPTY)
 }
 
-#[allow(clippy::too_many_lines)]
+// Keep the descriptor-free path usable if the device cannot allocate an
+// RGBA surface. The shared rectangles also drive daemon hit testing.
 fn push_replay_menu_grid(plan: &mut OverlayPlan, menu: ReplayMenuView) {
-    let width = REPLAY_MENU_WIDTH;
-    let facts_bottom = REPLAY_MENU_FACTS_HEIGHT;
-    plan.dividers
-        .push(0, i32::try_from(facts_bottom).unwrap_or(138), width, 1);
-    for x in [173, 346] {
-        plan.dividers.push(x, 0, 1, REPLAY_MENU_FACTS_HEIGHT);
+    for y in [70, 148, 279] {
+        plan.dividers.push(1, y, 526, 1);
     }
-    let cell_width = REPLAY_MENU_DURATION_WIDTH / 4;
-    let cell_height = REPLAY_MENU_DURATION_HEIGHT / 2;
-    push_rounded_outline(
-        &mut plan.dividers,
-        REPLAY_MENU_DURATION_X,
-        REPLAY_MENU_DURATION_Y,
-        REPLAY_MENU_DURATION_WIDTH,
-        REPLAY_MENU_DURATION_HEIGHT,
-        REPLAY_MENU_CONTROL_RADIUS,
-    );
-    for column in 1..4 {
-        let x = REPLAY_MENU_DURATION_X + i32::try_from(column * cell_width).unwrap_or_default();
-        plan.dividers.push(
-            x,
-            REPLAY_MENU_DURATION_Y + i32::try_from(REPLAY_MENU_CONTROL_RADIUS).unwrap_or(0),
-            1,
-            REPLAY_MENU_DURATION_HEIGHT - REPLAY_MENU_CONTROL_RADIUS * 2,
-        );
+    for x in [174, 347] {
+        plan.dividers.push(x, 89, 1, 40);
     }
-    plan.dividers.push(
-        REPLAY_MENU_DURATION_X + i32::try_from(REPLAY_MENU_CONTROL_RADIUS).unwrap_or(0),
-        REPLAY_MENU_DURATION_Y + i32::try_from(cell_height).unwrap_or(0),
-        REPLAY_MENU_DURATION_WIDTH - REPLAY_MENU_CONTROL_RADIUS * 2,
-        1,
-    );
-    let selected = u32::from(menu.selected_duration.min(7));
-    let selected_x = REPLAY_MENU_DURATION_X + i32::try_from(selected % 4 * cell_width).unwrap_or(0);
-    let selected_y =
-        REPLAY_MENU_DURATION_Y + i32::try_from(selected / 4 * cell_height).unwrap_or(0);
-    plan.logo_dark_red.push(
-        selected_x + 2,
-        selected_y + 2,
-        cell_width - 4,
-        cell_height - 4,
-    );
-    plan.accent.push(
-        selected_x + 8,
-        selected_y + i32::try_from(cell_height).unwrap_or(0) - 3,
-        cell_width - 16,
-        2,
-    );
-    if menu.save_enabled {
-        plan.logo_dark_red.push(
-            REPLAY_MENU_SAVE_X + 2,
-            REPLAY_MENU_SAVE_Y + 2,
-            REPLAY_MENU_SAVE_WIDTH - 4,
-            REPLAY_MENU_SAVE_HEIGHT - 4,
-        );
-        push_rounded_outline(
-            &mut plan.accent,
-            REPLAY_MENU_SAVE_X,
-            REPLAY_MENU_SAVE_Y,
-            REPLAY_MENU_SAVE_WIDTH,
-            REPLAY_MENU_SAVE_HEIGHT,
-            REPLAY_MENU_CONTROL_RADIUS,
-        );
-    } else {
-        push_rounded_outline(
-            &mut plan.dividers,
-            REPLAY_MENU_SAVE_X,
-            REPLAY_MENU_SAVE_Y,
-            REPLAY_MENU_SAVE_WIDTH,
-            REPLAY_MENU_SAVE_HEIGHT,
-            REPLAY_MENU_CONTROL_RADIUS,
-        );
-    }
-
-    push_rounded_outline(
-        &mut plan.dividers,
-        REPLAY_MENU_FORMAT_X,
-        REPLAY_MENU_FORMAT_Y,
-        REPLAY_MENU_FORMAT_WIDTH,
-        REPLAY_MENU_FORMAT_HEIGHT,
-        REPLAY_MENU_CONTROL_RADIUS,
-    );
-    plan.dividers.push(
-        REPLAY_MENU_FORMAT_X + 90,
-        REPLAY_MENU_FORMAT_Y + 6,
-        1,
-        REPLAY_MENU_FORMAT_HEIGHT - 12,
-    );
-    let format_left = if menu.format == 0 {
-        REPLAY_MENU_FORMAT_X
-    } else {
-        REPLAY_MENU_FORMAT_X + 90
-    };
-    plan.logo_dark_red.push(
-        format_left + 2,
-        REPLAY_MENU_FORMAT_Y + 2,
-        86,
-        REPLAY_MENU_FORMAT_HEIGHT - 4,
-    );
-    plan.accent
-        .push(format_left + 8, REPLAY_MENU_FORMAT_Y + 43, 74, 2);
-    if (1..=8).contains(&menu.hover_target) && menu.hover_target != menu.selected_duration + 1 {
-        let hover = u32::from(menu.hover_target - 1);
-        plan.accent.push(
-            REPLAY_MENU_DURATION_X + i32::try_from(hover % 4 * cell_width).unwrap_or(0),
-            REPLAY_MENU_DURATION_Y
-                + i32::try_from(hover / 4 * cell_height + cell_height).unwrap_or(0)
-                - 2,
-            cell_width,
-            2,
-        );
-    }
-    if matches!(menu.hover_target, 10 | 11) && menu.hover_target != menu.format + 10 {
-        let x = REPLAY_MENU_FORMAT_X + i32::from(menu.hover_target - 10) * 90;
-        plan.accent.push(
-            x + 8,
-            REPLAY_MENU_FORMAT_Y + i32::try_from(REPLAY_MENU_FORMAT_HEIGHT).unwrap_or(0) - 3,
-            74,
-            2,
-        );
+    for code in 1..=panel::MP4 {
+        let (x, y, w, h) = panel::bounds(code, menu.save_shortcut);
+        let x = x.cast_signed();
+        let y = y.cast_signed();
+        let selected = code == menu.selected_duration + 1
+            || code == menu.format + panel::MKV
+            || (code == panel::SAVE && menu.save_enabled);
+        if selected {
+            plan.logo_dark_red.push(x + 1, y + 1, w - 2, h - 2);
+        }
+        let batch = if selected || code == menu.hover_target {
+            &mut plan.accent
+        } else {
+            &mut plan.dividers
+        };
+        push_rounded_outline(batch, x, y, w, h, REPLAY_MENU_CONTROL_RADIUS);
     }
 }
 
-#[allow(clippy::too_many_lines)]
 fn push_replay_menu_text(plan: &mut OverlayPlan, menu: ReplayMenuView) {
     let mut buffered = FixedText::<12>::default();
     match menu.status {
@@ -1059,64 +922,69 @@ fn push_replay_menu_text(plan: &mut OverlayPlan, menu: ReplayMenuView) {
     }
 
     for (left, right, label) in [
-        (0, 173, b"CAPTURE".as_slice()),
-        (173, 346, b"QUALITY".as_slice()),
-        (346, 520, b"BUFFER".as_slice()),
+        (0, 174, b"CAPTURE".as_slice()),
+        (174, 347, b"QUALITY".as_slice()),
+        (347, 528, b"AVAILABLE".as_slice()),
     ] {
-        push_text_centered_tracked(&mut plan.muted_glyphs, label, left, right, 11);
+        push_text_centered_tracked(&mut plan.muted_glyphs, label, left, right, 88);
     }
     let capture = match menu.capture_fps {
         60 => b"60 FPS".as_slice(),
-        REPLAY_MENU_VARIABLE_FPS => b"VARIABLE".as_slice(),
-        _ => b"-- FPS".as_slice(),
+        REPLAY_MENU_VARIABLE_FPS => b"VARIABLE",
+        _ => b"-- FPS",
     };
-    push_ui_text_centered(&mut plan.text_glyphs, capture, 0, 173, 30, 2);
     let quality = match menu.quality {
-        0 => b"EFFICIENT".as_slice(),
-        1 => b"BALANCED".as_slice(),
-        _ => b"HIGH".as_slice(),
+        0 => b"Efficient".as_slice(),
+        1 => b"Balanced",
+        _ => b"High",
     };
-    push_ui_text_centered(&mut plan.text_glyphs, quality, 173, 346, 30, 2);
-    push_ui_text_centered(&mut plan.text_glyphs, buffered.as_bytes(), 346, 520, 30, 2);
-
-    push_ui_text_scaled(&mut plan.text_glyphs, b"Instant Replay", 24, 77, 2);
-    let durations: [&[u8]; 8] = [
-        b"15 SEC", b"30 SEC", b"1 MIN", b"2 MIN", b"3 MIN", b"5 MIN", b"10 MIN", b"15 MIN",
-    ];
-    for (index, label) in durations.into_iter().enumerate() {
-        let left = REPLAY_MENU_DURATION_X + i32::try_from(index % 4).unwrap_or(0) * 118;
-        let right = left + 118;
-        let y = 139 + i32::try_from(index / 4).unwrap_or(0) * 42;
-        if index == usize::from(menu.selected_duration.min(7)) {
-            push_text_centered_tracked(&mut plan.highlight_glyphs, label, left, right, y);
-        } else {
-            push_text_centered_tracked(&mut plan.text_glyphs, label, left, right, y);
-        }
-    }
-    let save_label = match menu.selected_duration.min(7) {
-        0 => b"SAVE LAST 15 SEC".as_slice(),
-        1 => b"SAVE LAST 30 SEC".as_slice(),
-        2 => b"SAVE LAST 1 MIN".as_slice(),
-        3 => b"SAVE LAST 2 MIN".as_slice(),
-        4 => b"SAVE LAST 3 MIN".as_slice(),
-        5 => b"SAVE LAST 5 MIN".as_slice(),
-        6 => b"SAVE LAST 10 MIN".as_slice(),
-        _ => b"SAVE LAST 15 MIN".as_slice(),
-    };
-    push_ui_text_centered_tracked(
-        if menu.save_enabled {
-            &mut plan.highlight_glyphs
-        } else {
+    push_ui_text_centered(&mut plan.text_glyphs, capture, 0, 174, 108, 2);
+    push_ui_text_centered(&mut plan.text_glyphs, quality, 174, 347, 108, 2);
+    push_ui_text_centered(&mut plan.text_glyphs, buffered.as_bytes(), 347, 528, 108, 2);
+    push_ui_text_scaled(&mut plan.text_glyphs, b"Instant Replay", 23, 25, 2);
+    for code in 1..=panel::MP4 {
+        let (x, y, w, h) = panel::bounds(code, menu.save_shortcut);
+        let label = match code {
+            panel::SAVE => b"Save replay".as_slice(),
+            panel::MKV => b"MKV",
+            panel::MP4 => b"MP4",
+            _ => panel::DURATIONS[usize::from(code - 1)].as_bytes(),
+        };
+        let batch = if code == panel::SAVE && !menu.save_enabled {
             &mut plan.muted_glyphs
-        },
-        save_label,
-        REPLAY_MENU_SAVE_X,
-        REPLAY_MENU_SAVE_X + i32::try_from(REPLAY_MENU_SAVE_WIDTH).unwrap_or(0),
-        237,
-        1,
+        } else {
+            &mut plan.text_glyphs
+        };
+        let shortcut = menu.save_shortcut.as_bytes();
+        if code == panel::SAVE
+            && !shortcut.is_empty()
+            && ui_text_width(shortcut, 1) <= w.cast_signed() - 100
+        {
+            push_ui_text(batch, label, x.cast_signed() + 12, 307);
+            push_ui_text(
+                batch,
+                shortcut,
+                (x + w).cast_signed() - 12 - ui_text_width(shortcut, 1),
+                307,
+            );
+            continue;
+        }
+        push_ui_text_centered_tracked(
+            batch,
+            label,
+            x.cast_signed(),
+            (x + w).cast_signed(),
+            (y + h / 2).cast_signed() - 6,
+            1,
+        );
+    }
+    push_ui_text(&mut plan.muted_glyphs, b"Save last", 23, 307);
+    push_ui_text(
+        &mut plan.text_glyphs,
+        panel::DURATIONS[usize::from(menu.selected_duration.min(7))].as_bytes(),
+        92,
+        307,
     );
-    push_ui_text_centered_tracked(&mut plan.text_glyphs, b"MKV", 24, 114, 237, 1);
-    push_ui_text_centered_tracked(&mut plan.text_glyphs, b"MP4", 114, 204, 237, 1);
 }
 
 fn push_rounded_outline(
@@ -1736,6 +1604,7 @@ struct SwapchainState {
     panel_pipeline: VkPipeline,
     glyph_pipeline_layout: VkPipelineLayout,
     glyph_pipeline: VkPipeline,
+    notice_pipeline: (VkPipelineLayout, VkPipeline),
     extent: VkExtent2d,
     srgb_attachment: bool,
     images: [SwapchainImage; MAX_SWAPCHAIN_IMAGES],
@@ -1753,11 +1622,13 @@ struct FrameContext {
     referenced_image_indices: [u32; MAX_PRESENT_SWAPCHAINS],
     reference_count: usize,
     recorded_plan_revision: u64,
+    menu_slot: Option<usize>,
     assigned: bool,
     usable: bool,
 }
 
 struct QueueState {
+    surface: Option<notice_surface::Surface>,
     device_key: usize,
     queue_address: usize,
     command_pool: VkCommandPool,
@@ -1765,6 +1636,7 @@ struct QueueState {
 }
 
 struct DeviceState {
+    coherent: u32,
     device_address: usize,
     functions: DeviceFunctions,
     graphics_queue_families: u64,
@@ -1785,6 +1657,7 @@ struct RendererState {
     plan_revision: u64,
     config: OverlayConfig,
     telemetry: TelemetryReader,
+    receipt: notice::Receipt,
     replay_saved_revision: u16,
     replay_saved_until_ns: u64,
     replay_saved_visible: bool,
@@ -1811,6 +1684,7 @@ impl Default for RendererState {
             plan_revision: 1,
             config,
             telemetry: TelemetryReader::from_environment(),
+            receipt: redunar_capture::notice::Receipt::default(),
             replay_saved_revision: 0,
             replay_saved_until_ns: 0,
             replay_saved_visible: false,
@@ -1838,7 +1712,7 @@ impl RendererState {
         self.replay_saved_visible = visible;
         if changed {
             self.saved_notice = if visible {
-                saved_notice::plan(warning)
+                saved_notice::plan(warning, self.receipt)
             } else {
                 OverlayPlan::hidden()
             };
@@ -2028,6 +1902,7 @@ pub(crate) fn device_created(
     device: VkDevice,
     functions: Option<DeviceFunctions>,
     graphics_queue_families: u64,
+    properties: &VkPhysicalDeviceMemoryProperties,
 ) {
     if env::var(OVERLAY_DIAGNOSTIC_ENV).ok().as_deref() == Some("1") {
         eprintln!(
@@ -2064,6 +1939,7 @@ pub(crate) fn device_created(
         device_key,
         DeviceState {
             device_address: device.addr(),
+            coherent: notice_surface::memory_types(properties),
             functions,
             graphics_queue_families,
             queue_count: 0,
@@ -2297,6 +2173,7 @@ pub(crate) unsafe fn prepare_present(
             panel_pipeline: resources.panel_pipeline,
             glyph_pipeline_layout: resources.glyph_pipeline_layout,
             glyph_pipeline: resources.glyph_pipeline,
+            notice_pipeline: resources.notice_pipeline,
             framebuffer: image.framebuffer,
             extent: resources.extent,
             srgb_attachment: resources.srgb_attachment,
@@ -2313,9 +2190,15 @@ pub(crate) unsafe fn prepare_present(
         plan,
         saved_notice,
         menu,
+        menu_snapshot,
+        receipt,
+        replay_saved_visible,
+        replay_saved_revision,
         ..
     } = &mut *state;
     let plans = [&*plan, &*saved_notice, &*menu];
+    let receipt =
+        (*replay_saved_visible && *replay_saved_revision & 0x8000 == 0).then_some(*receipt);
     let queue_state = queues.get_mut(&queue_address)?;
     let device_handle = device_address as VkDevice;
     // SAFETY: all handles/functions in these records belong to this queue's
@@ -2329,6 +2212,7 @@ pub(crate) unsafe fn prepare_present(
             &targets[..target_count],
             &plans,
             plan_revision,
+            (receipt, menu_snapshot.filter(|_| !menu.is_empty())),
         )
     };
     if submitted.is_none() {
@@ -2408,28 +2292,77 @@ impl RendererState {
                 self.metrics_visible = visible;
             }
         }
+        let receipt_changed = telemetry.is_some_and(|value| self.receipt != value.receipt);
+        if let Some(value) = telemetry {
+            self.receipt = value.receipt;
+        }
         let replay_notice_changed =
             self.update_saved_notice(telemetry.map(|value| value.replay_saved_revision), now_ns);
+        let mut fade_changed = false;
+        if self.replay_saved_visible && self.replay_saved_revision & 0x8000 == 0 {
+            if receipt_changed && !replay_notice_changed {
+                self.saved_notice = saved_notice::plan(false, self.receipt);
+            }
+            let alpha = u16::from(notice::opacity(
+                self.replay_saved_until_ns.saturating_sub(now_ns),
+            ));
+            fade_changed = self.saved_notice.animation_progress != alpha;
+            self.saved_notice.animation_progress = alpha;
+        }
         let menu_changed = self.update_replay_menu(menu, now_ns);
-        if self.history.record(now_ns)
-            || telemetry.is_some()
-            || replay_notice_changed
-            || menu_changed
-        {
+        // Keep history current while hidden so enabling metrics is immediate.
+        // A hidden metrics panel only needs rebuilding when it disappears.
+        let summary_changed = self.history.record(now_ns);
+        let metrics_changed = if self.metrics_visible {
+            summary_changed || telemetry.is_some()
+        } else {
+            !self.plan.is_empty()
+        };
+        if metrics_changed {
             self.plan = if self.metrics_visible {
                 OverlayPlan::new(self.history.snapshot, self.config)
             } else {
                 OverlayPlan::hidden()
             };
+        }
+        if metrics_changed
+            || fade_changed
+            || replay_notice_changed
+            || (receipt_changed && self.replay_saved_visible)
+            || menu_changed
+        {
             self.plan_revision = self.plan_revision.saturating_add(1);
         }
     }
 
-    /// Advance the Replay menu state machine for this presentation. The
-    /// daemon publishes one revision per visible change (toggle, pointer,
-    /// hover, readiness), so unchanged periods cost no rebuild and never
-    /// bump the plan revision the recorded command buffers are cached by.
     fn update_replay_menu(&mut self, menu: Option<ReplayMenuTelemetry>, now_ns: u64) -> bool {
+        // Heartbeats can advance the transport revision without changing any
+        // menu fields. Keep pointer and visibility changes, and always advance
+        // the animation even when the incoming snapshot is otherwise identical.
+        let menu = menu.filter(|next| {
+            self.menu_snapshot.is_none_or(|mut previous| {
+                previous.revision = next.revision;
+                previous != *next
+            })
+        });
+        // A settled menu can move the pointer without laying out the fallback
+        // controls or updating the cached panel pixels.
+        if let Some(next) = menu
+            && next.visible
+            && self.menu_visible
+            && self.menu_animation.progress == u16::MAX
+            && self
+                .menu_snapshot
+                .is_some_and(|old| panel::key(old) == panel::key(next))
+        {
+            self.menu_snapshot = Some(next);
+            push_replay_pointer(
+                &mut self.menu,
+                i32::from(next.cursor_x),
+                i32::from(next.cursor_y),
+            );
+            return true;
+        }
         if let Some(menu) = menu {
             self.menu_visible = menu.visible;
             self.menu_snapshot = Some(menu);
@@ -2466,6 +2399,7 @@ struct RenderTarget {
     panel_pipeline: VkPipeline,
     glyph_pipeline_layout: VkPipelineLayout,
     glyph_pipeline: VkPipeline,
+    notice_pipeline: (VkPipelineLayout, VkPipeline),
     framebuffer: VkFramebuffer,
     extent: VkExtent2d,
     srgb_attachment: bool,
@@ -2481,6 +2415,7 @@ impl Default for RenderTarget {
             panel_pipeline: 0,
             glyph_pipeline_layout: 0,
             glyph_pipeline: 0,
+            notice_pipeline: (0, 0),
             framebuffer: 0,
             extent: VkExtent2d {
                 width: 0,
@@ -2586,7 +2521,12 @@ unsafe fn create_queue_resources(
         context.usable = true;
     }
 
+    // Optional. The descriptor-free confirmation remains available on failure.
+    let surface = functions.notice.and_then(|api| unsafe {
+        notice_surface::Surface::new(device_handle, api, device.coherent)
+    });
     Some(QueueState {
+        surface,
         device_key,
         queue_address: queue.addr(),
         command_pool,
@@ -2619,6 +2559,9 @@ unsafe fn destroy_queue_resources(device: &DeviceState, queue: &QueueState) {
     let handle = device.device_address as VkDevice;
     // Vulkan requires applications to finish queue work before device
     // destruction. This path never waits; teardown follows that ownership rule.
+    if let (Some(surface), Some(api)) = (&queue.surface, device.functions.notice) {
+        unsafe { surface.destroy(handle, api) };
+    }
     for context in queue.contexts {
         if context.fence != 0 {
             // SAFETY: handles belong to this live device.
@@ -2715,6 +2658,7 @@ unsafe fn create_swapchain_resources(
         panel_pipeline: 0,
         glyph_pipeline_layout: 0,
         glyph_pipeline: 0,
+        notice_pipeline: (0, 0),
         extent: create_info.image_extent,
         srgb_attachment: matches!(
             create_info.image_format,
@@ -2737,13 +2681,13 @@ unsafe fn create_swapchain_resources(
         return None;
     }
     if let Some((layout, pipeline)) =
-        unsafe { create_overlay_pipeline(handle, functions, resources.render_pass, false) }
+        unsafe { create_overlay_pipeline(handle, functions, resources.render_pass, false, 0) }
     {
         resources.panel_pipeline_layout = layout;
         resources.panel_pipeline = pipeline;
     }
     let Some((layout, pipeline)) =
-        (unsafe { create_overlay_pipeline(handle, functions, resources.render_pass, true) })
+        (unsafe { create_overlay_pipeline(handle, functions, resources.render_pass, true, 0) })
     else {
         // Glyph rendering is required. Failing closed here is preferable to
         // presenting corrupted or misleading metrics inside the game.
@@ -2752,6 +2696,11 @@ unsafe fn create_swapchain_resources(
     };
     resources.glyph_pipeline_layout = layout;
     resources.glyph_pipeline = pipeline;
+    if device.coherent != 0 {
+        resources.notice_pipeline =
+            unsafe { notice_surface::pipeline(handle, functions, resources.render_pass) }
+                .unwrap_or_default();
+    }
 
     let mut image_count = 0_u32;
     // SAFETY: count query uses the successful live swapchain.
@@ -2875,6 +2824,7 @@ unsafe fn create_overlay_pipeline(
     functions: DeviceFunctions,
     render_pass: VkRenderPass,
     glyph: bool,
+    notice_layout: u64,
 ) -> Option<(VkPipelineLayout, VkPipeline)> {
     unsafe fn shader_module<const N: usize>(
         device: VkDevice,
@@ -2923,7 +2873,9 @@ unsafe fn create_overlay_pipeline(
     } else {
         unsafe { shader_module(device, functions, &PANEL_VERTEX_SHADER) }?
     };
-    let fragment = if glyph {
+    let fragment = if notice_layout != 0 {
+        unsafe { shader_module(device, functions, &NOTICE_SHADER) }
+    } else if glyph {
         unsafe { shader_module(device, functions, &GLYPH_FRAGMENT_SHADER) }
     } else {
         unsafe { shader_module(device, functions, &PANEL_FRAGMENT_SHADER) }
@@ -2948,13 +2900,13 @@ unsafe fn create_overlay_pipeline(
         s_type: VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
         p_next: std::ptr::null(),
         flags: 0,
-        set_layout_count: 0,
-        set_layouts: std::ptr::null(),
+        set_layout_count: u32::from(notice_layout != 0),
+        set_layouts: &raw const notice_layout,
         push_constant_range_count: 1,
         push_constant_ranges: std::ptr::from_ref(&push_constant).cast(),
     };
     let mut layout = 0;
-    // SAFETY: the descriptor-free layout create info is complete.
+    // SAFETY: the optional set layout remains live throughout creation.
     let layout_result = unsafe {
         (functions.create_pipeline_layout)(
             device,
@@ -3152,6 +3104,21 @@ unsafe fn destroy_swapchain_resources(device: &DeviceState, resources: &Swapchai
             unsafe { (device.functions.destroy_image_view)(handle, image.view, std::ptr::null()) };
         }
     }
+    if resources.notice_pipeline.1 != 0 {
+        // SAFETY: this pipeline and layout belong to this swapchain.
+        unsafe {
+            (device.functions.destroy_pipeline)(
+                handle,
+                resources.notice_pipeline.1,
+                std::ptr::null(),
+            );
+            (device.functions.destroy_pipeline_layout)(
+                handle,
+                resources.notice_pipeline.0,
+                std::ptr::null(),
+            );
+        }
+    }
     if resources.panel_pipeline != 0 {
         // SAFETY: pipeline belongs to this live device.
         unsafe {
@@ -3192,6 +3159,57 @@ unsafe fn destroy_swapchain_resources(device: &DeviceState, resources: &Swapchai
     }
 }
 
+unsafe fn ready_context(
+    device: VkDevice,
+    functions: DeviceFunctions,
+    queue: &QueueState,
+    targets: &[RenderTarget],
+) -> Option<usize> {
+    let primary = targets.first()?;
+    let slot = queue.contexts.iter().position(|context| {
+        context.usable
+            && ((!context.assigned)
+                || (context.primary_swapchain == primary.swapchain
+                    && context.primary_image_index == primary.image_index))
+    })?;
+    let context = &queue.contexts[slot];
+    // A fence check is a nonblocking readiness query. Matching the context to
+    // a reacquired swapchain image also guarantees the prior binary semaphore
+    // was consumed by presentation before it is signaled again.
+    // SAFETY: the fence is a live renderer-owned device object.
+    if unsafe { (functions.get_fence_status)(device, context.fence) } != VK_SUCCESS {
+        return None;
+    }
+    Some(slot)
+}
+
+unsafe fn menu_binding(
+    device: VkDevice,
+    functions: DeviceFunctions,
+    queue: &mut QueueState,
+    menu: Option<ReplayMenuTelemetry>,
+) -> Option<(usize, notice_surface::Binding)> {
+    // A slot can be reused only after every queue context that sampled it
+    // has completed. Never wait for a busy menu slot on the game thread.
+    queue
+        .surface
+        .as_mut()
+        .zip(menu)
+        .and_then(|(surface, m)| unsafe {
+            surface.prepare_menu(panel::key(m), |index| {
+                queue
+                    .contexts
+                    .iter()
+                    .filter(|c| c.menu_slot == Some(index))
+                    .all(|c| (functions.get_fence_status)(device, c.fence) == VK_SUCCESS)
+            })
+        })
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "pass the immutable save metadata with the frame plans under the renderer lock"
+)]
 unsafe fn submit_overlay(
     device: VkDevice,
     functions: DeviceFunctions,
@@ -3200,21 +3218,13 @@ unsafe fn submit_overlay(
     targets: &[RenderTarget],
     plans: &[&OverlayPlan; 3],
     plan_revision: u64,
+    (receipt, menu): (Option<notice::Receipt>, Option<ReplayMenuTelemetry>),
 ) -> Option<VkSemaphore> {
+    // SAFETY: this queue and its fences belong to the live device.
+    let slot = unsafe { ready_context(device, functions, queue, targets) }?;
+    let menu_binding = unsafe { menu_binding(device, functions, queue, menu) };
     let primary = targets.first()?;
-    let context = queue.contexts.iter_mut().find(|context| {
-        context.usable
-            && ((!context.assigned)
-                || (context.primary_swapchain == primary.swapchain
-                    && context.primary_image_index == primary.image_index))
-    })?;
-    // A fence check is a nonblocking readiness query. Matching the context to
-    // a reacquired swapchain image also guarantees the prior binary semaphore
-    // was consumed by presentation before it is signaled again.
-    // SAFETY: the fence is a live renderer-owned device object.
-    if unsafe { (functions.get_fence_status)(device, context.fence) } != VK_SUCCESS {
-        return None;
-    }
+    let context = &mut queue.contexts[slot];
     // SAFETY: the fence is signaled and belongs to this live device.
     if unsafe { (functions.reset_fences)(device, 1, &raw const context.fence) } != VK_SUCCESS {
         context.usable = false;
@@ -3222,6 +3232,7 @@ unsafe fn submit_overlay(
     }
     let command_buffer = context.command_buffer_address as VkCommandBuffer;
     let recording_matches = context.assigned
+        && context.menu_slot == menu_binding.map(|(index, _)| index)
         && context.recorded_plan_revision == plan_revision
         && context.reference_count == targets.len()
         && context.referenced_swapchains[..context.reference_count]
@@ -3252,10 +3263,26 @@ unsafe fn submit_overlay(
             context.usable = false;
             return None;
         }
+        // SAFETY: the slot's prior fence signaled before the command buffer reset.
+        let binding = queue
+            .surface
+            .as_mut()
+            .zip(receipt)
+            .map(|(surface, receipt)| unsafe { surface.prepare(slot, receipt) });
+        context.menu_slot = menu_binding.map(|(index, _)| index);
         for target in targets {
             // SAFETY: target resources are compatible live objects from one
             // swapchain and clear rectangles lie within its verified minimum size.
-            unsafe { record_target(functions, command_buffer, *target, plans) };
+            unsafe {
+                record_target(
+                    functions,
+                    command_buffer,
+                    *target,
+                    plans,
+                    binding,
+                    menu_binding.map(|(_, b)| b),
+                );
+            };
         }
         // SAFETY: recording is active and every render pass was ended.
         if unsafe { (functions.end_command_buffer)(command_buffer) } != VK_SUCCESS {
@@ -3315,6 +3342,8 @@ unsafe fn record_target(
     command_buffer: VkCommandBuffer,
     target: RenderTarget,
     plans: &[&OverlayPlan; 3],
+    binding: Option<notice_surface::Binding>,
+    menu_binding: Option<notice_surface::Binding>,
 ) {
     let begin = VkRenderPassBeginInfo {
         s_type: VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO,
@@ -3340,7 +3369,14 @@ unsafe fn record_target(
     // pass, preserving the game's image and avoiding extra attachment
     // transitions for short-lived overlays.
     for plan in plans.iter().filter(|plan| !plan.is_empty()) {
-        unsafe { record_plan(functions, command_buffer, target, plan) };
+        if plan.placement == OverlayPlacement::SavedNotice
+            && target.notice_pipeline.1 != 0
+            && let Some(surface) = binding
+        {
+            unsafe { surface.draw(functions, command_buffer, target, plan) };
+        } else {
+            unsafe { record_plan(functions, command_buffer, target, plan, menu_binding) };
+        }
     }
     // SAFETY: a render pass is active in this command buffer.
     unsafe { (functions.cmd_end_render_pass)(command_buffer) };
@@ -3364,10 +3400,16 @@ unsafe fn record_plan(
     command_buffer: VkCommandBuffer,
     target: RenderTarget,
     plan: &OverlayPlan,
+    menu_binding: Option<notice_surface::Binding>,
 ) {
     let scale_percent = effective_scale_percent(target.extent, plan);
     let (offset_x, offset_y) = overlay_origin(target.extent, plan, scale_percent);
-    let colors = plan.colors;
+    let mut colors = plan.colors;
+    if plan.placement == OverlayPlacement::SavedNotice {
+        colors.text = saved_notice::gray(238, target.srgb_attachment);
+        colors.muted = saved_notice::gray(167, target.srgb_attachment);
+        colors.divider = saved_notice::gray(48, target.srgb_attachment);
+    }
     if plan.dim_percent > 0 && target.panel_pipeline != 0 {
         #[expect(
             clippy::cast_precision_loss,
@@ -3410,6 +3452,22 @@ unsafe fn record_plan(
             );
             (functions.cmd_draw)(command_buffer, 3, 1, 0, 0);
         }
+    }
+    if plan.placement == OverlayPlacement::ReplayMenu
+        && target.notice_pipeline.1 != 0
+        && let Some(surface) = menu_binding
+    {
+        unsafe { surface.draw(functions, command_buffer, target, plan) };
+        record_pointer(
+            functions,
+            command_buffer,
+            target,
+            plan,
+            scale_percent,
+            offset_x,
+            offset_y,
+        );
+        return;
     }
     if let Some(panel) = plan.panel {
         let panel = scaled_translated_rect(panel, scale_percent, offset_x, offset_y);
@@ -3479,6 +3537,8 @@ unsafe fn record_plan(
         clear_attachment(color_for_target(
             target,
             if plan.placement == OverlayPlacement::SavedNotice {
+                saved_notice::gray(20, target.srgb_attachment)
+            } else if plan.placement == OverlayPlacement::StorageWarning {
                 [0.007, 0.007, 0.01, 1.0]
             } else {
                 [0.025, 0.03, 0.04, 1.0]
@@ -3497,8 +3557,6 @@ unsafe fn record_plan(
             if plan.placement == OverlayPlacement::ReplayMenu {
                 MENU_SELECTED_FILL
             } else {
-                // The Moment saved pill's receipt arrow keeps the reference
-                // notice red (#ec7a81).
                 [0.839, 0.195, 0.22, 1.0]
             },
         )),
@@ -3590,28 +3648,58 @@ unsafe fn record_plan(
         )),
         &cursor,
     );
-    if let Some(pointer_shadow) = plan.pointer_shadow.as_ref() {
-        draw_glyph_instances(
-            functions,
-            command_buffer,
-            target,
-            std::slice::from_ref(pointer_shadow),
-            [0.015, 0.015, 0.018, 1.0],
-            scale_percent,
+    record_pointer(
+        functions,
+        command_buffer,
+        target,
+        plan,
+        scale_percent,
+        offset_x,
+        offset_y,
+    );
+}
+
+fn record_pointer(
+    functions: DeviceFunctions,
+    command_buffer: VkCommandBuffer,
+    target: RenderTarget,
+    plan: &OverlayPlan,
+    scale_percent: u8,
+    offset_x: i32,
+    offset_y: i32,
+) {
+    // Resolve normalized coordinates for each swapchain and animation frame.
+    let scaled = |size: u32| (size * u32::from(scale_percent) / 100).cast_signed();
+    for (glyph, color) in [
+        (plan.pointer_shadow, [0.015, 0.015, 0.018, 1.0]),
+        (plan.pointer, [0.94, 0.95, 0.97, 1.0]),
+    ] {
+        let Some(mut glyph) = glyph else { continue };
+        let x = panel::pointer_axis(
+            u16::try_from(glyph.x).unwrap_or_default(),
             offset_x,
-            offset_y,
+            scaled(plan.width),
+            target.extent.width.cast_signed(),
+            scaled(overlay_font::GLYPH_WIDTH),
         );
-    }
-    if let Some(pointer) = plan.pointer.as_ref() {
+        let y = panel::pointer_axis(
+            u16::try_from(glyph.y).unwrap_or_default(),
+            offset_y,
+            scaled(plan.height),
+            target.extent.height.cast_signed(),
+            scaled(overlay_font::GLYPH_HEIGHT),
+        );
+        glyph.x = 0;
+        glyph.y = 0;
         draw_glyph_instances(
             functions,
             command_buffer,
             target,
-            std::slice::from_ref(pointer),
-            [0.94, 0.95, 0.97, 1.0],
+            std::slice::from_ref(&glyph),
+            color,
             scale_percent,
-            offset_x,
-            offset_y,
+            x,
+            y,
         );
     }
 }
@@ -3731,7 +3819,7 @@ fn effective_scale_percent(extent: VkExtent2d, plan: &OverlayPlan) -> u8 {
     let available_height = extent.height.saturating_sub(margin * 2);
     let width_limit = available_width.saturating_mul(100) / plan.width.max(1);
     let height_limit = available_height.saturating_mul(100) / plan.height.max(1);
-    // The approved 520×286 menu occupies about 89% of its reference scene.
+    // The approved 528×348 menu occupies about 89% of its reference scene.
     // Preserve that breathing room on smaller presentations; at 1080p the
     // requested 160% scale remains the limit.
     let reference_limit = if plan.placement == OverlayPlacement::ReplayMenu {
@@ -3974,14 +4062,14 @@ mod tests {
         assert_eq!(plan.height, REPLAY_MENU_HEIGHT);
         assert_eq!(plan.panel_radius, REPLAY_MENU_CORNER_RADIUS);
         for (index, (x, y)) in [
-            (83, 145),
-            (201, 145),
-            (319, 145),
-            (437, 145),
-            (83, 187),
-            (201, 187),
-            (319, 187),
-            (437, 187),
+            (79, 188),
+            (202, 188),
+            (325, 188),
+            (448, 188),
+            (79, 240),
+            (202, 240),
+            (325, 240),
+            (448, 240),
         ]
         .into_iter()
         .enumerate()
@@ -3991,9 +4079,9 @@ mod tests {
                 u8::try_from(index + 1).unwrap()
             );
         }
-        assert_eq!(replay_menu_hit_target(358, 245), 9);
-        assert_eq!(replay_menu_hit_target(69, 245), 10);
-        assert_eq!(replay_menu_hit_target(159, 245), 11);
+        assert_eq!(replay_menu_hit_target(410, 310), 9);
+        assert_eq!(replay_menu_hit_target(402, 36), 10);
+        assert_eq!(replay_menu_hit_target(474, 36), 11);
         assert_eq!(replay_menu_hit_target(510, 276), 0);
         assert!(plan.accent.length <= MAX_ACCENT_RECTS);
         assert!(plan.dividers.length <= MAX_ACCENT_RECTS);
@@ -4035,9 +4123,9 @@ mod tests {
             width: 1_440,
             height: 900,
         };
-        assert_eq!(overlay_origin(extent, &plan, 100), (460, 307));
+        assert_eq!(overlay_origin(extent, &plan, 100), (456, 276));
         plan.animation_progress = 0;
-        assert_eq!(overlay_origin(extent, &plan, 100), (460, OVERLAY_MARGIN));
+        assert_eq!(overlay_origin(extent, &plan, 100), (456, OVERLAY_MARGIN));
     }
 
     #[test]
@@ -4159,6 +4247,72 @@ mod tests {
             state.menu.is_empty(),
             "the fully closed menu releases render work"
         );
+    }
+
+    #[test]
+    fn idle_menu_heartbeats_reuse_commands_without_stalling_animation_or_input() {
+        let mut state = RendererState::default();
+        let mut menu = menu_telemetry(2, true);
+        let mut hardware = hardware_telemetry();
+        hardware.metrics_visible = Some(false);
+        state.update_presentation(Some(hardware), Some(menu), 1);
+        menu.revision += 2;
+        state.update_presentation(None, Some(menu), 1 + REPLAY_MENU_ANIMATION_NS);
+        assert_eq!(state.menu.animation_progress, u16::MAX);
+        let settled = state.plan_revision;
+        let mut now = 1 + REPLAY_MENU_ANIMATION_NS;
+        for frame in 1..=200 {
+            now += 10_000_000;
+            let heartbeat = (frame % 50 == 10).then(|| {
+                menu.revision += 2;
+                menu
+            });
+            state.update_presentation(None, heartbeat, now);
+        }
+        assert_eq!(state.plan_revision, settled);
+        assert!(state.history.last_summary_ns > REPLAY_MENU_ANIMATION_NS);
+        menu.cursor_x += 500;
+        menu.revision += 2;
+        state.update_presentation(None, Some(menu), now + 1);
+        assert_eq!(state.plan_revision, settled + 1);
+        assert_eq!(state.menu.pointer.unwrap().x, i32::from(menu.cursor_x));
+        menu.available_seconds += 1;
+        menu.revision += 2;
+        state.update_presentation(None, Some(menu), now + 2);
+        assert_eq!(state.plan_revision, settled + 2);
+    }
+
+    #[test]
+    fn hidden_metrics_keep_notice_updates_and_resume_with_current_data() {
+        let mut state = RendererState::default();
+        let mut hardware = hardware_telemetry();
+        hardware.metrics_visible = Some(false);
+        state.update_presentation(Some(hardware), None, 1);
+        let hidden = state.plan_revision;
+        hardware.revision += 2;
+        hardware.cpu_utilization_tenths = Some(500);
+        state.update_presentation(Some(hardware), None, 2);
+        assert_eq!(state.plan_revision, hidden);
+        assert_eq!(state.history.snapshot.cpu_percent, Some(50));
+        hardware.revision += 2;
+        hardware.replay_saved_revision = 1;
+        state.update_presentation(Some(hardware), None, 3);
+        assert!(!state.saved_notice.is_empty());
+        state.update_presentation(None, None, 500_000_000);
+        let visible = state.plan_revision;
+        hardware.revision += 2;
+        hardware.receipt = notice::Receipt::new(Some(30_000_000_000), 48_000_000);
+        state.update_presentation(Some(hardware), None, 500_000_001);
+        assert_eq!(state.plan_revision, visible + 1);
+        hardware.revision += 2;
+        hardware.metrics_visible = Some(true);
+        state.update_presentation(Some(hardware), None, 500_000_002);
+        assert!(!state.plan.is_empty());
+        hardware.revision += 2;
+        hardware.metrics_visible = Some(false);
+        state.update_presentation(Some(hardware), None, 500_000_003);
+        assert!(state.plan.is_empty());
+        assert_eq!(state.plan_revision, visible + 3);
     }
 
     #[test]
@@ -4699,9 +4853,8 @@ mod tests {
         }
     }
 
-    #[test]
-    fn hardware_values_round_from_tenths_and_keep_missing_values_distinct() {
-        let snapshot = hardware_snapshot(OverlayHardwareTelemetry {
+    fn hardware_telemetry() -> OverlayHardwareTelemetry {
+        OverlayHardwareTelemetry {
             details: redunar_core::overlay_metrics::HardwareDetails::default(),
             revision: 2,
             corner: 0,
@@ -4712,6 +4865,7 @@ mod tests {
             opacity_percent: 50,
             scale_percent: 100,
             edge_spacing_px: None,
+            receipt: redunar_capture::notice::Receipt::default(),
             replay_saved_revision: 0,
             metrics_visible: None,
             branding_visible: true,
@@ -4719,7 +4873,12 @@ mod tests {
             cpu_temperature_tenths_celsius: Some(615),
             gpu_utilization_tenths: None,
             gpu_temperature_tenths_celsius: Some(689),
-        });
+        }
+    }
+
+    #[test]
+    fn hardware_values_round_from_tenths_and_keep_missing_values_distinct() {
+        let snapshot = hardware_snapshot(hardware_telemetry());
         assert_eq!(snapshot.cpu_percent, Some(99));
         assert_eq!(snapshot.cpu_temperature_c, Some(62));
         assert_eq!(snapshot.gpu_percent, None);
@@ -4830,7 +4989,7 @@ mod tests {
             ..ReplayMenuView::default()
         });
         let mut svg = String::from(&format!(
-            "<svg xmlns='http://www.w3.org/2000/svg' width='832' height='458' viewBox='0 0 520 286'><rect width='520' height='286' fill='#151922'/><rect x='0.5' y='0.5' width='519' height='285' rx='11.5' fill='#{}' stroke='#{}'/>",
+            "<svg xmlns='http://www.w3.org/2000/svg' width='845' height='557' viewBox='0 0 528 348'><rect width='528' height='348' fill='#151922'/><rect x='0.5' y='0.5' width='527' height='347' rx='11.5' fill='#{}' stroke='#{}'/>",
             hex(MENU_PANEL_COLOR),
             hex(plan.colors.divider)
         ));
@@ -5203,14 +5362,44 @@ mod tests {
         );
         // SAFETY: the render pass and device are live and compatible.
         let (layout, pipeline) =
-            unsafe { create_overlay_pipeline(device, functions, render_pass, false) }
+            unsafe { create_overlay_pipeline(device, functions, render_pass, false, 0) }
                 .expect("embedded alpha-blend pipeline must be accepted");
         let (glyph_layout, glyph_pipeline) =
-            unsafe { create_overlay_pipeline(device, functions, render_pass, true) }
+            unsafe { create_overlay_pipeline(device, functions, render_pass, true, 0) }
                 .expect("embedded binary-glyph pipeline must be accepted");
 
+        let memory = load!(
+            "vkGetPhysicalDeviceMemoryProperties",
+            PfnGetPhysicalDeviceMemoryProperties
+        );
+        let mut properties = VkPhysicalDeviceMemoryProperties::default();
+        unsafe { memory(physical_device, &raw mut properties) };
+        let (notice_layout, notice_pipeline) =
+            unsafe { notice_surface::pipeline(device, functions, render_pass) }
+                .expect("notice pipeline");
+        let api = functions.notice.unwrap();
+        let mut surface = unsafe {
+            notice_surface::Surface::new(device, api, notice_surface::memory_types(&properties))
+        }
+        .expect("notice surface");
         // SAFETY: teardown reverses ownership after no queue work was submitted.
         unsafe {
+            surface.prepare(
+                MAX_QUEUE_CONTEXTS - 1,
+                notice::Receipt::new(Some(30_000_000_000), 48_000_000),
+            );
+            let mut menu = panel::key(menu_telemetry(1, true));
+            for slot in 0..3 {
+                menu.hover_target = u8::try_from(slot).unwrap();
+                assert_eq!(surface.prepare_menu(menu, |_| false).unwrap().0, slot);
+            }
+            assert_eq!(surface.prepare_menu(menu, |_| false).unwrap().0, 2);
+            menu.hover_target = 3;
+            assert!(surface.prepare_menu(menu, |_| false).is_none());
+            assert_eq!(surface.prepare_menu(menu, |i| i == 1).unwrap().0, 1);
+            surface.destroy(device, api);
+            (functions.destroy_pipeline)(device, notice_pipeline, std::ptr::null());
+            (functions.destroy_pipeline_layout)(device, notice_layout, std::ptr::null());
             (functions.destroy_pipeline)(device, pipeline, std::ptr::null());
             (functions.destroy_pipeline_layout)(device, layout, std::ptr::null());
             (functions.destroy_pipeline)(device, glyph_pipeline, std::ptr::null());

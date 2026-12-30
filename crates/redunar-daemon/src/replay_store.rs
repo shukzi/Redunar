@@ -54,6 +54,8 @@ pub struct StoredReplayClip {
     /// Legacy generated identity retained independently of the visible name.
     pub original_file_name: String,
     pub bytes: u64,
+    /// Time covered by the selected video packets for a streaming Replay save.
+    pub video_duration_ns: Option<u64>,
     pub clips_removed_for_quota: u32,
     pub bytes_removed_for_quota: u64,
 }
@@ -530,7 +532,8 @@ impl ReplayClipStore {
         audio: &ReplayAudioTracks,
         output_format: ReplayOutputFormat,
     ) -> Result<StoredReplayClip, ReplayStoreError> {
-        self.save_generated(output_format, false, |temporary| {
+        let (start, end) = source.window();
+        let mut stored = self.save_generated(output_format, false, |temporary| {
             let mut bounded = BoundedClipWriter::new(
                 temporary,
                 self.maximum_clip_bytes.min(self.storage_limit_bytes),
@@ -561,7 +564,9 @@ impl ReplayClipStore {
                     ))
                 }),
             }
-        })
+        })?;
+        stored.video_duration_ns = end.checked_sub(start);
+        Ok(stored)
     }
 
     #[cfg(test)]
@@ -950,6 +955,7 @@ impl ReplayClipStore {
             path: destination,
             original_file_name,
             bytes,
+            video_duration_ns: None,
             clips_removed_for_quota: 0,
             bytes_removed_for_quota: 0,
         })

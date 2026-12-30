@@ -324,7 +324,13 @@ unsafe extern "system" fn create_device(
             );
             if presentation_enabled {
                 producer::device_created();
-                overlay::device_created(key, created, overlay_functions, graphics_queue_families);
+                overlay::device_created(
+                    key,
+                    created,
+                    overlay_functions,
+                    graphics_queue_families,
+                    &memory_properties,
+                );
                 let export_support = unsafe { device_external_memory(forwarded_create_info) }
                     .then(|| unsafe {
                         producer_export_support(physical_device, next_instance_proc)

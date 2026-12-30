@@ -12,6 +12,7 @@ const MAGIC: [u8; 8] = *b"RDOVL001";
 const VERSION: u16 = 4;
 const EDGE_SPACING_VERSION: u16 = 5;
 const EXPANDED_VERSION: u16 = 6;
+const RECEIPT_VERSION: u16 = 7;
 const CPU_UTILIZATION_PRESENT: u16 = 1 << 0;
 const CPU_TEMPERATURE_PRESENT: u16 = 1 << 1;
 const GPU_UTILIZATION_PRESENT: u16 = 1 << 2;
@@ -23,7 +24,7 @@ const KNOWN_FLAGS: u16 = CPU_UTILIZATION_PRESENT
 const MAX_UTILIZATION_TENTHS: u16 = 1_000;
 const MAX_TEMPERATURE_TENTHS_CELSIUS: u16 = 2_000;
 const REPLAY_MENU_MAGIC: [u8; 8] = *b"RDRPM001";
-const REPLAY_MENU_VERSION: u16 = 2;
+const REPLAY_MENU_VERSION: u16 = 3;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u8)]
@@ -40,10 +41,10 @@ pub struct ReplayMenuTelemetry {
     pub revision: u64,
     pub visible: bool,
     pub pointer_pressed: bool,
-    /// Normalized inclusive 0..=10,000 panel-space position.
+    /// Normalized 0..=10,000 position including the backdrop. The panel spans 2,500..7,500.
     pub cursor_x: u16,
     pub cursor_y: u16,
-    /// 0 none, 1..=8 duration, 9 save.
+    /// 0 none, 1..=8 duration, 9 save, 10 MKV, 11 MP4.
     pub hover_target: u8,
     pub pressed_target: u8,
     pub selected_duration_index: u8,
@@ -286,6 +287,7 @@ pub struct OverlayHardwareTelemetry {
     /// The high bit signals low storage. Otherwise a nonzero counter marks
     /// a completed save. Zero clears the notice.
     pub replay_saved_revision: u16,
+    pub receipt: crate::notice::Receipt,
     /// None preserves launch visibility; Some is a session-only override.
     pub metrics_visible: Option<bool>,
     pub branding_visible: bool,
@@ -368,6 +370,7 @@ pub fn encode_overlay_hardware_telemetry(
         let offset = 116 + index * 4;
         output[offset..offset + 4].copy_from_slice(&value.unwrap_or(u32::MAX).to_le_bytes());
     }
+    output[140..144].copy_from_slice(&telemetry.receipt.encode());
     write_u64(output, 144, telemetry.revision);
     output[32] = telemetry.opacity_percent;
     output[33] = telemetry.scale_percent;
@@ -391,7 +394,7 @@ pub fn set_overlay_hardware_edge_spacing(
     output: &mut [u8; OVERLAY_HARDWARE_TELEMETRY_BYTES],
     spacing_px: Option<u8>,
 ) {
-    write_u16(output, 8, EXPANDED_VERSION);
+    write_u16(output, 8, RECEIPT_VERSION);
     output[11] = spacing_px.unwrap_or(u8::MAX);
 }
 
@@ -415,7 +418,7 @@ pub fn decode_overlay_hardware_telemetry(
         ));
     }
     let (flags, edge_spacing_px) = match read_u16(input, 8) {
-        EXPANDED_VERSION if input.len() == OVERLAY_HARDWARE_TELEMETRY_BYTES => (
+        EXPANDED_VERSION | RECEIPT_VERSION if input.len() == OVERLAY_HARDWARE_TELEMETRY_BYTES => (
             u16::from(input[10]),
             (input[11] != u8::MAX).then_some(input[11]),
         ),
@@ -440,8 +443,11 @@ pub fn decode_overlay_hardware_telemetry(
             "overlay telemetry update is incomplete",
         ));
     }
-    let extended = read_u16(input, 8) == EXPANDED_VERSION;
-    if extended && (revision != read_u64(input, 144) || input[140..144] != [0; 4]) {
+    let extended = input.len() == OVERLAY_HARDWARE_TELEMETRY_BYTES;
+    if extended
+        && (revision != read_u64(input, 144)
+            || (read_u16(input, 8) == EXPANDED_VERSION && input[140..144] != [0; 4]))
+    {
         return Err(OverlayTelemetryError::new(
             "overlay telemetry update is incomplete",
         ));
@@ -482,6 +488,7 @@ pub fn decode_overlay_hardware_telemetry(
         scale_percent: input[33],
         edge_spacing_px,
         replay_saved_revision: read_u16(input, 34),
+        receipt: read_receipt(input),
         metrics_visible: match input[36] {
             0 => None,
             1 => Some(true),
@@ -606,6 +613,15 @@ fn write_u64(output: &mut [u8], offset: usize, value: u64) {
     output[offset..offset + 8].copy_from_slice(&value.to_le_bytes());
 }
 
+fn read_receipt(input: &[u8]) -> crate::notice::Receipt {
+    crate::notice::Receipt::decode(
+        input
+            .get(140..144)
+            .and_then(|b| b.try_into().ok())
+            .unwrap_or_default(),
+    )
+}
+
 fn read_u32(input: &[u8], offset: usize) -> u32 {
     u32::from_le_bytes(
         input[offset..offset + 4]
@@ -657,6 +673,7 @@ mod tests {
             opacity_percent: 50,
             scale_percent: 100,
             edge_spacing_px: None,
+            receipt: crate::notice::Receipt::default(),
             replay_saved_revision: 7,
             metrics_visible: None,
             branding_visible: true,
@@ -688,6 +705,20 @@ mod tests {
             Ok(OVERLAY_HARDWARE_TELEMETRY_BYTES)
         );
         assert_eq!(decode_overlay_hardware_telemetry(&bytes), Ok(telemetry()));
+    }
+
+    #[test]
+    fn legacy_expanded_snapshots_have_no_receipt() {
+        let mut bytes = [0; OVERLAY_HARDWARE_TELEMETRY_BYTES];
+        let mut value = telemetry();
+        value.receipt = crate::notice::Receipt::new(Some(15_000_000_000), 123_456);
+        encode_overlay_hardware_telemetry(value, &mut bytes).unwrap();
+        assert_eq!(decode_overlay_hardware_telemetry(&bytes), Ok(value));
+        write_u16(&mut bytes, 8, EXPANDED_VERSION);
+        assert!(decode_overlay_hardware_telemetry(&bytes).is_err());
+        bytes[140..144].fill(0);
+        value.receipt = crate::notice::Receipt::default();
+        assert_eq!(decode_overlay_hardware_telemetry(&bytes), Ok(value));
     }
 
     #[test]
@@ -750,6 +781,7 @@ mod tests {
             opacity_percent: 75,
             scale_percent: 125,
             edge_spacing_px: Some(72),
+            receipt: crate::notice::Receipt::default(),
             replay_saved_revision: 0,
             metrics_visible: None,
             branding_visible: false,
@@ -824,6 +856,12 @@ mod tests {
             Ok(bytes.len())
         );
         assert_eq!(decode_replay_menu_telemetry(&bytes), Ok(value));
+        // The same coordinates can activate different controls on older panels.
+        let mut legacy = bytes;
+        legacy[8..10].copy_from_slice(&2_u16.to_le_bytes());
+        legacy[12..14].copy_from_slice(&3800_u16.to_le_bytes());
+        legacy[14..16].copy_from_slice(&9000_u16.to_le_bytes());
+        assert!(decode_replay_menu_telemetry(&legacy).is_err());
         write_u64(&mut bytes, 120, 10);
         assert!(decode_replay_menu_telemetry(&bytes).is_err());
         let mut invalid_bool = [0; REPLAY_MENU_TELEMETRY_BYTES];
