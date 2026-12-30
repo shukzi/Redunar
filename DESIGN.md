@@ -226,6 +226,11 @@ which adds the games without scheduling setup. Make any restart explicit in
 the action bar. In **Manage Steam integration**, offer **Restart Steam now**
 and **When Steam closes** (the default while Steam runs).
 
+Show a dot on **More** and offer **Steam launch options** only for a native
+Steam game with an empty saved field and no pending change. Hide both when
+setup is confirmed, custom, pending or unknown. Keep the command available
+through launch settings for manual review.
+
 Keep **Manage Steam integration** in the Library actions menu. Also offer it
 from **More → Edit launch settings**
 for one game. Preserve the underlying form when returning from management.

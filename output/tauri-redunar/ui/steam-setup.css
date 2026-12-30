@@ -43,3 +43,9 @@
 #dialog .steam-setup-card {margin-top:18px}
 #dialog .steam-configured-options {min-width:0}
 #dialog .steam-list [hidden] {display:none}
+
+.game-more .steam-reminder::before,.game-more [data-action=steam-options]::after {
+ content:"";display:inline-block;width:6px;height:6px;flex:none;border-radius:50%;background:#efb462
+}
+.game-more [data-action=steam-options]::after {margin-left:auto}
+#steam-options-form .steam-options-field {margin-bottom:12px}

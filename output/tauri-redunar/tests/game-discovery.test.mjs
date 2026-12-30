@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {scanContent,importedChanges,scanRows} from '../ui/steam-integration.mjs';
+import {needsSteamSetup,scanContent,importedChanges,scanRows} from '../ui/steam-integration.mjs';
 function renderDiscovery(games,candidates){
  return scanContent(candidates,games,{running:true}).html;
 }
@@ -50,6 +50,16 @@ test('scan distinguishes games with identical names and keeps management separat
  assert.match(html,/Steam ID 42/);
  assert.match(html,/Steam ID 43/);
  assert.doesNotMatch(html,/manage-steam/);
+});
+
+test('the reminder requires confirmed empty native launch options',()=>{
+ const g={exe:'/usr/bin/steam',steam_app_id:42},state={pending:[],saved:[[42,false]],running:true};
+ assert.ok(needsSteamSetup(g,state));
+ for(const saved of [[],[[42,true]],[[42,null]]])assert.ok(!needsSteamSetup(g,{...state,saved}));
+ for(const change of [{running:null},{pending:[{app:42}]},{error:'Unavailable'}])assert.ok(!needsSteamSetup(g,{...state,...change}));
+ assert.ok(!needsSteamSetup({...g,exe:'/usr/bin/flatpak'},state));
+ const html=renderDiscovery([],[42,43].map(id=>candidate('Steam',id,'/usr/bin/flatpak')));
+ assert.match(html,/Steam ID 43/);
 });
 
 test('only imported native Steam games with one matching profile reach setup',()=>{

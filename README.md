@@ -71,7 +71,8 @@ setup without restarting Steam. If Redunar is closed when Steam exits,
 open Redunar while Steam is closed to apply pending changes.
 
 Automatic setup requires one native Steam account and leaves custom Launch
-Options alone. For manual setup, open **More → Edit launch settings** and
+Options alone. If the saved field is empty, the dot on **More** points to
+**Steam launch options**, where you can copy the command. You can also open **More → Edit launch settings** and
 expand **Launch options**. Review any existing command in Steam under
 **Properties → General → Launch Options** before pasting the Redunar command.
 

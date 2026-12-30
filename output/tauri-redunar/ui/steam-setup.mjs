@@ -13,7 +13,7 @@ export function steamSetupPanel() {
 
 const retry = '<button class="button steam-setup-retry" type="button" data-action="check-steam-setup">Check again</button>';
 
-function setupContent(setup) {
+function setupContent(setup, compact) {
   if (!setup.available) return `<p class="steam-setup-status">Steam setup is unavailable</p><p>${escape(setup.status)}</p>${retry}`;
   const configured = setup.configured === true;
   const missing = setup.configuration_state === 'not-configured';
@@ -24,6 +24,9 @@ function setupContent(setup) {
     <textarea id="steam-launch-options" aria-label="Steam Launch Options" rows="2" readonly spellcheck="false">${options}</textarea>
     <button class="button${configured?'':' primary'}" type="button" aria-label="Copy" data-copy-steam-options="${options}">${copyButtonContent(false)}</button>
   </div>` : '';
+  if (compact && field && (missing || running)) {
+    return `<p>Steam → Properties → General → Launch Options</p>${field}<p>Only paste this command if Launch Options is empty.</p>`;
+  }
   if (field && (configured || missing || running)) {
     // While Steam runs, the option on disk can differ from the one in use.
     const [state, title, hint] = configured
@@ -65,7 +68,7 @@ export async function refreshSteamSetup(panel, gameId, call) {
   if (button) button.disabled = true;
   try {
     const setup = await call('steam_setup_status', {gameId});
-    update(setupContent(setup));
+    update(setupContent(setup,panel.hasAttribute?.('data-compact')));
   } catch (error) {
     const note = error instanceof Error ? error.message : String(error);
     update(`<p class="steam-setup-status">Redunar cannot check Steam setup.</p><p>${escape(note)}</p>${retry}`);

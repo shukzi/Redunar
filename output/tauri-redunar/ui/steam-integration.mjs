@@ -11,7 +11,7 @@ export function scanRows(candidates,games){
   const steam=c.source==='Steam';
   const existing=games.find(g=>steam?c.source_id!=null&&g.steam_app_id===c.source_id:c.launch_executable&&(g.exe??g.executable)===c.launch_executable);
   const app=steam&&c.launch_executable==='/usr/bin/steam'?c.source_id:null;
-  return {value:c.candidate_id,name:c.name,existing,app,disabled:!!existing||!c.importable,
+  return {value:c.candidate_id,name:c.name,existing,app,steamId:steam?c.source_id:null,disabled:!!existing||!c.importable,
    note:existing?'Already in your library':!c.importable?'Launch unavailable':steam?(app?'Steam':'Flatpak Steam'):'Desktop'};
  });
 }
@@ -36,7 +36,7 @@ function list(rows,state,scan){
  <label class="discovery-row select-games"><input type="checkbox" data-all>Select all <small aria-live="polite"></small></label>
  <div class="discovery-list">${rows.map((r,i)=>`<label class="discovery-row ${r.disabled?'unavailable':''}">
  <input type="checkbox" name="${scan?'candidateId':'steamGame'}" data-index="${i}" value="${escape(r.value)}" ${r.disabled?'disabled':scan?'checked':''}>
- <strong>${escape(r.name)}${r.app&&duplicates.has(r.name)?' · Steam ID '+escape(r.app):''}</strong><small>${escape(r.note)}</small></label>`).join('')||'<p class="empty">No installed games were found.</p>'}</div>
+ <strong>${escape(r.name)}${(r.steamId??r.app)&&duplicates.has(r.name)?' · Steam ID '+escape(r.steamId??r.app):''}</strong><small>${escape(r.note)}</small></label>`).join('')||'<p class="empty">No installed games were found.</p>'}</div>
  ${choices(state,scan)}</div>`;
 }
 
@@ -110,6 +110,12 @@ export function setupPlan(changes,state){
   if(current===null)custom.push(change);
  }
  return {eligible,custom};
+}
+
+export function needsSteamSetup(g,state){
+ return !!g&&!!nativeSteam(g)&&!state.error&&state.running!=null&&
+  !state.pending.some(change=>change.app===g.steam_app_id)&&
+  new Map(state.saved).get(g.steam_app_id)===false;
 }
 
 export async function steamState(call){

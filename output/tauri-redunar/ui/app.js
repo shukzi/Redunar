@@ -42,7 +42,7 @@ import { enhancePrecisionSelects, focusPrecisionSelect, closePrecisionSelect } f
 import { updatePrecisionSliders, updatePrecisionSlider, sliderValueMarkup } from './precision-sliders.js';
 import { loadGameArtwork } from './game-artwork.js';
 import { gameInstallation } from './game-installation.js';
-import {nativeSteam,setupPlan,showScan,steamState,manageSteam,importedChanges} from './steam-integration.mjs';
+import {nativeSteam,needsSteamSetup,setupPlan,showScan,steamState,manageSteam,importedChanges} from './steam-integration.mjs';
 import { steamSetupPanel, refreshSteamSetup } from './steam-setup.mjs';
 import { historyMetrics, historyTimeline, historyDuration, historySelection, historySeries, historyScale, historyX, historyY, historyTime, historyKeyboardTime } from './history-timeline.mjs';
 import { captureHistoryGraph, historyGraphMotion } from './history-motion.mjs';
@@ -406,12 +406,32 @@ const picker=libraryPicker({
  select:id=>{if(id!==selectedGame){selectedGame=id;render();}},
  artwork:()=>loadGameArtwork(workspace,call),
 });
+let reminderRequest=0;
+async function refreshSteamReminder(){
+ const request=++reminderRequest;
+ const item=$('.game-more [data-action=steam-options]'),g=game();
+ if(!item||!nativeSteam(g))return;
+ const state=await steamState(call);
+ if(request!==reminderRequest||!item.isConnected||game()?.id!==g.id)return;
+ const show=needsSteamSetup(g,state);
+ const summary=$('.game-more summary');
+ if(!show&&document.activeElement===item)summary.focus();
+ item.hidden=!show;
+ summary.classList.toggle('steam-reminder',show);
+ if(show){
+  summary.title='Steam launch options are missing';
+  summary.setAttribute('aria-label','More, Steam launch options are missing');
+ }else{
+  summary.removeAttribute('title');
+  summary.removeAttribute('aria-label');
+ }
+}
 function library() {
  const g=game();
  const header=heading('Library',`<div class="heading-actions library-heading-actions">${button('<span>Scan installed games</span>','scan-games')}${button('<span>Refresh library</span>','reload-games')}${button(`${icon('plus')}<span>Add game</span>`,'add-game',true)}<details class="library-more"><summary class="button" aria-label="Library actions">•••</summary><div>${button('Manage Steam integration','manage-steam')}</div></details></div>`);
  if(!g)return header+`<section class="panel empty-panel"><span class="shortcut-icon">${icon('library')}</span><h2>${errors.catalog?'Library unavailable':'No games yet'}</h2><p>${escape(errors.catalog||'Scan for installed games or add a game yourself. Your settings stay on this computer.')}</p><div class="heading-actions">${button('Scan installed games','scan-games',true)}${button('Add a game','add-game')}</div></section>`;
  return header+(errors.catalog?`<div class="info-note" role="alert">Library could not refresh. Your edits are kept. ${escape(errors.catalog)}</div>`:'')+
- `<div class="library-workspace"><section class="game-detail library-editor"><div class="game-cover ${g.color}"><div class="game-cover-banner" data-banner="${escape(g.id)}"></div><div class="cover-art" aria-hidden="true">${icon('library')}</div><div><h2>${escape(g.name)}</h2><p>Settings for this game</p></div><div class="game-cover-actions"><div class="game-launch-action">${button(`${icon('play')} Launch game`,'launch-game',true,'disabled aria-describedby="game-installation-note"')}<small id="game-installation-note" aria-live="polite"></small></div><details class="game-more"><summary class="button">More ${icon('chevron-down')}</summary><div>${button('Edit launch settings','edit-launch')}${button('Reset to Global settings','reset-game')}${button('Remove game','remove-game')}</div></details></div></div><div class="library-navigation"><div class="tabbar">${[['profile','Game settings'],['match','Game detection']].map(([id,label])=>`<button data-library-tab="${id}" class="${libraryTab===id?'active':''}" aria-pressed="${libraryTab===id}">${label}</button>`).join('')}</div>${picker.markup(g)}</div>${libraryTabContent(g)}</section></div>${gameSaveBar(g)}`;
+ `<div class="library-workspace"><section class="game-detail library-editor"><div class="game-cover ${g.color}"><div class="game-cover-banner" data-banner="${escape(g.id)}"></div><div class="cover-art" aria-hidden="true">${icon('library')}</div><div><h2>${escape(g.name)}</h2><p>Settings for this game</p></div><div class="game-cover-actions"><div class="game-launch-action">${button(`${icon('play')} Launch game`,'launch-game',true,'disabled aria-describedby="game-installation-note"')}<small id="game-installation-note" aria-live="polite"></small></div><details class="game-more"><summary class="button">More ${icon('chevron-down')}</summary><div>${button('Edit launch settings','edit-launch')}${nativeSteam(g)?button('Steam launch options','steam-options',false,'hidden'):''}${button('Reset to Global settings','reset-game')}${button('Remove game','remove-game')}</div></details></div></div><div class="library-navigation"><div class="tabbar">${[['profile','Game settings'],['match','Game detection']].map(([id,label])=>`<button data-library-tab="${id}" class="${libraryTab===id?'active':''}" aria-pressed="${libraryTab===id}">${label}</button>`).join('')}</div>${picker.markup(g)}</div>${libraryTabContent(g)}</section></div>${gameSaveBar(g)}`;
 }
 function libraryTabContent(g) {
  return libraryTab==='match'?`<div class="detail-body">${g.steam_app_id?field('Steam App ID','The Steam App ID is the number that identifies this game in Steam.',`<code>${escape(g.steam_app_id)}</code>`):field('Program file','The file that Redunar matches to this game.',`<code class="launch-match-value">${escape(g.exe)}</code>`)}${g.steam_app_id?field('Steam program','This file starts Steam. The App ID identifies the game.',`<code>${escape(g.exe)}</code>`):''}${field('Launcher','Optional. The app used to start the game.',`<span>${escape(g.launcher)}</span>`)}<div class="info-note">If more than one game matches, Redunar cannot choose which settings to use.</div></div>`:gameProfileEditor.markup(g);
@@ -801,7 +821,7 @@ function render() {
  for(const [selector,top] of rails){const rail=$(selector);if(rail)rail.scrollTop=top;}
  enhancePrecisionSelects(workspace);updatePrecisionSliders(workspace);refreshWorkspacePresentation();
  if(valid==='settings'&&focusUpdatesOnRender){focusUpdatesOnRender=false;$('#software-updates').scrollIntoView({block:'nearest'});$('#software-updates').focus({preventScroll:true});}
- if(valid==='library'){loadGameArtwork(workspace,call);if(native&&loaded.catalog){installation.refresh();}}
+ if(valid==='library'){loadGameArtwork(workspace,call);if(native&&loaded.catalog){installation.refresh();refreshSteamReminder();}}
  if(valid==='global'&&!loaded.global)workspace.insertAdjacentHTML('afterbegin',`<p class="connection-warning">${escape(errors.global||'Loading your saved defaults…')}</p>`);
 }
 function notify(text,options) { return showToast(text,options); }
@@ -821,12 +841,12 @@ function submitSteam(form,changes,when){
    const pending=await call('change_steam_integration',{changes,when});
    if(form.isConnected)dialog.close();
    notify(when==='cancel'?'Pending changes cancelled.':pending?'Steam changes queued.':'Steam launch options updated.');
-  }finally{form.inert=false;submit.textContent=label;}
+  }finally{form.inert=false;submit.textContent=label;refreshSteamReminder();}
  });
 }
 function openSteamManager(target){
  const origin=target.closest('form');
- const only=origin?.id==='edit-launch-form'?origin.elements.gameId.value:null;
+ const only=origin?.elements.gameId?.value??null;
  perform(async()=>{
   const state=await steamState(call);
   if(!target.isConnected||(origin&&!$('#dialog').open))return;
@@ -1542,6 +1562,15 @@ document.addEventListener('click',event=>{
  if(action==='add-game'){
   modal('Add a game','<form id="add-game-form"><label class="form-label">Game name<input name="name" required maxlength="70" placeholder="Game name"></label><label class="form-label">Program file<div class="picker-field"><input name="exe" required maxlength="4096" placeholder="/absolute/path/to/game"><button class="button" type="button" data-pick-executable="exe">Choose file</button></div></label><p class="small-note">Choose the file that starts the game. Redunar adds it to your library without starting it.</p><div class="dialog-actions"><button class="button" type="button" data-close>Cancel</button><button class="button primary" type="submit">Add game</button></div></form>');return;
  }
+ if(action==='steam-options'){
+  const g=game();if(!nativeSteam(g)||target.hidden)return;
+  modal('Steam launch options',`<form id="steam-options-form"><input type="hidden" name="gameId" value="${escape(g.id)}">
+   <strong>${escape(g.name)}</strong>
+   <section class="steam-setup-card" data-compact><div data-steam-setup-content>Checking Steam setup…</div></section>
+   <div class="dialog-actions"><button type="button" class="button" data-close>Close</button><button type="button" class="button primary" data-action="manage-steam">Set up automatically…</button></div></form>`);
+  refreshSteamSetup($('#steam-options-form .steam-setup-card'),g.id,call);
+  return;
+ }
  if(action==='edit-launch'){
   const g=game(); if(!g)return;
    const args=launchArguments(g.args||[]);
@@ -1554,7 +1583,7 @@ document.addEventListener('click',event=>{
   modal('Remove game from library',`<p>Remove <strong>${escape(g.name)}</strong> from the library?</p><p class="small-note">This removes the saved settings and the details that Redunar uses to identify this game. Your clips and session history stay saved.</p><form id="remove-game-form"><input type="hidden" name="gameId" value="${escape(g.id)}"><div class="dialog-actions"><button class="button" type="button" data-close>Cancel</button><button class="button primary" type="submit">Remove game</button></div></form>`,'warning');return;
  }
  if(action==='check-steam-setup'){
-  if(!native)return;refreshSteamSetup($('#dialog[open] .steam-setup-card'),$('#edit-launch-form')?.elements.gameId.value,call);return;
+  if(!native)return;refreshSteamSetup($('#dialog[open] .steam-setup-card'),$('#dialog [name=gameId]')?.value,call);return;
  }
  if(action==='manage-steam'){openSteamManager(target);return;}
  if(action==='scan-games'){
@@ -1762,7 +1791,7 @@ window.addEventListener('native-error',event=>{
  }
  notify(event.detail);
 });
-window.addEventListener('focus',()=>{if(native&&route()==='library'&&loaded.catalog){installation.refresh();refreshSteamSetup($('#dialog[open] .steam-setup-card'),$('#edit-launch-form')?.elements.gameId.value,call);}});
+window.addEventListener('focus',()=>{if(native&&route()==='library'&&loaded.catalog){installation.refresh();refreshSteamReminder();refreshSteamSetup($('#dialog[open] .steam-setup-card'),$('#dialog [name=gameId]')?.value,call);}});
 window.addEventListener('hashchange',()=>{
  const focusUpdates=focusUpdatesOnRender;render();
  if(!focusUpdates){workspace.focus({preventScroll:true});scrollRoot.scrollTo(0,0);}

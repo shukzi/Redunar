@@ -299,6 +299,7 @@ fn restart_client(edit: impl FnOnce() -> Result<(), String>) -> Result<bool, Str
         thread,
         time::{Duration, Instant},
     };
+    let home = crate::absolute_home_directory().ok_or(CHANGED)?;
     let launch = |shutdown: bool| {
         let mut command = Command::new("/usr/bin/steam");
         if shutdown {
@@ -323,7 +324,7 @@ fn restart_client(edit: impl FnOnce() -> Result<(), String>) -> Result<bool, Str
                 if launcher_status.try_recv() == Ok(false) {
                     return Err("Steam failed to start.".into());
                 }
-                if steam_running()? {
+                if verify_client(&home, Path::new("/proc"), false).is_ok() {
                     break;
                 }
                 if start.elapsed() >= Duration::from_secs(15) {
@@ -335,10 +336,7 @@ fn restart_client(edit: impl FnOnce() -> Result<(), String>) -> Result<bool, Str
     };
     // A Flatpak client can have the same process name. Only ask the
     // native launcher to shut down its own running client.
-    verify_client(
-        &crate::absolute_home_directory().ok_or(CHANGED)?,
-        Path::new("/proc"),
-    )?;
+    verify_client(&home, Path::new("/proc"), true)?;
     restart_sequence(
         launch,
         || {
@@ -391,7 +389,7 @@ fn check_game_markers(process: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn verify_client(home: &Path, proc_root: &Path) -> Result<(), String> {
+fn verify_client(home: &Path, proc_root: &Path, before_shutdown: bool) -> Result<(), String> {
     let roots = [home.join(".steam/steam"), home.join(".local/share/Steam")]
         .into_iter()
         .filter_map(|path| path.canonicalize().ok())
@@ -426,7 +424,7 @@ fn verify_client(home: &Path, proc_root: &Path) -> Result<(), String> {
         }
         // Discovery can skip a truncated environment. Shutdown needs positive
         // evidence that no other process carries a Steam game marker.
-        if let Err(error) = check_game_markers(&process) {
+        if before_shutdown && let Err(error) = check_game_markers(&process) {
             if process.try_exists().unwrap_or(true) {
                 return Err(error);
             }
@@ -502,6 +500,16 @@ mod tests {
         assert!(check_game_markers(&root).is_err());
         fs::write(&env, b"SteamAppId=0\0").unwrap();
         assert!(check_game_markers(&root).is_ok());
+        let client = root.join(".local/share/Steam");
+        fs::create_dir_all(&client).unwrap();
+        let process = root.join("123");
+        fs::create_dir(&process).unwrap();
+        symlink(&process, root.join("self")).unwrap();
+        symlink(client.join("bin_steam.sh"), process.join("exe")).unwrap();
+        assert!(verify_client(&root, &root, false).is_err());
+        fs::remove_file(process.join("exe")).unwrap();
+        symlink(client.join("steam"), process.join("exe")).unwrap();
+        assert!(verify_client(&root, &root, false).is_ok());
         fs::remove_dir_all(root).unwrap();
     }
 

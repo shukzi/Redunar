@@ -20,6 +20,23 @@ with WebviewFixture(__file__) as h:
     h.view.load_uri(f'http://127.0.0.1:{h.server.server_port}/#library')
     h.pump(650)
     h.wait_for("q('.library-more')")
+    h.wait_for("q('.game-more .steam-reminder')")
+    h.js("click('.game-more summary')")
+    h.pump(300)
+    h.snap('game-menu')
+    h.js("click('[data-action=steam-options]')")
+    h.wait_for("q('#steam-options-form #steam-launch-options')")
+    h.pump(300)
+    h.snap('copy-options')
+    h.test('The game shortcut offers a command without starting setup',"""
+        check(q('#steam-launch-options').readOnly&&!edits().length,'read-only command');
+        click('#steam-options-form [data-close]');
+        bridge.steamState.saved[0][1]=true;window.dispatchEvent(new Event('focus'));
+    """,300)
+    h.test('The reminder clears after setup',"""
+        check(!q('.steam-reminder')&&q('[data-action=steam-options]').hidden,'configured');
+        bridge.steamState.saved[0][1]=false;window.dispatchEvent(new Event('focus'));
+    """,300)
     h.test('Library keeps management in the actions menu',"""
         check(!q('#workspace .steam-setup-card'),'no permanent card');
         click('.library-more summary');check(q('.library-more').open,'menu opens');
