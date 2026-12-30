@@ -261,3 +261,19 @@ fn reminder_rejects_configuration_directives() {
         assert!(verified_document(&fixture.home).is_err());
     }
 }
+
+#[test]
+fn finished_edit_releases_lock_even_with_an_inherited_descriptor() {
+    let f = Fixture::new();
+    let inherited;
+    {
+        let dir = Directory::open(&f.home).unwrap();
+        let _edit = dir.lock_edit().unwrap();
+        // A fork before exec keeps the same open file description.
+        inherited = dir.handle.try_clone().unwrap();
+        assert!(f.edit(&[change(42, true)]).is_err());
+        assert_eq!(f.text(), INPUT);
+    }
+    f.edit(&[change(42, true)]).unwrap();
+    drop(inherited);
+}

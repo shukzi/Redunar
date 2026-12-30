@@ -27,7 +27,22 @@ struct Directory {
     handle: File,
 }
 
+struct EditLock<'a>(&'a File);
+
+impl Drop for EditLock<'_> {
+    fn drop(&mut self) {
+        // A child between fork and exec can still hold this file description.
+        // Release the lock at transaction end, including on early returns.
+        let _ = self.0.unlock();
+    }
+}
+
 impl Directory {
+    fn lock_edit(&self) -> Result<EditLock<'_>, String> {
+        self.handle.try_lock().map_err(|_| CHANGED)?;
+        Ok(EditLock(&self.handle))
+    }
+
     fn open(home: &Path) -> Result<Self, String> {
         let (key, path) = locate(home)?;
         let uid = fs::metadata("/proc/self").map_err(|_| CHANGED)?.uid();
@@ -169,9 +184,7 @@ pub(super) fn apply(
     if dir.key != account {
         return Err(CHANGED.into());
     }
-    if proc_root.is_some() {
-        dir.handle.try_lock().map_err(|_| CHANGED)?;
-    }
+    let _edit = proc_root.map(|_| dir.lock_edit()).transpose()?;
     let original = Snapshot::read(&dir, CONFIG)?;
     let updated = plan(&original.text, changes)?;
     check_destination(&dir)?;
