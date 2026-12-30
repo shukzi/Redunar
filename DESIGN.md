@@ -227,7 +227,7 @@ the action bar. In **Manage Steam integration**, offer **Restart Steam now**
 and **When Steam closes** (the default while Steam runs).
 
 Keep **Manage Steam integration** in the Library actions menu. Also offer it
-from scan results for saved games and from **More → Edit launch settings**
+from **More → Edit launch settings**
 for one game. Preserve the underlying form when returning from management.
 Show saved setup, removal and pending changes separately. Custom launch
 options require manual review. Keep the exact copyable command and retry

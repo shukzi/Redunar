@@ -10,6 +10,7 @@ with WebviewFixture(__file__) as h:
     for (const [id,name,app] of [['3','Stardew Valley',413150],['4','Counter-Strike 2',730],['5','Cyberpunk 2077',1091500]]){
      bridge.catalog.push({...games[0],id,name,steam_app_id:app});
     }
+    bridge.catalog.push({...games[0],id:'7',name:'Flatpak game',executable:'/usr/bin/flatpak',native_steam:false,steam_app_id:333});
     bridge.steamState={running:true,pending:[{game:'5',app:1091500,enable:true}],saved:[[42,false],[413150,true],[730,null],[1091500,false]],error:null};
     bridge.discovered=[{candidate_id:'steam:42',name:'Elden Ring',source:'Steam',source_id:42,importable:true,launch_executable:'/usr/bin/steam'},
      {candidate_id:'steam:123',name:'New game',source:'Steam',source_id:123,importable:true,launch_executable:'/usr/bin/steam'}];
@@ -62,13 +63,9 @@ with WebviewFixture(__file__) as h:
     h.wait_for("q('#discovery-form')")
     h.pump(300)
     h.snap('scan-results')
-    h.test('Rescanning provides management without reimport',"""
+    h.test('Rescanning skips saved games and keeps setup separate',"""
         check(q('[value="steam:42"]').disabled,'existing game');
-        click('#discovery-form .manage-saved');
-    """,300)
-    h.js("click('#manage-steam [data-close]')")
-    h.pump(300)
-    h.test('Scan selection survives management and submits once',"""
+        check(!q('#discovery-form [data-action=manage-steam]'),'no manager in scan');
         check(q('[value="steam:123"]').checked,'new game retained');
         check(qa('[data-when]').map(b=>b.textContent).join()==='Yes,No','scan choices');
         click('[data-when=restart]');
@@ -92,6 +89,12 @@ with WebviewFixture(__file__) as h:
         last.click();check(qa('[name=candidateId]:checked').length===64,'swapped selection');
         click('[data-all]');check(q('#discovery-form [type=submit]').disabled,'clear selection');
         click('[data-all]');check(qa('[name=candidateId]:checked').length===64,'select within bound');
+    """)
+    h.test('Flatpak games do not offer the native launch command',"""
+        click('#discovery-form [data-close]');pickGame('7');
+        click('.game-more summary');click('[data-action=edit-launch]');
+        check(q('#edit-launch-form').textContent.includes('native Steam client'),'native requirement');
+        check(!q('.steam-setup-card')&&!q('#edit-launch-form .manage-saved'),'no native setup');
     """)
     (h.artifacts/'steam-integration-checks.json').write_text(json.dumps(h.checks,indent=2)+'\n')
     print(f'PASS: {len(h.checks)} Steam integration checks.')

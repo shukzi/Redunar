@@ -310,9 +310,27 @@ fn restart_client(edit: impl FnOnce() -> Result<(), String>) -> Result<bool, Str
             .stderr(Stdio::null())
             .spawn()
             .map_err(|_| "Could not start the Steam client command.")?;
+        let (sender, exit) = std::sync::mpsc::channel();
         thread::spawn(move || {
-            let _ = child.wait();
+            let _ = sender.send(child.wait().is_ok_and(|status| status.success()));
         });
+        if !shutdown {
+            // Launchers may exit after handing off to Steam or stay alive.
+            // A successful spawn alone does not confirm the client returned.
+            let start = Instant::now();
+            loop {
+                thread::sleep(Duration::from_millis(500));
+                if exit.try_recv() == Ok(false) {
+                    return Err("Steam failed to start.".into());
+                }
+                if steam_running()? {
+                    break;
+                }
+                if start.elapsed() >= Duration::from_secs(15) {
+                    return Err("Could not confirm Steam restarted.".into());
+                }
+            }
+        }
         Ok::<(), String>(())
     };
     // A Flatpak client can have the same process name. Only ask the
@@ -505,6 +523,18 @@ mod tests {
         assert_eq!(calls.take(), [true]);
         assert!(restart_sequence(client, || Ok(()), || Err("conflict".into())).is_err());
         assert_eq!(calls.take(), [true, false]);
+        let failed = restart_sequence(
+            |shutdown| {
+                if shutdown {
+                    Ok(())
+                } else {
+                    Err("failed".into())
+                }
+            },
+            || Ok(()),
+            || Ok(()),
+        );
+        assert_eq!(failed.unwrap_err(), "Changes saved. Reopen Steam manually.");
         assert_eq!(restart_sequence(client, || Ok(()), || Ok(())), Ok(false));
         assert_eq!(calls.take(), [true, false]);
     }

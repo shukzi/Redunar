@@ -45,6 +45,13 @@ test('non-Steam discovery still matches imported executables',()=>{
  assertSelectable(renderDiscovery(games,[candidate('Desktop entry',null,'/usr/bin/other-game')]),true);
 });
 
+test('scan distinguishes games with identical names and keeps management separate',()=>{
+ const html=renderDiscovery([],[42,43].map(id=>candidate('Steam',id,'/usr/bin/steam')));
+ assert.match(html,/Steam ID 42/);
+ assert.match(html,/Steam ID 43/);
+ assert.doesNotMatch(html,/manage-steam/);
+});
+
 test('only imported native Steam games with one matching profile reach setup',()=>{
  const rows=scanRows([candidate('Steam',42,'/usr/bin/steam'),candidate('Steam',11,'/usr/bin/flatpak'),candidate('Desktop entry',null,'/usr/bin/game')],[]);
  const game={steam_app_id:42,id:'77',exe:'/usr/bin/steam'};

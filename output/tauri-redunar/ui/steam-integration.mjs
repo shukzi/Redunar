@@ -27,11 +27,16 @@ function choices(state,scan){
  ${state.running==null?'<small>Steam status unavailable. Try again later.</small>':''}</div>`;
 }
 function list(rows,state,scan){
+ const names=new Set(),duplicates=new Set();
+ for(const row of rows){
+  if(names.has(row.name))duplicates.add(row.name);
+  names.add(row.name);
+ }
  return `<div class="steam-list">
  <label class="discovery-row select-games"><input type="checkbox" data-all>Select all <small aria-live="polite"></small></label>
  <div class="discovery-list">${rows.map((r,i)=>`<label class="discovery-row ${r.disabled?'unavailable':''}">
  <input type="checkbox" name="${scan?'candidateId':'steamGame'}" data-index="${i}" value="${escape(r.value)}" ${r.disabled?'disabled':scan?'checked':''}>
- <strong>${escape(r.name)}</strong><small>${escape(r.note)}</small></label>`).join('')||'<p class="empty">No installed games were found.</p>'}</div>
+ <strong>${escape(r.name)}${r.app&&duplicates.has(r.name)?' · Steam ID '+escape(r.app):''}</strong><small>${escape(r.note)}</small></label>`).join('')||'<p class="empty">No installed games were found.</p>'}</div>
  ${choices(state,scan)}</div>`;
 }
 
@@ -74,9 +79,7 @@ function bind(form,rows,state,scan,limit=512){
 
 export function scanContent(candidates,games,state){
  const rows=scanRows(candidates,games);
- const existing=rows.some(r=>r.existing&&nativeSteam(r.existing));
  const html=`<form id="discovery-form">${list(rows,state,true)}
- ${existing?'<button type="button" class="button manage-saved" data-action="manage-steam">Manage Steam integration for saved games</button>':''}
  ${actions('Add games')}</form>`;
  return {rows,html};
 }

@@ -619,6 +619,16 @@ pub fn steam_setup_status(game_id: String) -> Result<SteamSetupDto, String> {
             launch_options: None,
         });
     };
+    if !redunar_daemon::steam_integration::native_launcher(&game.launch.executable) {
+        return Ok(SteamSetupDto {
+            app_id: Some(app_id),
+            available: false,
+            configured: false,
+            configuration_state: "unavailable".into(),
+            status: "Steam launch options require the native Steam client.".into(),
+            launch_options: None,
+        });
+    }
     let steam_id = redunar_daemon::SteamAppId::new(app_id).ok_or("Invalid Steam app identifier")?;
     match crate::backend::service().steam_bridge_setup_status(steam_id) {
         redunar_daemon::SteamBridgeSetupStatus::Available(setup) => Ok(SteamSetupDto {
