@@ -310,7 +310,7 @@ fn restart_client(edit: impl FnOnce() -> Result<(), String>) -> Result<bool, Str
             .stderr(Stdio::null())
             .spawn()
             .map_err(|_| "Could not start the Steam client command.")?;
-        let (sender, exit) = std::sync::mpsc::channel();
+        let (sender, launcher_status) = std::sync::mpsc::channel();
         thread::spawn(move || {
             let _ = sender.send(child.wait().is_ok_and(|status| status.success()));
         });
@@ -320,7 +320,7 @@ fn restart_client(edit: impl FnOnce() -> Result<(), String>) -> Result<bool, Str
             let start = Instant::now();
             loop {
                 thread::sleep(Duration::from_millis(500));
-                if exit.try_recv() == Ok(false) {
+                if launcher_status.try_recv() == Ok(false) {
                     return Err("Steam failed to start.".into());
                 }
                 if steam_running()? {
