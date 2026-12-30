@@ -167,7 +167,9 @@ pub(crate) struct Engine {
     pub capture: Option<Arc<CaptureSnapshot>>,
     pub message: Option<String>,
     pub history_revision: u64,
+    // An exit request can be vetoed. Only final teardown stops supervision.
     shutdown: bool,
+    stop_worker: bool,
     pub(crate) lifecycle: crate::session_lifecycle::Lifecycle,
 }
 
@@ -322,7 +324,11 @@ impl Sessions {
         if let Some(mut steam) = lock(&self.steam).take() {
             steam.shutdown();
         }
-        lock(&self.shared.engine).shutdown = true;
+        {
+            let mut engine = lock(&self.shared.engine);
+            engine.shutdown = true;
+            engine.stop_worker = true;
+        }
         self.shared.wake.notify_one();
         if let Some(worker) = lock(&self.worker).take() {
             let _ = worker.join();
@@ -339,7 +345,7 @@ fn start_worker(
         .spawn(move || {
             let mut engine = lock(&work.engine);
             loop {
-                if engine.shutdown {
+                if engine.stop_worker {
                     break;
                 }
                 if engine.active.is_some() {
@@ -395,6 +401,7 @@ impl Engine {
             message: None,
             history_revision: 0,
             shutdown: false,
+            stop_worker: false,
             lifecycle: crate::session_lifecycle::Lifecycle::default(),
         }
     }

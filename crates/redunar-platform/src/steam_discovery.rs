@@ -803,6 +803,9 @@ pub(super) fn parse_editable_vdf(text: &str) -> Result<VdfObject, VdfReadError> 
     if text.len() as u64 > MAX_VDF_BYTES {
         return Err(VdfReadError::Oversized);
     }
+    if text.contains('\0') {
+        return Err(VdfReadError::Malformed);
+    }
     let mut parser = VdfParser::new(text);
     parser.editable = true;
     let document = parser.parse().map_err(|()| VdfReadError::Malformed)?;

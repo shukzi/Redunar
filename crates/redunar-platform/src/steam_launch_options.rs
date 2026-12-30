@@ -353,8 +353,7 @@ fn launch_options_value(document: &VdfObject, app_id: SteamAppId) -> Result<Opti
     let Some(apps) = launch_apps(document)? else {
         return Ok(None);
     };
-    let key = app_id.get().to_string();
-    let Some(app) = apps.unique_exact_object(&key)? else {
+    let Some(app) = apps.editable_app(app_id.get())? else {
         return Ok(None);
     };
     app.unique_text("LaunchOptions")
@@ -607,6 +606,27 @@ mod tests {
                 SteamLaunchOptionsReason::DuplicateConfigurationEntries
             )
         );
+    }
+
+    #[test]
+    fn rejects_aliases_and_nuls_in_manual_setup() {
+        let fixture = Fixture::new();
+        fixture.write_account("1001", APP_ID, Some(EXPECTED));
+        let config = fixture.steam.join("userdata/1001/config/localconfig.vdf");
+        let text = fs::read_to_string(&config).unwrap();
+        let key = format!(r#""{APP_ID}""#);
+        for extra in [
+            format!(r#""0{APP_ID}" {{}} "#),
+            String::from("\"other\" \"a\0b\" "),
+        ] {
+            fs::write(&config, text.replace(&key, &format!("{extra}{key}"))).unwrap();
+            assert!(
+                !fixture
+                    .detector()
+                    .status(Fixture::app_id(), EXPECTED)
+                    .is_configured()
+            );
+        }
     }
 
     #[test]
