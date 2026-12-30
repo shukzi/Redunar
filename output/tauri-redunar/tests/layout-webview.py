@@ -33,14 +33,23 @@ with WebviewFixture(__file__) as harness:
      const dialog=q('#dialog'),style=getComputedStyle(dialog),footer=dialog.querySelector('.dialog-actions');
      const box=dialog.getBoundingClientRect(),actions=footer.getBoundingClientRect();
      check(dialog.open,'dialog open');
-     check(Math.abs(parseFloat(style.paddingLeft)-parseFloat(style.getPropertyValue('--dialog-padding')))<.1,'footer and shell share padding');
+     const head=dialog.querySelector('.dialog-head'),body=q('#dialog-body');
+     check(getComputedStyle(head).paddingLeft===getComputedStyle(body).paddingLeft,'heading and body align');
      check(dialog.scrollWidth<=dialog.clientWidth,'no horizontal dialog overflow');
      if(mustFit)check(dialog.scrollHeight<=dialog.clientHeight,'short dialog needs no vertical scrolling');
-     check(actions.left>=box.left+.5&&actions.right<=box.right-.5,'footer stays inside shell');
+     check(Math.abs(actions.left-box.left-dialog.clientLeft)<1&&Math.abs(actions.width-dialog.clientWidth)<1,'footer spans the inner width');
+     const buttons=[...footer.querySelectorAll('button:not([hidden])')];
+     buttons.forEach((button,index)=>{
+      const rect=button.getBoundingClientRect();
+      check(rect.height>=50&&Math.abs(rect.width-actions.width/buttons.length)<1,'equal full-height actions');
+      check(Math.abs(rect.left-actions.left-index*rect.width)<1,'actions have no gaps');
+      check(getComputedStyle(button).borderLeftWidth===(index?'1px':'0px'),'only adjacent actions have a divider');
+      check(button.scrollWidth<=button.clientWidth,'action label fits');
+     });
      check(style.boxShadow==='none','shadowless shared dialog');
-     check(getComputedStyle(dialog.querySelector('.dialog-heading h2')).fontSize==='18px','shared dialog heading');
-     check(getComputedStyle(footer).paddingTop==='20px','shared footer spacing');
-     check(!dialog.querySelector('.dialog-close'),'no redundant close cross');
+     check(getComputedStyle(q('#dialog-title')).fontSize===(innerWidth<=600?'19px':'20px'),'shared dialog heading');
+     check(getComputedStyle(footer).paddingTop==='0px'&&getComputedStyle(footer).borderTopWidth==='1px','flush divided footer');
+     check(head.querySelector('button.dialog-close[type=button][data-close][aria-label]'),'named close button');
     };
     """
     manager.add_script(WebKit2.UserScript.new(extra,WebKit2.UserContentInjectedFrames.TOP_FRAME,WebKit2.UserScriptInjectionTime.START,None,None))
@@ -84,16 +93,16 @@ with WebviewFixture(__file__) as harness:
         capture('replay-square-video')
         for action,label in [('delete-selected-clip','trash'),('edit-clip-filename','filename'),('compress-selected-clip','compression')]:
             js("click('[data-action="+action+"]')");pump(350)
-            test(label+' dialog fits without either scrollbar', 'dialogBounds();')
+            test(label+' dialog fits without either scrollbar', "dialogBounds();check(document.activeElement===q('#dialog-title'),'neutral initial focus');")
             if label=='compression':
-                test('Compression uses the same shell and footer as other dialogs', "const dialog=q('#dialog'),footer=dialog.querySelector('.dialog-actions');check(Math.abs(dialog.getBoundingClientRect().width-440)<1,'established compression width');check(getComputedStyle(dialog).borderTopLeftRadius==='18px','shared shell radius');check(parseFloat(getComputedStyle(footer).paddingTop)>0&&getComputedStyle(footer).borderTopWidth==='1px','shared inset footer');")
+                test('Compression uses the same shell and footer as other dialogs', "const dialog=q('#dialog');check(Math.abs(dialog.getBoundingClientRect().width-440)<1,'established compression width');check(getComputedStyle(dialog).borderTopLeftRadius==='12px','shared shell radius');")
             capture(label+'-dialog')
             window.resize(360,320);pump(350)
             test(label+' dialog has only vertical overflow in a short window', 'dialogBounds(false);')
             js("q('#dialog-error').hidden=false;q('#dialog-error').textContent='Cannot save '+('f'.repeat(240))+'.mkv';")
             test(label+' dialog wraps long failure details without horizontal scrolling', 'dialogBounds(false);')
             capture(label+'-dialog-short')
-            js("click('#dialog [data-close]')")
+            test(label+' closes from the header', "click('#dialog .dialog-close');check(!q('#dialog').open,'dialog closed');")
             window.resize(1440,1000);pump(350)
         test('Layout checks leave no uncaught application error', "check(bridge.errors.length===0,bridge.errors.join('; '));")
         (ARTIFACTS/'layout-checks.json').write_text(json.dumps(checks,indent=2)+'\n')

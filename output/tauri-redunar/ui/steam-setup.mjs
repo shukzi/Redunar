@@ -58,7 +58,7 @@ export async function refreshSteamSetup(panel, gameId, call) {
   const content = panel.querySelector('[data-steam-setup-content]');
   const button = panel.querySelector('[data-action="check-steam-setup"]');
   const update = markup => {
-    if (!panel.isConnected || requests.get(panel) !== request || request.markup === markup) return;
+    if (!panel.isConnected || panel.closest?.('dialog:not([open])') || requests.get(panel) !== request || request.markup === markup) return;
     content.innerHTML = markup;
     request.markup = markup;
   };

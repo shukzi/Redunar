@@ -77,25 +77,42 @@ with WebviewFixture(__file__) as harness:
         test('Collapsed sidebar expands the save bar to the workspace edge',"check(Math.abs(draftBar.getBoundingClientRect().left-q('.sidebar').getBoundingClientRect().right-20)<1,'bar follows collapsed sidebar');check(q('[data-game-field=overlay]').checked===false&&!draftBar.hidden,'draft retained');check(getComputedStyle(q('.sidebar-collapse-icon')).transform==='none','panel glyph stays fixed');check(getComputedStyle(q('.sidebar-chevron')).transform.startsWith('matrix(-1'),'expand chevron faces right');click('[data-sidebar-toggle]');")
         pump(300)
         test('Expanded sidebar restores the save bar alignment',"check(Math.abs(draftBar.getBoundingClientRect().left-q('.sidebar').getBoundingClientRect().right-20)<1,'bar follows expanded sidebar');click('[data-action=discard-game]');")
-        test('Compact Steam setup is visible beside game settings without a launch or modal',"check(q('[data-library-tab=profile]').classList.contains('active'),'default game tab');check(!q('.steam-setup-status')&&!q('[data-action=check-steam-setup]'),'no routine status or retry');check(q('.steam-setup-card').getBoundingClientRect().bottom<=q('.tabbar').getBoundingClientRect().top+1,'setup above tabs');check(q('.steam-setup-card').textContent.includes('Paste this into the Launch Options for this game in Steam. Then press Play.'),'paste instruction');check(!q('.steam-setup-caption'),'redundant caption removed');check(q('#steam-launch-options').value==='/usr/bin/redunar-steam-launch --app-id 42 -- %command%','native option');check(q('#steam-launch-options').readOnly&&q('#steam-launch-options').getAttribute('aria-label')==='Steam Launch Options','accessible readonly option');check(q('[data-copy-steam-options] .copy-button-label').textContent==='Copy','short action');check(!q('#dialog').open,'no setup modal');")
+        test('Library loads without a Steam panel or setup request', """
+            check(q('[data-library-tab=profile]').classList.contains('active'),'default game tab');
+            check(!q('.steam-setup-card')&&!q('#dialog').open,'no setup panel or modal');
+            window.setupCount=()=>bridge.calls.filter(c=>c.command==='steam_setup_status').length;
+            check(!setupCount(),'no automatic Steam check');
+            window.openLaunch=()=>{click('.game-more summary');click('[data-action=edit-launch]');};
+            openLaunch();
+        """)
+        wait_for("q('#edit-launch-form #steam-launch-options')")
+        test('Steam launch settings show a copyable command without launching the game',"check(q('#dialog').open&&q('#edit-launch-form .steam-setup-card'),'panel inside launch settings');check(!q('.steam-setup-status')&&!q('[data-action=check-steam-setup]'),'no routine status or retry');check(q('.steam-setup-card').textContent.includes('Paste this into the Launch Options for this game in Steam. Then press Play.'),'paste instruction');check(!q('.steam-setup-caption'),'redundant caption removed');check(q('#steam-launch-options').value==='/usr/bin/redunar-steam-launch --app-id 42 -- %command%','native option');check(q('#steam-launch-options').readOnly&&q('#steam-launch-options').getAttribute('aria-label')==='Steam Launch Options','accessible readonly option');check(q('[data-copy-steam-options] .copy-button-label').textContent==='Copy','short action');check(setupCount()===1&&!bridge.calls.some(c=>c.command==='launch_game'),'one check without launching');")
         test('Missing Steam setup explains metrics in a collapsed banner', "check(q('[data-steam-missing]')&&!q('.steam-configured-details').open,'compact missing banner');check(q('.steam-configured-copy').textContent.includes('Add it to show in-game metrics.'),'metrics hint');window.missingHeight=q('.steam-setup-card').offsetHeight;")
         js("qa('#toast .toast-dismiss').forEach(button=>button.click())");snap('steam-play-setup')
         js("click('.steam-configured-details summary')");pump(300)
         test('Steam option copy preserves the exact native value',"Object.defineProperty(navigator,'clipboard',{value:{writeText:async value=>{bridge.copied=value}},configurable:true});click('[data-copy-steam-options]');")
         pump()
-        test('Steam copy completed',"check(bridge.copied===q('#steam-launch-options').value,'literal copy');check(q('[data-copy-steam-options] .copy-button-label').textContent==='Copy','action label stays stable');check(q('[data-copy-steam-options] .copy-button-status').textContent==='Copied','copy announcement');check(q('[data-copy-steam-options] [data-lucide=check]'),'success icon');check(!q('[data-copy-steam-options]').disabled,'copy available again');click('[data-library-tab=match]');")
+        test('Steam copy completed',"check(bridge.copied===q('#steam-launch-options').value,'literal copy');check(q('[data-copy-steam-options] .copy-button-label').textContent==='Copy','action label stays stable');check(q('[data-copy-steam-options] .copy-button-status').textContent==='Copied','copy announcement');check(q('[data-copy-steam-options] [data-lucide=check]'),'success icon');check(!q('[data-copy-steam-options]').disabled,'copy available again');click('#edit-launch-form [data-close]');click('[data-library-tab=match]');")
         pump()
-        test('Steam setup remains visible on Game detection',"check(document.querySelectorAll('.steam-setup-card').length===1,'one setup panel');check(q('#steam-launch-options'),'option still visible');pickGame('2');")
+        test('Game detection does not request or display Steam setup', """
+            check(!q('#dialog').open&&!q('#workspace .steam-setup-card'),'no panel on Game detection');
+            check(setupCount()===1,'switching tabs did not recheck');
+            pickGame('2');openLaunch();
+        """)
         pump()
-        test('Direct games omit Steam setup',"check(!q('.steam-setup-card'),'no Steam panel on direct game');pickGame('1');click('[data-library-tab=profile]');")
+        test('Direct games omit Steam setup', """
+            check(q('#dialog').open&&q('#edit-launch-form')&&!q('.steam-setup-card'),'direct launch form only');
+            check(setupCount()===1,'no direct game check');
+            click('#edit-launch-form [data-close]');pickGame('1');click('[data-library-tab=profile]');
+        """)
         pump()
-        js("setGameField('overlay','Off');")
-        wait_for("q('#steam-launch-options')")
+        js("setGameField('overlay','Off');openLaunch();")
+        wait_for("q('#edit-launch-form #steam-launch-options')")
         js("click('.steam-configured-details summary')");pump(300)
         js("window.steamField=q('#steam-launch-options');steamField.focus();steamField.setSelectionRange(10,20);window.dispatchEvent(new Event('focus'))");pump()
         test('Unchanged setup focus refresh preserves selection and profile drafts',"check(q('#steam-launch-options')===steamField&&document.activeElement===steamField,'same focused field');check(steamField.selectionStart===10&&steamField.selectionEnd===20,'selection preserved');check(q('[data-game-field=overlay]').checked===false&&!q('.game-save-bar').hidden,'draft preserved');")
         js("bridge.steamSetup={available:true,configured:true,app_id:42,configuration_state:'configured',status:'Configured',launch_options:'/usr/bin/redunar-steam-launch --app-id 42 -- %command%'};window.dispatchEvent(new Event('focus'))");pump()
-        test('Configured Steam games retain their copyable option and unrelated drafts',"check(q('[data-steam-configured]'),'verified setup');check(q('.steam-setup-card').offsetHeight===missingHeight,'same height for either Steam result');check(q('.steam-setup-card').textContent.includes('Start this game in Steam or Redunar.'),'launch instruction');check(q('.steam-configured-details')&&!q('.steam-configured-details').open&&!q('[data-action=check-steam-setup]'),'compact configured status');q('.steam-configured-details').open=true;check(q('#steam-launch-options'),'configured option retained');check(q('[data-game-field=overlay]').checked===false&&!q('.game-save-bar').hidden,'draft preserved after changed evidence');click('[data-action=discard-game]');")
+        test('Configured Steam games retain their copyable option and unrelated drafts',"check(q('[data-steam-configured]'),'verified setup');check(q('.steam-setup-card').offsetHeight===missingHeight,'same height for either Steam result');check(q('.steam-setup-card').textContent.includes('Start this game in Steam or Redunar.'),'launch instruction');check(q('.steam-configured-details')&&!q('.steam-configured-details').open&&!q('[data-action=check-steam-setup]'),'compact configured status');q('.steam-configured-details').open=true;check(q('#steam-launch-options'),'configured option retained');check(q('[data-game-field=overlay]').checked===false&&!q('.game-save-bar').hidden,'draft preserved after changed evidence');")
         snap('steam-play-configured')
         js("bridge.steamSetup.configuration_state='steam-running';bridge.steamSetup.configured=false;bridge.steamSetup.status='Needs attention: Steam is running, so its in-memory Launch Options may differ from the saved file';window.dispatchEvent(new Event('focus'))");pump()
         test('Running Steam keeps compact setup without claiming setup success',"const text=q('.steam-setup-card').textContent;check(q('[data-steam-running]')&&q('.steam-setup-card').offsetHeight===missingHeight,'same compact Steam banner');check(!q('.steam-setup-status')&&!q('[data-action=check-steam-setup]'),'no routine status or retry');check(text.includes('Paste this into the Launch Options for this game in Steam. Then press Play.'),'clear next step');check(!text.includes('Needs attention')&&!text.includes('in-memory')&&!text.includes('before it is saved')&&!text.includes('configured'),'no technical warning or false confirmation');check(q('#steam-launch-options'),'actionable value retained');")
@@ -109,25 +126,54 @@ with WebviewFixture(__file__) as harness:
         js("bridge.failSteamSetup=false;delete bridge.steamSetup;click('[data-action=check-steam-setup]')");pump()
         window.resize(640,950);pump()
         js("click('.steam-configured-details summary')");pump(300)
-        test('Steam launch option fits a compact workspace after retry recovery',"const card=q('.steam-setup-card').getBoundingClientRect(),field=q('#steam-launch-options').getBoundingClientRect(),copy=q('[data-copy-steam-options]').getBoundingClientRect();check(field.left>=card.left&&field.right<=card.right,'field fits');check(copy.left>=card.left&&copy.right<=card.right,'copy fits');check(document.documentElement.scrollWidth<=innerWidth,'no page overflow');check(!q('.steam-setup-status')&&!q('[data-action=check-steam-setup]'),'retry disappears after success');q('#steam-launch-options').focus();check(document.activeElement===q('#steam-launch-options'),'keyboard selection available');")
+        test('Steam launch option fits a compact workspace after retry recovery',"const card=q('.steam-setup-card').getBoundingClientRect(),field=q('#steam-launch-options').getBoundingClientRect(),copy=q('[data-copy-steam-options]').getBoundingClientRect();check(field.left>=card.left&&field.right<=card.right,'field fits');check(copy.left>=card.left&&copy.right<=card.right,'copy fits');check(document.documentElement.scrollWidth<=innerWidth&&q('#dialog').scrollWidth<=q('#dialog').clientWidth,'no horizontal overflow');check(!q('.steam-setup-status')&&!q('[data-action=check-steam-setup]'),'retry disappears after success');q('#steam-launch-options').focus();check(document.activeElement===q('#steam-launch-options'),'keyboard selection available');")
         js("qa('#toast .toast-dismiss').forEach(button=>button.click());q('.steam-setup-card').scrollIntoView({block:'start'})");pump();snap('steam-play-compact')
+        test('Closing launch settings leaves the unsaved profile intact', """
+            const requests=setupCount();
+            click('#edit-launch-form [data-close]');window.dispatchEvent(new Event('focus'));
+            check(setupCount()===requests,'no focus check after closing');
+            check(!q('[data-game-field=overlay]').checked&&!q('.game-save-bar').hidden,'draft still editable');
+            click('[data-action=discard-game]');
+        """)
         window.resize(1440,1000);pump()
         js("click('[data-action=scan-games]')");pump()
-        test('Discovery empty state and dialog initial focus',"check(q('#dialog-title').textContent==='Scan installed games','installed title');check(q('#dialog').textContent.includes('No installed games were found.'),'installed empty message');check(q('#discovery-form [type=submit]').disabled,'empty import disabled');check(!bridge.calls.some(c=>c.command==='running_game_candidates'),'no process discovery request');check(document.activeElement===q('#dialog-title'),'focus starts at title');check(!q('#dialog [data-close]').matches(':focus-visible'),'close not highlighted');click('#dialog [data-close]');")
+        test('Discovery empty state and dialog initial focus',"check(q('#dialog-title').textContent==='Add games to library','installed title');check(q('#dialog').textContent.includes('No installed games were found.'),'installed empty message');check(q('#discovery-form [type=submit]').disabled,'empty import disabled');check(!bridge.calls.some(c=>c.command==='running_game_candidates'),'no process discovery request');check(document.activeElement===q('#dialog-title'),'focus starts at title');check(!q('#dialog [data-close]').matches(':focus-visible'),'close not highlighted');click('#dialog [data-close]');")
         js("bridge.discovered=[{candidate_id:'steam:42',name:'Already saved game',source:'Steam',source_id:42,install_directory:'/fixture/steam/existing',launch_executable:'/usr/bin/steam',importable:true},{candidate_id:'steam:730',name:'Installed game',source:'Steam',source_id:730,install_directory:'/fixture/steam/new',launch_executable:'/usr/bin/steam',importable:true},{candidate_id:'desktop:fixture',name:'Unavailable launcher',source:'Desktop entry',install_directory:'/fixture/missing',importable:false}];click('[data-action=scan-games]')");pump()
-        test('Installed discovery distinguishes Steam apps sharing a launcher and retains import validation',"const boxes=[...document.querySelectorAll('#discovery-form input')];check(boxes.length===3,'installed candidates only');check(boxes[0].disabled&&!boxes[0].checked,'existing game excluded');check(!boxes[1].disabled&&boxes[1].checked,'new installed game selected');check(boxes[2].disabled,'unverified launch excluded');check(!q('#dialog').textContent.includes('Running entries'),'no process section');check(!q('#dialog [name=pid]'),'no PID imports');")
+        test('Installed discovery distinguishes Steam apps sharing a launcher and retains import validation',"const boxes=[...document.querySelectorAll('#discovery-form input[name=candidateId]')];check(boxes.length===3,'installed candidates only');check(boxes[0].disabled&&!boxes[0].checked,'existing game excluded');check(!boxes[1].disabled&&boxes[1].checked,'new installed game selected');check(boxes[2].disabled,'unverified launch excluded');check(!q('#dialog').textContent.includes('Running entries'),'no process section');check(!q('#dialog [name=pid]'),'no PID imports');")
         snap('installed-game-discovery')
-        js("q('[value=\"steam:730\"]').closest('label').click();click('#discovery-form [type=submit]')");pump()
-        test('Empty import selection reports an accessible dialog error without calling native import',"check(!q('[value=\"steam:730\"]').checked,'row toggles checkbox');check(!q('#dialog-error').hidden&&q('#dialog-error').textContent.includes('Select at least one game'),'visible selection error');check(!bridge.calls.some(c=>c.command==='import_discovered_games'),'empty selection not submitted');click('#dialog [data-close]');click('[data-action=scan-games]');")
-        pump()
-        test('Reopening discovery clears the previous error',"check(q('#dialog-error').hidden,'old error hidden');check(q('#dialog-error').textContent==='','old error cleared');")
+        test('Select all applies only to eligible games and empty selection disables import', """
+            const all=q('#discovery-form [data-all]'),submit=q('#discovery-form [type=submit]');
+            const eligible=q('[value="steam:730"]');
+            check(all.checked&&!all.disabled,'all eligible games selected');
+            eligible.closest('label').click();
+            check(!eligible.checked&&!all.checked&&submit.disabled,'empty selection disables import');
+            submit.click();
+            check(!bridge.calls.some(c=>c.command==='import_discovered_games'),'empty selection not submitted');
+            all.click();
+            check(eligible.checked&&!submit.disabled&&!q('#discovery-form input[name=candidateId]:disabled:checked'),'only eligible games selected');
+            all.click();
+            check(!eligible.checked&&submit.disabled,'deselect all disables import');
+            q('#discovery-form').dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));
+            const error=q('#dialog-error');
+            check(!error.hidden&&error.textContent.includes('Select at least one game'),'submit handler also rejects empty selection');
+            check(document.activeElement===error&&!bridge.calls.some(c=>c.command==='import_discovered_games'),'validation stays local and receives focus');
+            click('#dialog [data-close]');click('[data-action=scan-games]');
+        """)
+        wait_for("q('#dialog').open&&q('#discovery-form [data-when=skip]')")
+        test('Reopening discovery restores selection and deferred setup', """
+            check(q('#dialog-error').hidden&&!q('#dialog-error').textContent,'no stale error');
+            check(q('[value="steam:730"]').checked,'eligible game selected again');
+            check(q('[data-when=closed]').getAttribute('aria-pressed')==='true','deferred by default');
+            click('[data-when=skip]');
+            check(q('[data-when=skip]').getAttribute('aria-pressed')==='true','import without setup');
+        """)
         js("bridge.failImport=true;click('#discovery-form [type=submit]')");pump(400)
-        test('Failed import exposes the backend error inside the open dialog and retains selection',"check(q('#dialog').open,'dialog remains open');const error=q('#dialog-error');check(error&&!error.hidden&&error.textContent.includes('Another Redunar app owns'),'visible owner error');check(q('#dialog').contains(error)&&error.getAttribute('role')==='alert','error inside modal and announced');check(document.activeElement===error,'error receives focus');check(q('[value=\"steam:730\"]').checked,'selection retained');check(!q('#discovery-form [type=submit]').disabled,'retry available');")
+        test('Failed import exposes the backend error inside the open dialog and retains selection',"check(q('#dialog').open,'dialog remains open');const error=q('#dialog-error');check(error&&!error.hidden&&error.textContent.includes('Another Redunar app owns'),'visible owner error');check(q('#dialog').contains(error)&&error.getAttribute('role')==='alert','error inside modal and announced');check(document.activeElement===error,'error receives focus');check(q('[value=\"steam:730\"]').checked,'selection retained');check(!q('#discovery-form [type=submit]').disabled,'retry available');check(q('[data-when=skip]').getAttribute('aria-pressed')==='true','skip retained for retry');")
         snap('installed-game-import-error')
         js("bridge.failImport=false;click('#discovery-form [type=submit]')")
         test('Import exposes pending state and suppresses repeat submission',"check(q('#discovery-form [type=submit]').disabled,'pending submit disabled');check(q('#discovery-form [type=submit]').textContent==='Adding…','pending label');check(q('#dialog-error').hidden,'old error cleared');q('#discovery-form').dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));check(bridge.calls.filter(c=>c.command==='import_discovered_games').length===2,'no duplicate request');")
         pump(400)
-        test('Installed import submits only selected installed entries',"const imports=bridge.calls.filter(c=>c.command==='import_discovered_games');check(imports.length===2&&imports.every(c=>JSON.stringify(c.args.candidateIds)===JSON.stringify(['steam:730']))&&JSON.stringify(imports[1].args.candidateIds)==='[\"steam:730\"]','installed identity submitted');check(!bridge.calls.some(c=>c.command==='import_running_games'||c.command==='running_game_candidates'),'no process commands');check(!q('#dialog').open,'import closes dialog');check(qa('#toast .toast-message').some(message=>message.textContent==='1 game added to Library.'),'import feedback');pickGame('1');")
+        test('Installed import submits only selected installed entries',"const imports=bridge.calls.filter(c=>c.command==='import_discovered_games');check(imports.length===2&&imports.every(c=>JSON.stringify(c.args.candidateIds)===JSON.stringify(['steam:730']))&&JSON.stringify(imports[1].args.candidateIds)==='[\"steam:730\"]','installed identity submitted');check(!bridge.calls.some(c=>c.command==='import_running_games'||c.command==='running_game_candidates'),'no process commands');check(!q('#dialog').open,'import closes dialog');check(!bridge.calls.some(c=>c.command==='change_steam_integration'),'skip did not request Steam changes');check(qa('#toast .toast-message').some(message=>message.textContent==='1 game added to Library.'),'import feedback');pickGame('1');")
         test('Catalog detail and launch locking',"check(q('[data-action=launch-game]').disabled,'active session launch gate');check(q('#choose-game').textContent.includes('Test game'),'catalog');click('.game-more summary');click('[data-action=edit-launch]');check(q('[name=arguments]').value==='--one\\n--two','arguments displayed on separate lines');const a=q('.picker-field input').getBoundingClientRect(),b=q('.picker-field button').getBoundingClientRect();check(Math.abs(a.top-b.top)<1&&Math.abs(a.height-b.height)<1,'file picker alignment');")
         snap('launch-dialog')
         js("click('#dialog [type=submit]')");pump()

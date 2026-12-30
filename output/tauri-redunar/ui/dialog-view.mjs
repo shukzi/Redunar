@@ -1,11 +1,11 @@
 import {icon} from './icons.mjs';
 // Shared dialog presentation. Native commands remain owned by the caller.
 const escape = value => String(value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const symbols = {standard:'standard',confirm:'confirm',success:'success',warning:'warning'};
+const kinds = ['standard','confirm','success','warning'];
 
 export function dialogHeader(title, kind = 'standard', {titleId = 'dialog-title'} = {}) {
- const tone = Object.hasOwn(symbols, kind) ? kind : 'standard';
- return `<div class="dialog-heading"><span class="dialog-emblem" data-kind="${tone}" aria-hidden="true">${icon(symbols[tone])}</span><h2${titleId ? ` id="${escape(titleId)}"` : ''}>${escape(title)}</h2></div>`;
+ const tone = kinds.includes(kind) ? kind : 'standard';
+ return `<h2 data-kind="${tone}"${titleId ? ` id="${escape(titleId)}"` : ''}>${escape(title)}</h2><button class="dialog-close" type="button" aria-label="Close dialog" data-close>${icon('x')}</button>`;
 }
 
 export function restartConfirmationContent() {

@@ -273,6 +273,7 @@ impl Sessions {
     }
 
     pub fn launch(&self, game_id: &str) -> Result<(), String> {
+        let _guard = crate::steam_setup::access()?;
         let mut engine = lock(&self.shared.engine);
         engine.ensure_idle()?;
         let id = GameId::new(game_id.parse().map_err(|_| "Invalid game identifier")?)
@@ -482,6 +483,7 @@ impl Engine {
         Ok(())
     }
     fn attach_steam(&mut self, app: redunar_daemon::SteamAppId, pid: u32) -> Result<(), String> {
+        let _guard = crate::steam_setup::access()?;
         self.ensure_idle()?;
         let identity = redunar_daemon::ProcessIdentity::capture(Path::new("/proc"), pid)
             .map_err(|_| "Steam launch process is no longer available")?;

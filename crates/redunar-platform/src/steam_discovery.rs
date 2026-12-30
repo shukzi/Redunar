@@ -796,8 +796,22 @@ pub(super) fn read_vdf(path: &Path) -> Result<Option<VdfObject>, VdfReadError> {
         .map_err(|()| VdfReadError::Malformed)
 }
 
+pub(super) fn parse_editable_vdf(text: &str) -> Result<VdfObject, VdfReadError> {
+    if text.len() as u64 > MAX_VDF_BYTES {
+        return Err(VdfReadError::Oversized);
+    }
+    let mut parser = VdfParser::new(text);
+    parser.editable = true;
+    let document = parser.parse().map_err(|()| VdfReadError::Malformed)?;
+    if document.entries.len() != 1 {
+        return Err(VdfReadError::Malformed);
+    }
+    Ok(document)
+}
+
 #[derive(Clone, Debug)]
 pub(super) struct VdfObject {
+    pub(super) end: usize,
     entries: Vec<(String, VdfValue)>,
 }
 
@@ -832,6 +846,20 @@ impl VdfObject {
         value.as_object().map(Some).ok_or(())
     }
 
+    pub(super) fn editable_app(&self, id: u32) -> Result<Option<&Self>, ()> {
+        let key = id.to_string();
+        // Another spelling of the same number could select a different
+        // entry in a reader that compares app IDs as integers.
+        if self
+            .entries
+            .iter()
+            .any(|(candidate, _)| candidate != &key && candidate.trim().parse::<u32>() == Ok(id))
+        {
+            return Err(());
+        }
+        self.unique_exact_object(&key)
+    }
+
     pub(super) fn unique_exact_object(&self, key: &str) -> Result<Option<&Self>, ()> {
         let mut matches = self
             .entries
@@ -847,6 +875,12 @@ impl VdfObject {
     }
 
     pub(super) fn unique_text(&self, key: &str) -> Result<Option<&str>, ()> {
+        Ok(self
+            .unique_text_entry(key)?
+            .map(|entry| entry.value.as_str()))
+    }
+
+    pub(super) fn unique_text_entry(&self, key: &str) -> Result<Option<&VdfText>, ()> {
         let mut matches = self
             .entries
             .iter()
@@ -857,20 +891,31 @@ impl VdfObject {
         if matches.next().is_some() {
             return Err(());
         }
-        value.as_text().map(Some).ok_or(())
+        match value {
+            VdfValue::Text(entry) => Ok(Some(entry)),
+            VdfValue::Object(_) => Err(()),
+        }
     }
 }
 
 #[derive(Clone, Debug)]
+pub(super) struct VdfText {
+    pub(super) value: String,
+    // Keep comments and whitespace between the tokens intact during edits.
+    pub(super) key_span: std::ops::Range<usize>,
+    pub(super) value_span: std::ops::Range<usize>,
+}
+
+#[derive(Clone, Debug)]
 enum VdfValue {
-    Text(String),
+    Text(VdfText),
     Object(VdfObject),
 }
 
 impl VdfValue {
     fn as_text(&self) -> Option<&str> {
         match self {
-            Self::Text(value) => Some(value),
+            Self::Text(entry) => Some(&entry.value),
             Self::Object(_) => None,
         }
     }
@@ -887,6 +932,7 @@ struct VdfParser<'a> {
     input: &'a [u8],
     position: usize,
     entries: usize,
+    editable: bool,
 }
 
 impl<'a> VdfParser<'a> {
@@ -895,6 +941,7 @@ impl<'a> VdfParser<'a> {
             input: input.as_bytes(),
             position: 0,
             entries: 0,
+            editable: false,
         }
     }
 
@@ -918,18 +965,38 @@ impl<'a> VdfParser<'a> {
                     return Err(());
                 }
                 self.position += 1;
-                return Ok(VdfObject { entries });
+                return Ok(VdfObject {
+                    entries,
+                    end: self.position - 1,
+                });
             }
             if self.peek().is_none() {
-                return (!closed).then_some(VdfObject { entries }).ok_or(());
+                return (!closed)
+                    .then_some(VdfObject {
+                        entries,
+                        end: self.position,
+                    })
+                    .ok_or(());
             }
+            let key_start = self.position;
             let key = self.parse_token()?;
+            // Includes and conditional keys can change the effective value
+            // outside the file or branch that was checked.
+            if self.editable && (key.is_empty() || key.starts_with(['#', '['])) {
+                return Err(());
+            }
+            let key_span = key_start..self.position;
             self.skip_space_and_comments();
             let value = if self.peek() == Some(b'{') {
                 self.position += 1;
                 VdfValue::Object(self.parse_object(depth + 1, true)?)
             } else {
-                VdfValue::Text(self.parse_token()?)
+                let start = self.position;
+                VdfValue::Text(VdfText {
+                    value: self.parse_token()?,
+                    key_span,
+                    value_span: start..self.position,
+                })
             };
             self.entries += 1;
             if self.entries > MAX_VDF_ENTRIES {
@@ -979,7 +1046,11 @@ impl<'a> VdfParser<'a> {
             if self.position == start {
                 return Err(());
             }
-            self.input[start..self.position].to_vec()
+            let token = &self.input[start..self.position];
+            if self.editable && (token.contains(&b'"') || token.starts_with(b"[")) {
+                return Err(());
+            }
+            token.to_vec()
         };
         String::from_utf8(bytes).map_err(|_| ())
     }

@@ -1,4 +1,10 @@
-//! Conservative, read-only inspection of native Steam Launch Options.
+//! Native Steam Launch Options inspection and transactional edits.
+
+mod transaction;
+pub use transaction::{
+    edit_steam_options, preflight_steam_options, steam_config_key, steam_running,
+    steam_saved_options,
+};
 
 use crate::SteamAppId;
 use crate::steam_discovery::{VdfObject, VdfReadError, read_vdf};
@@ -225,6 +231,7 @@ fn native_steam_roots(home_directory: &Path) -> Result<Vec<PathBuf>, SteamLaunch
         let canonical = fs::canonicalize(&candidate)
             .map_err(|_| SteamLaunchOptionsReason::SteamDataUnreadable)?;
         if !canonical.starts_with(&canonical_home)
+            || canonical.starts_with(canonical_home.join(".var/app"))
             || !fs::metadata(&canonical).is_ok_and(|metadata| metadata.is_dir())
         {
             return Err(SteamLaunchOptionsReason::SteamDataUnsafe);
@@ -311,6 +318,17 @@ fn account_has_exact_launch_options(
 }
 
 fn launch_options_value(document: &VdfObject, app_id: SteamAppId) -> Result<Option<&str>, ()> {
+    let Some(apps) = launch_apps(document)? else {
+        return Ok(None);
+    };
+    let key = app_id.get().to_string();
+    let Some(app) = apps.unique_exact_object(&key)? else {
+        return Ok(None);
+    };
+    app.unique_text("LaunchOptions")
+}
+
+fn launch_apps(document: &VdfObject) -> Result<Option<&VdfObject>, ()> {
     let Some(store) = document.unique_object("UserLocalConfigStore")? else {
         return Ok(None);
     };
@@ -323,14 +341,7 @@ fn launch_options_value(document: &VdfObject, app_id: SteamAppId) -> Result<Opti
     let Some(steam) = valve.unique_object("Steam")? else {
         return Ok(None);
     };
-    let Some(apps) = steam.unique_object("apps")? else {
-        return Ok(None);
-    };
-    let key = app_id.get().to_string();
-    let Some(app) = apps.unique_exact_object(&key)? else {
-        return Ok(None);
-    };
-    app.unique_text("LaunchOptions")
+    steam.unique_object("apps")
 }
 
 fn vdf_reason(error: VdfReadError) -> SteamLaunchOptionsReason {

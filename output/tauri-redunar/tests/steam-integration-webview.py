@@ -1,0 +1,94 @@
+"""Steam setup in the production frontend with isolated client responses."""
+import json
+from webview_fixture import WebviewFixture
+
+with WebviewFixture(__file__) as h:
+    h.add_script("""
+    bridge.idle=true; bridge.automaticUpdates=false;
+    bridge.catalog=structuredClone(games);
+    bridge.catalog[0].name='Elden Ring';
+    for (const [id,name,app] of [['3','Stardew Valley',413150],['4','Counter-Strike 2',730],['5','Cyberpunk 2077',1091500]]){
+     bridge.catalog.push({...games[0],id,name,steam_app_id:app});
+    }
+    bridge.steamState={running:true,pending:[{game:'5',app:1091500,enable:true}],saved:[[42,false],[413150,true],[730,null],[1091500,false]],error:null};
+    bridge.discovered=[{candidate_id:'steam:42',name:'Elden Ring',source:'Steam',source_id:42,importable:true,launch_executable:'/usr/bin/steam'},
+     {candidate_id:'steam:123',name:'New game',source:'Steam',source_id:123,importable:true,launch_executable:'/usr/bin/steam'}];
+    window.openManager=()=>{click('.library-more summary');click('.library-more [data-action=manage-steam]')};
+    window.edits=()=>bridge.calls.filter(c=>c.command==='change_steam_integration');
+    """)
+    h.view.load_uri(f'http://127.0.0.1:{h.server.server_port}/#library')
+    h.pump(650)
+    h.wait_for("q('.library-more')")
+    h.test('Library keeps management in the actions menu',"""
+        check(!q('#workspace .steam-setup-card'),'no permanent card');
+        click('.library-more summary');check(q('.library-more').open,'menu opens');
+    """,300)
+    h.snap('library-actions')
+    h.js("click('.library-more [data-action=manage-steam]')")
+    h.wait_for("q('#manage-steam')")
+    h.test('Bulk selection excludes custom and configured entries',"""
+        click('[data-all]');check(qa('[name=steamGame]:checked').length===1,'one eligible');
+        check(q('[name=steamGame]:checked').value==='1','selected profile');
+        check(q('[data-when=closed]').getAttribute('aria-pressed')==='true','default deferred');
+    """)
+    h.pump(300)
+    h.snap('manage-steam')
+    h.test('Changing operation clears the previous selection',"""
+        click('[data-mode=remove]');check(!q('[name=steamGame]:checked'),'cleared');
+        click('[data-all]');check(q('[name=steamGame]:checked').value==='3','only configured');
+        click('[data-mode=cancel]');click('[data-all]');
+        check(q('.steam-timing').hidden,'cancellation never restarts Steam');
+        click('#manage-steam [type=submit]');
+    """,250)
+    h.test('Cancellation uses the queued identity',"""
+        check(edits().length===1&&edits()[0].args.when==='cancel'&&edits()[0].args.changes[0].app===1091500,'pending change');
+        click('.game-more summary');click('[data-action=edit-launch]');
+        q('[name=workingDirectory]').value='/draft';click('#edit-launch-form .manage-saved');
+    """,300)
+    h.test('Individual setup targets the edited game',"""
+        check(q('[name=steamGame]:checked').value==='1','correct game');
+        click('[data-when=restart]');bridge.failSteamEdit=true;click('#manage-steam [type=submit]');
+    """,300)
+    h.test('A rejected restart preserves the form',"""
+        check(!q('#dialog-error').hidden&&q('#dialog').open,'error retained');
+        check(edits().at(-1).args.when==='restart','explicit restart');
+        bridge.failSteamEdit=false;click('#manage-steam [data-close]');
+    """,300)
+    h.test('Returning from Steam setup preserves unsaved launch fields',"""
+        check(q('#dialog').open&&q('[name=workingDirectory]').value==='/draft','draft retained');
+    """)
+    h.snap('launch-settings')
+    h.js("click('#edit-launch-form [data-close]');click('[data-action=scan-games]')")
+    h.wait_for("q('#discovery-form')")
+    h.pump(300)
+    h.snap('scan-results')
+    h.test('Rescanning provides management without reimport',"""
+        check(q('[value="steam:42"]').disabled,'existing game');
+        click('#discovery-form .manage-saved');
+    """,300)
+    h.js("click('#manage-steam [data-close]')")
+    h.pump(300)
+    h.test('Scan selection survives management and submits once',"""
+        check(q('[value="steam:123"]').checked,'new game retained');
+        bridge.steamState.saved.push([123,false]);bridge.setHandler('import_discovered_games',async()=>[...bridge.catalog,{...games[0],id:'6',steam_app_id:123}]);
+        click('#discovery-form [type=submit]');
+    """,400)
+    h.test('Only the newly imported native Steam game is queued',"""
+        check(edits().length===3&&edits().at(-1).args.when==='closed','one deferred change');
+        check(JSON.stringify(edits().at(-1).args.changes)==='[{"game":"6","app":123,"enable":true}]','both IDs');
+    """)
+    h.js("""
+        bridge.discovered=Array.from({length:65},(_,i)=>({candidate_id:'steam:'+(8000+i),name:'Example '+i,source:'Steam',source_id:8000+i,importable:true,launch_executable:'/usr/bin/steam'}));
+        click('[data-action=scan-games]');
+    """)
+    h.wait_for("q('#discovery-form')")
+    h.test('A large library respects the import limit and allows a different selection',"""
+        check(qa('[name=candidateId]:checked').length===64,'64 initially');
+        const last=q('[value="steam:8064"]');check(last.disabled,'blocked extra selection');
+        click('[value="steam:8000"]');check(!last.disabled,'another row available');
+        last.click();check(qa('[name=candidateId]:checked').length===64,'swapped selection');
+        click('[data-all]');check(q('#discovery-form [type=submit]').disabled,'clear selection');
+        click('[data-all]');check(qa('[name=candidateId]:checked').length===64,'select within bound');
+    """)
+    (h.artifacts/'steam-integration-checks.json').write_text(json.dumps(h.checks,indent=2)+'\n')
+    print(f'PASS: {len(h.checks)} Steam integration checks.')

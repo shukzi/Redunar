@@ -1560,7 +1560,7 @@ fn hex_digit(value: u8) -> Result<u8, GameCatalogError> {
     }
 }
 
-fn atomic_write(destination: &Path, contents: &[u8]) -> io::Result<()> {
+pub(crate) fn atomic_write(destination: &Path, contents: &[u8]) -> io::Result<()> {
     let directory = destination.parent().ok_or_else(|| {
         io::Error::new(
             io::ErrorKind::InvalidInput,

@@ -22,7 +22,7 @@ TESTS = ROOT/'output/tauri-redunar/tests'
 GROUPS = {
     'generic': ('capture-diagnostics', 'clip-rail-layout', 'clip-scrolling', 'game-profile', 'history-motion', 'interactions',
                 'layout', 'library-tabs', 'motion', 'overlay-metrics', 'overview-scroll', 'performance',
-                'refinements', 'replay-inventory', 'startup-inventory', 'thumbnail', 'toasts', 'trash-bin', 'workspace'),
+                'refinements', 'replay-inventory', 'startup-inventory', 'steam-integration', 'thumbnail', 'toasts', 'trash-bin', 'workspace'),
     'media': ('audio-controls', 'clip-naming', 'player-updates', 'replay'),
     'pointer': ('overview-wheel', 'regular-usage', 'ui-polish'),
 }

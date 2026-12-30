@@ -21,6 +21,7 @@ mod profiles;
 mod runtime;
 mod session_lifecycle;
 mod sessions;
+mod steam_setup;
 mod tray;
 mod tray_native;
 mod update_files;
@@ -244,6 +245,7 @@ fn main() {
     let app = tauri::Builder::default()
         .setup(move |app| {
             tray::setup(app)?;
+            app.manage(steam_setup::Worker::start()?);
             app.state::<hotkeys::ShortcutMonitor>()
                 .set_app_handle(app.handle().clone());
             if let Some(window) = app.get_webview_window("main") {
@@ -389,6 +391,8 @@ fn main() {
             catalog::update_game_launch,
             catalog::remove_game,
             catalog::steam_setup_status,
+            steam_setup::steam_integration_state,
+            steam_setup::change_steam_integration,
             catalog::save_game_profile,
             media::replay_clips,
             media::clip_playback_path,
@@ -421,6 +425,10 @@ fn main() {
         .expect("Could not open Redunar");
     app.run(|app, event| {
         if let tauri::RunEvent::ExitRequested { ref api, .. } = event {
+            let Ok(_guard) = steam_setup::access() else {
+                api.prevent_exit();
+                return;
+            };
             // Keep the app visible if session cleanup needs user attention.
             if let Err(error) = app.state::<sessions::Sessions>().end_for_exit() {
                 api.prevent_exit();
@@ -438,6 +446,7 @@ fn main() {
             }
         }
         if let tauri::RunEvent::Exit = event {
+            app.state::<steam_setup::Worker>().shutdown();
             app.state::<activation::Activation>().shutdown();
             tray::shutdown(app);
             app.state::<sessions::Sessions>().shutdown();
