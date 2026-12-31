@@ -45,6 +45,8 @@ pub use steam_launch_bridge::{
 };
 pub use steam_launch_options::{
     SteamLaunchOptionsDetector, SteamLaunchOptionsReason, SteamLaunchOptionsStatus,
+    edit_steam_options, preflight_steam_options, steam_config_key, steam_running,
+    steam_saved_options,
 };
 
 mod memory;

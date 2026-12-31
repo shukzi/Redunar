@@ -147,11 +147,8 @@ fn prepare_for_origin(
             match service.steam_bridge_setup_status(app_id) {
                 SteamBridgeSetupStatus::Available(setup)
                     if steam.is_some() || setup.configuration_status().is_configured() => {}
-                SteamBridgeSetupStatus::Available(setup) => {
-                    return Err(format!(
-                        "Steam launch options are missing or unconfirmed. Set this game's Steam Launch Options to: {}",
-                        setup.launch_options()
-                    ));
+                SteamBridgeSetupStatus::Available(_) => {
+                    return Err("Check Steam launch options in Edit launch settings. Keep any existing custom options.".into());
                 }
                 SteamBridgeSetupStatus::Unavailable(reason) => {
                     return Err(format!("Steam capture setup is unavailable: {reason}"));

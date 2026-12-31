@@ -157,9 +157,11 @@ with WebviewFixture(__file__) as harness:
         wait_for("q('#trim-export-form')")
         test('Direct compression opens without a menu or editor reflow', "check(compressionHeader.getBoundingClientRect().height===compressionHeight,'header stays fixed');click('#dialog [data-close]');bridge.steamSetup={available:true,configured:true,launch_options:'/usr/bin/redunar-steam-launch --app-id 42 -- %command%'};")
         route('library')
-        wait_for("q('.steam-configured-details')")
+        test('Game More closes when Edit launch settings opens', "const more=q('.game-more');more.querySelector('summary').click();check(more.querySelector(':scope>div').getAnimations().length,'floating Library content animates');click('[data-action=edit-launch]');check(!more.open&&!more.querySelector(':scope>div').getAnimations().length,'action cancels unfolding');check(q('#dialog').open&&q('#edit-launch-form .steam-setup-card'),'action opens Steam launch settings');")
+        wait_for("q('#edit-launch-form .steam-configured-details')")
         test('Steam options ease into the fold and reverse from the current height', """
-            window.steamDetails=q('.steam-configured-details');
+            check(!q('.game-more').open,'game menu stays closed');
+            window.steamDetails=q('#edit-launch-form .steam-configured-details');
             const summary=steamDetails.querySelector('summary');
             const height=()=>steamDetails.getBoundingClientRect().height;
             const start=height();
@@ -182,7 +184,7 @@ with WebviewFixture(__file__) as harness:
         pump(80)
         test('Expanded Steam controls remain intact and do not claim a launch', "check(steamDetails.open&&q('#steam-launch-options').readOnly,'read-only launch option');check(q('[data-copy-steam-options]'),'Copy stays available');check(!bridge.calls.some(c=>c.command==='launch_game'),'no game launched');")
         snap('motion-steam-open')
-        test('Library More closes without a late reopen when its action is selected', "const more=q('.game-more');more.querySelector('summary').click();check(more.querySelector(':scope>div').getAnimations().length,'floating Library content animates');click('[data-action=edit-launch]');check(!more.open&&!more.querySelector(':scope>div').getAnimations().length,'action cancels unfolding');check(q('#edit-launch-form'),'action opens its dialog');click('#dialog [data-close]');")
+        js("click('#edit-launch-form [data-close]')")
         route('global')
         window.resize(640,720)
         pump()
@@ -197,10 +199,13 @@ with WebviewFixture(__file__) as harness:
         route('overview')
         test('Reduced motion dropdowns release immediately', "const trigger=q('#save-duration').nextElementSibling;trigger.click();check(!q('.precision-select-menu').getAnimations().length,'no dropdown motion');key(trigger,'Escape');check(!q('[data-select-surface]'),'no retained surface');")
         route('library')
+        js("click('.game-more summary');click('[data-action=edit-launch]')")
+        wait_for("q('#edit-launch-form .steam-configured-details')")
         test('Reduced motion Steam options settle immediately', """
             const details=q('.steam-configured-details'),summary=details.querySelector('summary');
             summary.click();check(details.open&&!details.getAnimations().length,'opened');
             summary.click();check(!details.open&&!details.getAnimations().length,'closed');
+            click('#edit-launch-form [data-close]');
         """)
         test('Reduced motion dialogs retain opening focus and cancellation', "q('[data-action=add-game]').focus();click('[data-action=add-game]');check(q('#dialog').open&&!q('#dialog').getAnimations().length,'no dialog motion');check(document.activeElement===q('#dialog-title'),'neutral focus');click('#dialog [data-close]');check(document.activeElement===q('[data-action=add-game]'),'focus restored');check(bridge.errors.length===0,bridge.errors.join('; '));")
         route('replay')

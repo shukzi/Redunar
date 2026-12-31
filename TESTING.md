@@ -204,7 +204,7 @@ shortcuts, Global-only controls, microphone drafts, Save/Discard, and responsive
 layout against the built production frontend. It checks direct editing of inherited
 values, keyboard navigation in Switch game and the confirmation, discard and
 save paths for a profile reset. The `motion` suite
-checks Steam panel reversals and reduced motion.
+checks launch option expansion, reversal and reduced motion in launch settings.
 The `ui-polish` suite clicks and drags the game list scrollbar with private X
 input. The `workspace` suite compares the Steam banners and checks the launch
 option after a retry. Service tests separately cover
@@ -248,6 +248,11 @@ The report distinguishes a suite exit status from a terminating signal,
 a deadline and an interruption of the runner. An exit status of 143 alone
 does not identify the sender or prove that the suite received a signal.
 Native capture probes remain separate opt-in commands.
+
+The `steam-integration` suite checks the Library menu, per-game drafts,
+rescan, deferred setup, cancellation and restart failure with a simulated
+client. Rust fixtures exercise the saved queue and VDF transaction with
+private configuration files. These checks do not restart a real Steam client.
 
 Shared WebKit suites use an explicit `WebviewFixture` context. Imports start no
 window or server. Each context owns its artifacts, callback deadlines and

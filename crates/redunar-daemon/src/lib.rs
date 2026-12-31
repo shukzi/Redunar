@@ -51,6 +51,7 @@ mod replay_vulkan_video;
 mod service;
 mod session_history;
 mod session_statistics;
+pub mod steam_integration;
 pub use session_statistics::SessionFrameSummary;
 mod session_ownership;
 pub use crate::session_history::{SessionRecord, SessionTelemetrySample};

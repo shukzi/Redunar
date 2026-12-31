@@ -311,11 +311,11 @@ test('Replay storage usage uses human-readable units without the verbose safety 
  assert.doesNotMatch(source,/Saves stop when the filesystem safety reserve would be crossed/);
  assert.doesNotMatch(html,/Saves stop when the filesystem safety reserve would be crossed/);
 });
-test('Discovery hides Redunar entries and disables games already in the catalog',()=>{
- const source=readFileSync(new URL('../ui/app.js',import.meta.url),'utf8');
- assert.match(source,/alreadyImported/);
- assert.match(source,/Already in your library/);
- assert.match(source,/candidate\.importable&&!existing/);
+test('Discovery accepts only eligible new games for automatic setup',async()=>{
+ const {scanRows}=await import('../ui/steam-integration.mjs');
+ const steam={source:'Steam',source_id:1,launch_executable:'/usr/bin/steam',importable:true};
+ const rows=scanRows([steam,{...steam,source_id:2,importable:false},{...steam,source_id:3}], [{steam_app_id:1}]);
+ assert.deepEqual(rows.map(row=>row.disabled),[true,true,false]);
 });
 test('Runtime polling keeps display discovery on the slow path without Diagnostics',()=>{
  const source=readFileSync(new URL('../ui/app.js',import.meta.url),'utf8');

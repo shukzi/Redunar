@@ -167,7 +167,9 @@ pub(crate) struct Engine {
     pub capture: Option<Arc<CaptureSnapshot>>,
     pub message: Option<String>,
     pub history_revision: u64,
+    // An exit request can be vetoed. Only final teardown stops supervision.
     shutdown: bool,
+    stop_worker: bool,
     pub(crate) lifecycle: crate::session_lifecycle::Lifecycle,
 }
 
@@ -273,6 +275,7 @@ impl Sessions {
     }
 
     pub fn launch(&self, game_id: &str) -> Result<(), String> {
+        let _guard = crate::steam_setup::access()?;
         let mut engine = lock(&self.shared.engine);
         engine.ensure_idle()?;
         let id = GameId::new(game_id.parse().map_err(|_| "Invalid game identifier")?)
@@ -309,13 +312,8 @@ impl Sessions {
     }
 
     pub fn end_for_exit(&self) -> Result<(), String> {
-        let mut engine = lock(&self.shared.engine);
-        engine.shutdown = true;
-        let result = engine.finish();
-        if result.is_err() {
-            engine.shutdown = false;
-        }
-        result
+        let access = crate::steam_setup::access();
+        lock(&self.shared.engine).finish_for_exit(access)
     }
 
     pub fn shutdown(&self) {
@@ -326,7 +324,11 @@ impl Sessions {
         if let Some(mut steam) = lock(&self.steam).take() {
             steam.shutdown();
         }
-        lock(&self.shared.engine).shutdown = true;
+        {
+            let mut engine = lock(&self.shared.engine);
+            engine.shutdown = true;
+            engine.stop_worker = true;
+        }
         self.shared.wake.notify_one();
         if let Some(worker) = lock(&self.worker).take() {
             let _ = worker.join();
@@ -343,7 +345,7 @@ fn start_worker(
         .spawn(move || {
             let mut engine = lock(&work.engine);
             loop {
-                if engine.shutdown {
+                if engine.stop_worker {
                     break;
                 }
                 if engine.active.is_some() {
@@ -399,8 +401,23 @@ impl Engine {
             message: None,
             history_revision: 0,
             shutdown: false,
+            stop_worker: false,
             lifecycle: crate::session_lifecycle::Lifecycle::default(),
         }
+    }
+
+    fn finish_for_exit(
+        &mut self,
+        access: Result<std::sync::MutexGuard<'_, ()>, String>,
+    ) -> Result<(), String> {
+        // Both background exit and update restart may have claimed shutdown
+        // before the desktop delivers its exit event. Any veto releases it.
+        self.shutdown = true;
+        let result = access.and_then(|_guard| self.finish());
+        if result.is_err() {
+            self.shutdown = false;
+        }
+        result
     }
 
     fn claim_update_restart(&mut self) -> Result<(), String> {
@@ -482,6 +499,7 @@ impl Engine {
         Ok(())
     }
     fn attach_steam(&mut self, app: redunar_daemon::SteamAppId, pid: u32) -> Result<(), String> {
+        let _guard = crate::steam_setup::access()?;
         self.ensure_idle()?;
         let identity = redunar_daemon::ProcessIdentity::capture(Path::new("/proc"), pid)
             .map_err(|_| "Steam launch process is no longer available")?;

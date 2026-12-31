@@ -276,40 +276,9 @@ impl CaptureSessionConfig {
     /// Steam Launch Options snippet. This reads package metadata only.
     #[must_use]
     pub fn steam_bridge_setup_status(&self, app_id: SteamAppId) -> SteamBridgeSetupStatus {
-        if !self.layer_library.is_file() {
-            return SteamBridgeSetupStatus::Unavailable(
-                "Redunar's Vulkan capture layer is unavailable".to_owned(),
-            );
-        }
-        let Some(directory) = self.layer_library.parent() else {
-            return SteamBridgeSetupStatus::Unavailable(
-                "Redunar's capture runtime has no executable directory".to_owned(),
-            );
-        };
-        let wrapper = directory.join(STEAM_LAUNCH_WRAPPER_FILE);
-        let metadata = match fs::symlink_metadata(&wrapper) {
-            Ok(metadata)
-                if metadata.is_file()
-                    && !metadata.file_type().is_symlink()
-                    && metadata.permissions().mode() & 0o111 != 0 =>
-            {
-                metadata
-            }
-            Ok(_) => {
-                return SteamBridgeSetupStatus::Unavailable(
-                    "The Redunar Steam launch wrapper is not a regular executable file".to_owned(),
-                );
-            }
-            Err(error) => {
-                return SteamBridgeSetupStatus::Unavailable(format!(
-                    "The Redunar Steam launch wrapper is unavailable: {error}"
-                ));
-            }
-        };
-        debug_assert!(metadata.is_file());
-        let launch_options = match steam_launch_options(&wrapper, app_id) {
-            Ok(launch_options) => launch_options,
-            Err(reason) => return SteamBridgeSetupStatus::Unavailable(reason.to_owned()),
+        let launch_options = match self.wrapper_options(app_id) {
+            Ok(options) => options,
+            Err(error) => return SteamBridgeSetupStatus::Unavailable(error),
         };
         let configuration_status = env::var_os("HOME").map_or_else(
             || {
@@ -324,6 +293,37 @@ impl CaptureSessionConfig {
             launch_options,
             configuration_status,
         })
+    }
+
+    pub(crate) fn wrapper_options(&self, app_id: SteamAppId) -> Result<String, String> {
+        if !self.layer_library.is_file() {
+            return Err("Redunar's Vulkan capture layer is unavailable".to_owned());
+        }
+        let Some(directory) = self.layer_library.parent() else {
+            return Err("Redunar's capture runtime has no executable directory".to_owned());
+        };
+        let wrapper = directory.join(STEAM_LAUNCH_WRAPPER_FILE);
+        let metadata = match fs::symlink_metadata(&wrapper) {
+            Ok(metadata)
+                if metadata.is_file()
+                    && !metadata.file_type().is_symlink()
+                    && metadata.permissions().mode() & 0o111 != 0 =>
+            {
+                metadata
+            }
+            Ok(_) => {
+                return Err(
+                    "The Redunar Steam launch wrapper is not a regular executable file".to_owned(),
+                );
+            }
+            Err(error) => {
+                return Err(format!(
+                    "The Redunar Steam launch wrapper is unavailable: {error}"
+                ));
+            }
+        };
+        debug_assert!(metadata.is_file());
+        steam_launch_options(&wrapper, app_id).map_err(str::to_owned)
     }
 }
 
