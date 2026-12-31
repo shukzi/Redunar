@@ -234,7 +234,10 @@ through launch settings for manual review.
 Keep **Manage Steam integration** in the Library actions menu. Also offer it
 from **More → Edit launch settings**
 for one game. Preserve the underlying form when returning from management.
-Show saved setup, removal and pending changes separately. Custom launch
+Show the action switcher only when multiple actions apply. Offer setup for
+unconfigured games, removal for configured games and cancellation for queued
+changes. Removing integration keeps the game and its settings in the Library.
+In both dialogs, show Select all for multiple eligible games without a selection count. Custom launch
 options require manual review. Keep the exact copyable command and retry
 in launch settings. A saved command does not establish capture readiness.
 

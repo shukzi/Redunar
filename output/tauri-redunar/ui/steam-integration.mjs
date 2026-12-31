@@ -33,7 +33,7 @@ function list(rows,state,scan){
   names.add(row.name);
  }
  return `<div class="steam-list">
- <label class="discovery-row select-games"><input type="checkbox" data-all>Select all <small aria-live="polite"></small></label>
+ <label class="discovery-row select-games"><input type="checkbox" data-all>Select all</label>
  <div class="discovery-list">${rows.map((r,i)=>`<label class="discovery-row ${r.disabled?'unavailable':''}">
  <input type="checkbox" name="${scan?'candidateId':'steamGame'}" data-index="${i}" value="${escape(r.value)}" ${r.disabled?'disabled':scan?'checked':''}>
  <strong>${escape(r.name)}${(r.steamId??r.app)&&duplicates.has(r.name)?' · Steam ID '+escape(r.steamId??r.app):''}</strong><small>${escape(r.note)}</small></label>`).join('')||'<p class="empty">No installed games were found.</p>'}</div>
@@ -62,7 +62,7 @@ function bind(form,rows,state,scan,limit=512){
    all.checked=n>0;all.indeterminate=false;
    for(const box of boxes)box.disabled=n>=limit&&!box.checked;
   }
-  form.querySelector('.select-games small').textContent=n+' of '+boxes.length+' selected'+(boxes.length>limit?' · Limit '+limit:'');
+  all.parentElement.hidden=boxes.length<2&&limit>0;
   const steam=selected.some(r=>r.app);
   choices.hidden=!steam||(!scan&&form.dataset.operation==='cancel');
   for(const button of buttons)button.setAttribute('aria-pressed',String(button.dataset.when===when));
@@ -128,8 +128,10 @@ export function manageSteam(games,state,modal,submit,only=null){
  const pending=state.pending.filter(c=>!only||c.game===only);
  const free=eligible.filter(g=>!pending.some(c=>c.game===g.id));
  const saved=new Map(state.saved);
- const modes=[['enable','Set up'],['remove','Remove'],['cancel','Pending ('+pending.length+')']];
- const initial=!free.length&&pending.length?'cancel':free.length&&free.every(g=>saved.get(g.steam_app_id)===true)?'remove':'enable';
+ const modes=[];
+ if(free.some(g=>saved.get(g.steam_app_id)===false))modes.push(['enable','Set up']);
+ if(free.some(g=>saved.get(g.steam_app_id)===true))modes.push(['remove','Remove']);
+ if(pending.length)modes.push(['cancel','Pending changes']);
  function open(operation){
   const cancelling=operation==='cancel';
   const rows=cancelling?pending.map(c=>({name:games.find(g=>g.id===c.game)?.name||'Game no longer in library',app:c.app,value:c.game,enable:c.enable,note:c.enable?'Setup pending':'Removal pending'})):
@@ -139,7 +141,8 @@ export function manageSteam(games,state,modal,submit,only=null){
     return {name:g.name,value:g.id,app:g.steam_app_id,enable,note,disabled:current!==(enable?false:true)};
    });
   modal(only?'Steam integration':'Manage Steam integration',`<form id="manage-steam" data-operation="${operation}">
-   <div class="steam-modes">${modes.map(([mode,label])=>`<button type="button" class="button" data-mode="${mode}" aria-pressed="${operation===mode}">${label}</button>`).join('')}</div>
+   ${modes.length>1?`<div class="steam-modes">${modes.map(([mode,label])=>`<button type="button" class="button" data-mode="${mode}" aria-pressed="${operation===mode}">${label}</button>`).join('')}</div>`:''}
+   ${operation==='remove'?'<p class="small-note">Removing integration clears Redunar’s Steam launch options. Games and settings stay in your library.</p>':''}
    ${state.error?`<p role="alert">${escape(state.error)}</p>`:''}
    ${rows.length?list(rows,state,false):`<p class="empty">${cancelling?'No pending changes.':'No native Steam games available.'}</p>`}
    ${rows.length?actions('Apply'):'<div class="dialog-actions"><button type="button" class="button" data-close>Done</button></div>'}</form>`);
@@ -154,5 +157,5 @@ export function manageSteam(games,state,modal,submit,only=null){
    if(selected.length)submit(form,selected.map(r=>({game:r.value,app:r.app,enable:r.enable})),cancelling?'cancel':when);
   };
  }
- open(initial);
+ open(modes[0]?.[0]??'enable');
 }

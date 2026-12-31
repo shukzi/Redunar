@@ -18,6 +18,13 @@
   padding: 0;
 }
 #dialog:has(.clip-export-options, .clip-export-running) { width: 440px; }
+/* Keep the launch fields in place as Steam status loads and options unfold. */
+#dialog:has(#edit-launch-form .steam-setup-card) {
+  --launch-top: max(24px, 50dvh - 400px);
+  margin-block-start: var(--launch-top);
+  max-height: calc(100dvh - var(--launch-top) - 24px);
+  scrollbar-gutter: stable;
+}
 #dialog::backdrop { background: #0009; backdrop-filter: blur(5px); }
 #dialog .dialog-head,
 #dialog:has(.clip-export-options, .clip-export-running) .dialog-head {

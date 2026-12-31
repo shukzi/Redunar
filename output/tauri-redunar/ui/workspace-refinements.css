@@ -78,7 +78,7 @@ html[data-sidebar=collapsed] .sidebar .settings-link .sidebar-update-badge { dis
 .steam-checking,.steam-configured-details>summary { display:flex; align-items:center; gap:14px; padding:16px; cursor:pointer; list-style:none; border-radius:9px; }
 .steam-checking { cursor:default; }
 .steam-configured-details>summary::-webkit-details-marker { display:none; }
-.steam-configured-details>summary:hover { background:#ffffff04; }
+.steam-configured-row:has(summary:hover) { border-color:#505050; background:#1c1c1c; }
 .steam-configured-details>summary:focus-visible { outline:2px solid var(--red); outline-offset:3px; }
 .steam-configured-check { display:grid; place-items:center; width:36px; height:36px; background:#212924; color:#a5ccb7; border-radius:10px; flex:none; }
 .steam-configured-check svg { width:23px; height:23px; }

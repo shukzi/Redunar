@@ -45,7 +45,7 @@ with WebviewFixture(__file__) as h:
     h.js("click('.library-more [data-action=manage-steam]')")
     h.wait_for("q('#manage-steam')")
     h.test('Bulk selection excludes custom and configured entries',"""
-        click('[data-all]');check(qa('[name=steamGame]:checked').length===1,'one eligible');
+        click('[name=steamGame]:enabled');check(qa('[name=steamGame]:checked').length===1,'one eligible');
         check(q('[name=steamGame]:checked').value==='1','selected profile');
         check(q('[data-when=closed]').getAttribute('aria-pressed')==='true','default deferred');
     """)
@@ -53,8 +53,8 @@ with WebviewFixture(__file__) as h:
     h.snap('manage-steam')
     h.test('Changing operation clears the previous selection',"""
         click('[data-mode=remove]');check(!q('[name=steamGame]:checked'),'cleared');
-        click('[data-all]');check(q('[name=steamGame]:checked').value==='3','only configured');
-        click('[data-mode=cancel]');click('[data-all]');
+        click('[name=steamGame]:enabled');check(q('[name=steamGame]:checked').value==='3','only configured');
+        click('[data-mode=cancel]');click('[name=steamGame]');
         check(q('.steam-timing').hidden,'cancellation never restarts Steam');
         click('#manage-steam [type=submit]');
     """,250)
@@ -76,7 +76,26 @@ with WebviewFixture(__file__) as h:
         check(q('#dialog').open&&q('[name=workingDirectory]').value==='/draft','draft retained');
     """)
     h.snap('launch-settings')
-    h.js("click('#edit-launch-form [data-close]');click('[data-action=scan-games]')")
+    h.js("window.fieldTop=q('[name=workingDirectory]').getBoundingClientRect().top;click('.steam-configured-details summary')")
+    h.pump(350)
+    h.test('Expanding Steam options keeps launch fields in place',"""
+        check(q('.steam-configured-details').open,'options expanded');
+        check(q('[name=workingDirectory]').getBoundingClientRect().top===fieldTop,'stable fields');
+        click('#edit-launch-form [data-close]');
+        bridge.steamState.pending=[];
+        bridge.steamState.saved=bridge.steamState.saved.map(([app])=>[app,true]);
+        openManager();
+    """,300)
+    h.wait_for("q('#manage-steam')")
+    h.test('Configured games only offer removal',"""
+        check(!q('.steam-modes')&&q('#manage-steam').dataset.operation==='remove','only removal');
+        check(q('.select-games').textContent.trim()==='Select all','no selection counter');
+        click('[data-all]');
+        check(q('[data-when=closed]').getAttribute('aria-pressed')==='true','remove when Steam closes');
+    """)
+    h.snap('configured-games')
+    h.js("click('#manage-steam [data-close]');bridge.steamState.saved=[[42,false]]")
+    h.js("click('[data-action=scan-games]')")
     h.wait_for("q('#discovery-form')")
     h.pump(300)
     h.snap('scan-results')
@@ -107,6 +126,13 @@ with WebviewFixture(__file__) as h:
         click('[data-all]');check(q('#discovery-form [type=submit]').disabled,'clear selection');
         click('[data-all]');check(qa('[name=candidateId]:checked').length===64,'select within bound');
     """)
+    h.js("click('#discovery-form [data-close]');bridge.discovered=[bridge.discovered[0]];bridge.discovered[0].source_id=42;click('[data-action=scan-games]')")
+    h.wait_for("q('#discovery-form')")
+    h.test('A scan with no eligible games hides bulk controls',"""
+        check(!q('.select-games').getClientRects().length,'no bulk selection');
+        check(q('#discovery-form [type=submit]').disabled,'cannot add duplicates');
+    """)
+    h.snap('already-saved')
     h.test('Flatpak games do not offer the native launch command',"""
         click('#discovery-form [data-close]');pickGame('7');
         click('.game-more summary');click('[data-action=edit-launch]');

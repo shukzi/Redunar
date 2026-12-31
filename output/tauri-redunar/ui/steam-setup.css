@@ -23,8 +23,8 @@
 #dialog .steam-list .discovery-row {display:flex;align-items:center;gap:11px;padding:11px 12px;border:0;border-radius:0;background:#151515;color:var(--text);font-size:12px}
 #dialog .steam-list .discovery-row+.discovery-row {border-top:1px solid #303030}
 #dialog .steam-list .discovery-list .discovery-row:has(:checked) {background:#211516}
-#dialog .steam-list .discovery-row:hover:not(.unavailable) {background:#292426}
-#dialog .steam-list .select-games {background:transparent;padding:0 13px 12px}
+#dialog .steam-list .discovery-list .discovery-row:hover:not(.unavailable) {background:#292426}
+#dialog .steam-list .select-games {background:transparent;width:fit-content;padding:0 13px;margin-bottom:12px}
 #dialog .steam-list small {margin-left:auto;font-size:11px;color:var(--muted);text-align:right}
 #dialog .steam-list strong {font-weight:500;overflow-wrap:anywhere}
 #dialog .steam-timing {margin-top:18px;font-size:13px}
@@ -36,6 +36,7 @@
 #dialog #discovery-form [data-when]::after {content:'✓';margin-left:8px;visibility:hidden}
 #dialog #discovery-form [data-when][aria-pressed=true]::after {visibility:visible}
 #dialog :is(.steam-timing>div,.steam-modes) {display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+#dialog #manage-steam > .small-note {margin:0 0 14px;line-height:1.5}
 #dialog .steam-modes {margin:0 0 18px}
 #dialog :is(.steam-timing,.steam-modes) button {flex:1 1 auto;padding:8px 10px;min-height:36px;font-size:12px}
 #dialog :is(.steam-timing,.steam-modes) [aria-pressed=true] {background:#291619;border-color:#a13943;color:#ffadb2}
