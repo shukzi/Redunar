@@ -145,6 +145,14 @@ const nativeHandlers={
 'set_replay_overlay_behavior':async(args)=>{
  if(true){bridge.outsideClick=args.closeOnOutsideClick;return {...replayPreferencesFixture(),overlay_shortcut:values.shortcuts.overlay||''};}
 },
+'steam_integration_state':async()=>structuredClone(bridge.steamState||{running:true,pending:[],saved:[[42,false]],error:null}),
+'change_steam_integration':async({changes,when})=>{
+ if(bridge.failSteamEdit)throw Error('Existing launch options were preserved.');
+ bridge.steamState??={running:true,pending:[],saved:[[42,false]],error:null};
+ if(when==='closed')bridge.steamState.pending.push(...changes);
+ if(when==='cancel')bridge.steamState.pending=bridge.steamState.pending.filter(p=>!changes.some(c=>c.game===p.game));
+ return when==='closed';
+},
 'steam_setup_status':async(args)=>{
  if(true){if(bridge.failSteamSetup)throw Error('Fixture Steam setup unavailable');return bridge.steamSetup||{available:true,configured:false,app_id:42,configuration_state:'not-configured',status:'Not configured',launch_options:'/usr/bin/redunar-steam-launch --app-id 42 -- %command%'};}
 },

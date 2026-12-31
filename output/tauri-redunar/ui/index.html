@@ -27,5 +27,9 @@
   <div class="app-shell"><main id="workspace" tabindex="-1"></main></div>
   </div>
   <div id="toast" class="toast-viewport" role="region" aria-label="Notifications" hidden></div>
-  <dialog id="dialog"><div class="dialog-head"><h2 id="dialog-title"></h2></div><p id="dialog-error" class="dialog-error" role="alert" tabindex="-1" hidden></p><div id="dialog-body"></div></dialog>
+  <dialog id="dialog" aria-labelledby="dialog-title">
+    <div class="dialog-head"></div>
+    <p id="dialog-error" class="dialog-error" role="alert" tabindex="-1" hidden></p>
+    <div id="dialog-body"></div>
+  </dialog>
 </body></html>

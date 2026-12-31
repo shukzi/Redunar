@@ -23,6 +23,8 @@ fn completion_claims_exit_once_and_rejects_new_launches() {
     assert!(f.engine.prepare_background_exit(generation).unwrap());
     assert!(!f.engine.prepare_background_exit(generation).unwrap());
     assert!(f.engine.ensure_idle().is_err());
+    assert!(f.engine.finish_for_exit(Err("Steam busy".into())).is_err());
+    f.engine.ensure_idle().unwrap();
     f.engine.tick(&MonitorSnapshot::default());
     assert!(f.engine.lifecycle.pending.is_none());
 }
@@ -147,4 +149,40 @@ fn native_worker_notifies_without_ui_polling_and_outside_ownership_locks() {
         }
     );
     assert!(receiver.try_recv().is_err());
+}
+
+#[test]
+fn supervisor_survives_a_vetoed_exit() {
+    let (f, _) = completed_fixture();
+    let mut engine = Engine::new(f.engine.service.clone());
+    engine.claim_update_restart().unwrap();
+    engine.lifecycle.started();
+    engine.lifecycle.finished();
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let shared = Arc::new(Shared {
+        engine: Mutex::new(engine),
+        wake: Condvar::new(),
+        lifecycle_handler: Mutex::new(Some(Arc::new(move |event| {
+            sender.send(event).unwrap();
+        }))),
+    });
+    let worker = start_worker(shared.clone(), || Arc::new(MonitorSnapshot::default())).unwrap();
+    let sessions = Sessions {
+        shared: shared.clone(),
+        worker: Mutex::new(Some(worker)),
+        steam: Mutex::new(None),
+    };
+    // Observe the worker during the claim, then again after the exit veto.
+    let first = receiver.recv_timeout(Duration::from_secs(3));
+    {
+        let mut engine = lock(&shared.engine);
+        assert!(engine.finish_for_exit(Err("Steam busy".into())).is_err());
+        engine.ensure_idle().unwrap();
+        engine.lifecycle.started();
+        engine.lifecycle.finished();
+    }
+    shared.wake.notify_one();
+    let second = receiver.recv_timeout(Duration::from_secs(3));
+    sessions.shutdown();
+    assert_ne!(first.unwrap().generation, second.unwrap().generation);
 }

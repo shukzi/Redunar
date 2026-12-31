@@ -52,6 +52,7 @@ pub struct CatalogGame {
     arguments: Vec<String>,
     working_directory: Option<String>,
     steam_app_id: Option<u32>,
+    native_steam: bool,
     overrides: HashMap<String, serde_json::Value>,
     revision: String,
     launch_revision: String,
@@ -138,6 +139,7 @@ pub fn discover_games() -> Result<Vec<DiscoveredGameDto>, String> {
 
 #[tauri::command]
 pub fn import_discovered_games(candidate_ids: Vec<String>) -> Result<Vec<CatalogGame>, String> {
+    let _guard = crate::steam_setup::access()?;
     crate::backend::ensure_write_access()?;
     if candidate_ids.is_empty() {
         return Err("Select at least one discovered game to import".into());
@@ -267,6 +269,9 @@ pub fn catalog_games() -> Result<Vec<CatalogGame>, String> {
                 .working_directory
                 .as_ref()
                 .map(|path| path.to_string_lossy().into_owned()),
+            native_steam: redunar_daemon::steam_integration::native_launcher(
+                &game.launch.executable,
+            ),
             steam_app_id: game.match_rules.iter().find_map(|rule| match rule {
                 GameMatchRule::SteamAppId(app_id) => Some(*app_id),
                 _ => None,
@@ -512,6 +517,17 @@ pub fn add_game(name: String, executable: String) -> Result<AddedGame, String> {
     })
 }
 
+fn check_pending(id: GameId) -> Result<(), String> {
+    if crate::backend::service()
+        .steam_queue()?
+        .pending()
+        .any(|(game, _, _)| game == id.get())
+    {
+        return Err("Cancel the pending Steam change before editing or removing this game.".into());
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub fn update_game_launch(
     game_id: String,
@@ -520,6 +536,7 @@ pub fn update_game_launch(
     working_directory: Option<String>,
     expected_revision: String,
 ) -> Result<Vec<CatalogGame>, String> {
+    let _guard = crate::steam_setup::access()?;
     crate::backend::ensure_write_access()?;
     let id = GameId::new(game_id.parse().map_err(|_| "Invalid game identifier")?)
         .map_err(|e| e.to_string())?;
@@ -535,6 +552,9 @@ pub fn update_game_launch(
         .into_iter()
         .find(|game| game.id == id)
         .ok_or("The game no longer exists")?;
+    if crate::installation::steam_id(&current).is_some() {
+        check_pending(id)?;
+    }
     if format!("{:?}", current.launch) != expected_revision {
         return Err("Launch settings changed elsewhere. Reload the library before saving.".into());
     }
@@ -552,6 +572,7 @@ pub fn update_game_launch(
 
 #[tauri::command]
 pub fn remove_game(game_id: String) -> Result<Vec<CatalogGame>, String> {
+    let _guard = crate::steam_setup::access()?;
     crate::backend::ensure_write_access()?;
     let id = GameId::new(game_id.parse().map_err(|_| "Invalid game identifier")?)
         .map_err(|e| e.to_string())?;
@@ -562,6 +583,9 @@ pub fn remove_game(game_id: String) -> Result<Vec<CatalogGame>, String> {
         .iter()
         .find(|game| game.id == id)
         .and_then(crate::installation::steam_id);
+    if app_id.is_some() {
+        check_pending(id)?;
+    }
     crate::backend::service()
         .remove_game(id)
         .map_err(|e| e.to_string())?;
@@ -595,6 +619,16 @@ pub fn steam_setup_status(game_id: String) -> Result<SteamSetupDto, String> {
             launch_options: None,
         });
     };
+    if !redunar_daemon::steam_integration::native_launcher(&game.launch.executable) {
+        return Ok(SteamSetupDto {
+            app_id: Some(app_id),
+            available: false,
+            configured: false,
+            configuration_state: "unavailable".into(),
+            status: "Steam launch options require the native Steam client.".into(),
+            launch_options: None,
+        });
+    }
     let steam_id = redunar_daemon::SteamAppId::new(app_id).ok_or("Invalid Steam app identifier")?;
     match crate::backend::service().steam_bridge_setup_status(steam_id) {
         redunar_daemon::SteamBridgeSetupStatus::Available(setup) => Ok(SteamSetupDto {

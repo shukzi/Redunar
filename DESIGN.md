@@ -107,14 +107,12 @@ containment, and restore focus to the invoking control. Pointer interaction
 must not leave a false focus outline. Keyboard operation remains available for
 every control.
 
-Dialogs use the shared graphite surface, an icon-led heading, and a separated
-action footer. The standard dialog keeps its 540px width and 28px inset; the
-compact file form uses a 460px width and 24px inset. Each footer uses its shell's
-padding so short dialogs have no scrollbars. Long content wraps and scrolls
-vertically within the bounded dialog. Component styles defer to this shared
-shell and footer. The footer gives secondary dismissal actions less emphasis
-and uses Redunar red for the primary action. Discovery and settings forms
-reuse this shell. Clip copies use a 440px version
+Dialogs use a graphite header with a title and close button, a content area
+and a full-width action bar. A divider separates each action. Put Cancel on
+the left and the primary action on the right, with a dark red background and
+a light red label. Use the same bar for single actions and three-way choices.
+Standard dialogs are 560px wide with a 22px content inset. Compact confirmations
+use 460px. Long content wraps and scrolls inside the dialog. Clip copies use 440px
 with the same heading and action footer, a shared filename/format row, and a
 size field beside its label. A range switch appears only when both the entire
 clip and a selection are available. Compression retains its original bounds,
@@ -219,13 +217,26 @@ after uninstall. Use neutral fallbacks for missing artwork.
 A failed Library refresh keeps the last catalog, selected game and drafts. Show
 the error beside the retained content and keep Refresh library available.
 
-For Steam games, show whether Redunar found the launch option. Keep the found
-and missing banners the same height. Explain that adding the missing option
-lets the player show in-game metrics. Expand Launch options to see the exact
-command and copy it. When Steam is running and the saved option does not
-confirm setup, prompt the player to check it. Other ambiguous and failed
-checks retain an explanation and Check again. Setup confirmation does not
-imply capture readiness.
+**Scan installed games** opens **Add games to library**. Select all applies
+to eligible new entries. Limit each import to 64 games and the remaining
+space in the 256-game catalog. Show saved games without importing them again.
+For native Steam games, ask **Restart Steam to apply launch options?** or,
+when Steam is closed, **Set up Steam launch options?** Default to **No**,
+which adds the games without scheduling setup. Make any restart explicit in
+the action bar. In **Manage Steam integration**, offer **Restart Steam now**
+and **When Steam closes** (the default while Steam runs).
+
+Show a dot on **More** and offer **Steam launch options** only for a native
+Steam game with an empty saved field and no pending change. Hide both when
+setup is confirmed, custom, pending or unknown. Keep the command available
+through launch settings for manual review.
+
+Keep **Manage Steam integration** in the Library actions menu. Also offer it
+from **More → Edit launch settings**
+for one game. Preserve the underlying form when returning from management.
+Show saved setup, removal and pending changes separately. Custom launch
+options require manual review. Keep the exact copyable command and retry
+in launch settings. A saved command does not establish capture readiness.
 
 Automatic startup may keep Redunar hidden in the tray. Opening Redunar removes
 the temporary icon without changing Close to tray. If Close to tray is off, an

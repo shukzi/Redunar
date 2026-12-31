@@ -61,9 +61,20 @@ Both choices keep saved replays and their folder.
 For a native Steam game:
 
 1. Open Redunar and scan for installed games in Library.
-2. Copy its Launch Options from **Play from Steam**.
-3. Paste them into Steam’s **Properties → General → Launch Options**.
-4. Launch the game from Steam or through Redunar.
+2. Select your games. Choose **Yes** to set up launch options and restart
+   Steam if it’s running. Choose **No** to add games without setting up Steam.
+3. After setup, launch the game from Steam or Redunar.
+
+Use **Library → ••• → Manage Steam integration** to set up more games, remove
+integration or cancel pending changes. Choose **When Steam closes** to defer
+setup without restarting Steam. If Redunar is closed when Steam exits,
+open Redunar while Steam is closed to apply pending changes.
+
+Automatic setup requires one native Steam account and leaves custom Launch
+Options alone. If the saved field is empty, the dot on **More** points to
+**Steam launch options**, where you can copy the command. You can also open **More → Edit launch settings** and
+expand **Launch options**. Review any existing command in Steam under
+**Properties → General → Launch Options** before pasting the Redunar command.
 
 Replay and metrics depend on your GPU, game, and driver.
 Flatpak Steam capture is currently unsupported.

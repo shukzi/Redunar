@@ -501,6 +501,7 @@ with tempfile.TemporaryDirectory(prefix="redunar-replay-ui-") as temporary:
         pump(150)
         js("bridge.failExport=false;bridge.holdExport=true;document.querySelector('#trim-export-form').requestSubmit();bridge.releaseOldStatus({active:true,progress:99})")
         pump(100)
+        js("check(document.querySelector('#dialog .dialog-close').disabled,'header cannot dismiss a running export')")
         js("(()=>{const working=document.querySelector('[data-export-working]');check(working.disabled&&working.getAttribute('aria-busy')==='true','busy button prevents another export');check(document.querySelector('#dialog-title').textContent==='Compressing clip','retry replaces the failure heading while working');check(working.querySelector('.clip-export-spinner[data-lucide=loader-circle]')&&!working.querySelector('[data-lucide=check]'),'Lucide loader without a success mark');check(document.querySelector('.clip-export-progress span').textContent==='Exporting','shared progress label');check(document.querySelector('.clip-export-source strong').textContent==='clip-18.mp4','progress keeps source filename');})()")
         js("check(document.querySelector('#clip-export-progress').value!==99,'stale status cannot repaint a later export');check(document.querySelector('#clip-export-output').textContent==='Analysing clip','analysis has no misleading file size');check(document.querySelector('.clip-export-original').textContent==='Original · 80.00 MB','original size retained during encoding');bridge.exportPhase='encoding';bridge.exportBytes=1234567;")
         pump(350)
@@ -560,6 +561,12 @@ with tempfile.TemporaryDirectory(prefix="redunar-replay-ui-") as temporary:
         pump(150)
         js("bridge.saving=false;bridge.exportPhase='analysing';bridge.holdExport=false;document.querySelector('#trim-export-form').requestSubmit()")
         pump(350)
+        js("""(()=>{
+         const bar=document.querySelector('#dialog .dialog-actions');
+         const actions=bar.querySelectorAll('button');
+         check(actions.length===3&&[...actions].every(button=>Math.abs(button.getBoundingClientRect().width-bar.clientWidth/3)<1),'three equal completion actions');
+         check(!document.querySelector('#dialog .dialog-close').disabled,'header dismissal restored after export');
+        })()""")
         js("check(document.querySelector('#dialog-title').textContent==='Clip compressed','legacy compression completion heading');check(document.querySelector('[data-action=show-export-folder]')&&document.querySelector('[data-action=open-exported-clip]'),'compression completion actions');document.querySelector('#dialog [data-close]').click()")
         # Exercise actual decoded display dimensions, including a landscape
         # thumbnail on non-landscape recordings, rather than mocking videoWidth.

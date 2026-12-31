@@ -110,6 +110,22 @@ Installed-game import reads bounded Steam manifests and supported native XDG
 entries. It is read-only until a user imports a candidate. Running helper
 processes are not import entries. Ambiguous identity remains unresolved.
 
+Steam integration runs separately from import. The native host accepts game
+and app IDs, an enable flag and a timing choice. The service rechecks catalog
+identity and derives each command from the packaged wrapper. A private
+`steam-pending` file binds deferred edits to the account, game and app IDs.
+The host checks for exit only while work is pending and rechecks on startup.
+Failed batches stay available for cancellation. Restart requests use the native
+client's graceful shutdown command and time out without killing processes.
+
+The platform adapter requires one native account. It checks the saved VDF
+before shutdown and again before committing, preserves unrelated bytes,
+backs up the previous file as `.redunar-localconfig.bak` beside it and
+verifies the replacement. Removal requires the exact Redunar command.
+An unresolved `.redunar-localconfig.pending` blocks writes so the displaced
+configuration remains available for recovery. A successful import survives
+a failed Steam update.
+
 Shortcut saves check the expected bindings under the preferences lock.
 The helper and service share the key parser in
 `crates/redunar-core/src/shortcut.rs`.
