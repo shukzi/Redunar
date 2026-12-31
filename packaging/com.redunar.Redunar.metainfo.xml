@@ -31,8 +31,7 @@
       <description>
         <ul>
           <li>Manage Steam integration from the Library. With one native Steam account, you can apply changes when Steam closes. Redunar leaves custom launch options untouched.</li>
-          <li>Choose MKV or MP4 and the clip length in the redesigned Instant Replay menu in OpenGL and Vulkan games.</li>
-          <li>See the clip duration and file size in the in-game save confirmation when available.</li>
+          <li>Redesign the in-game Instant Replay menu and the “Replay saved” notification. The notification shows clip duration and file size when available.</li>
         </ul>
       </description>
     </release>
