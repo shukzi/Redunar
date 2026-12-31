@@ -355,16 +355,20 @@ fn restart_client(edit: impl FnOnce() -> Result<(), String>) -> Result<bool, Str
     )
 }
 
-fn check_game_markers(process: &Path) -> Result<(), String> {
-    const INCONCLUSIVE: &str =
-        "Could not rule out a running game. Close Steam manually or defer setup.";
+const INCONCLUSIVE: &str = "Redunar couldn’t check for running games. Close Steam manually or choose When Steam closes in Manage Steam integration.";
+
+fn check_game_markers(process: &Path, uid: u32) -> Result<(), String> {
     const MAX_ENV: u64 = 2 * 1024 * 1024;
     let mut bytes = Vec::new();
-    std::fs::File::open(process.join("environ"))
-        .map_err(|_| INCONCLUSIVE)?
-        .take(MAX_ENV + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|_| INCONCLUSIVE)?;
+    if std::fs::File::open(process.join("environ"))
+        .and_then(|file| file.take(MAX_ENV + 1).read_to_end(&mut bytes))
+        .is_err()
+    {
+        if inactive_or_session_service(process, uid) {
+            return Ok(());
+        }
+        return Err(INCONCLUSIVE.into());
+    }
     if bytes.len() as u64 > MAX_ENV {
         return Err(INCONCLUSIVE.into());
     }
@@ -387,6 +391,32 @@ fn check_game_markers(process: &Path) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+// A zombie has no environment. The user manager and credential agent can
+// deny access even to their owner. Require both the exact systemd unit and
+// process name before exempting those services from an unreadable environment.
+fn inactive_or_session_service(process: &Path, uid: u32) -> bool {
+    let Ok(stat) = std::fs::read(process.join("stat")) else {
+        return false;
+    };
+    if stat
+        .rsplit(|b| *b == b')')
+        .next()
+        .is_some_and(|s| s.starts_with(b" Z "))
+    {
+        return true;
+    }
+    let Ok(unit) = std::fs::read_to_string(process.join("cgroup")) else {
+        return false;
+    };
+    let prefix = format!("0::/user.slice/user-{uid}.slice/user@{uid}.service/");
+    let name = std::fs::read_to_string(process.join("comm"));
+    matches!(
+        (unit.strip_prefix(&prefix), name.as_deref()),
+        (Some("init.scope\n"), Ok("systemd\n" | "(sd-pam)\n"))
+            | (Some("app.slice/ssh-agent.service\n"), Ok("ssh-agent\n"))
+    )
 }
 
 fn verify_client(home: &Path, proc_root: &Path, before_shutdown: bool) -> Result<(), String> {
@@ -424,7 +454,7 @@ fn verify_client(home: &Path, proc_root: &Path, before_shutdown: bool) -> Result
         }
         // Discovery can skip a truncated environment. Shutdown needs positive
         // evidence that no other process carries a Steam game marker.
-        if before_shutdown && let Err(error) = check_game_markers(&process) {
+        if before_shutdown && let Err(error) = check_game_markers(&process, uid) {
             if process.try_exists().unwrap_or(true) {
                 return Err(error);
             }
@@ -488,18 +518,19 @@ mod tests {
         symlink(&executable, &alias).unwrap();
         assert!(launcher_matches(&executable, &alias));
         assert!(!launcher_matches(&root.join("flatpak"), &alias));
-        assert!(check_game_markers(&root).is_err());
+        let uid = root.metadata().unwrap().uid();
+        assert!(check_game_markers(&root, uid).is_err());
         let env = root.join("environ");
         fs::write(&env, b"SteamAppId=0\0STEAM_COMPAT_APP_ID=42\0").unwrap();
-        assert!(check_game_markers(&root).is_err());
+        assert!(check_game_markers(&root, uid).is_err());
         fs::write(&env, b"SteamAppId=0\0SteamOverlayGameId=42\0").unwrap();
-        assert!(check_game_markers(&root).is_err());
+        assert!(check_game_markers(&root, uid).is_err());
         let mut bytes = vec![0; 65537];
         bytes.extend_from_slice(b"SteamGameId=42\0");
         fs::write(&env, bytes).unwrap();
-        assert!(check_game_markers(&root).is_err());
+        assert!(check_game_markers(&root, uid).is_err());
         fs::write(&env, b"SteamAppId=0\0").unwrap();
-        assert!(check_game_markers(&root).is_ok());
+        assert!(check_game_markers(&root, uid).is_ok());
         let client = root.join(".local/share/Steam");
         fs::create_dir_all(&client).unwrap();
         let process = root.join("123");
@@ -510,6 +541,32 @@ mod tests {
         fs::remove_file(process.join("exe")).unwrap();
         symlink(client.join("steam"), process.join("exe")).unwrap();
         assert!(verify_client(&root, &root, false).is_ok());
+        fs::write(process.join("environ"), []).unwrap();
+        let other = root.join("456");
+        fs::create_dir(&other).unwrap();
+        let user = format!("0::/user.slice/user-{uid}.slice/user@{uid}.service");
+        fs::write(other.join("stat"), "456 (old) Z 1").unwrap();
+        assert!(verify_client(&root, &root, true).is_ok());
+        fs::write(other.join("stat"), "456 (old) Z ) S 1").unwrap();
+        assert!(verify_client(&root, &root, true).is_err());
+        for (name, unit) in [
+            ("systemd", "init.scope"),
+            ("(sd-pam)", "init.scope"),
+            ("ssh-agent", "app.slice/ssh-agent.service"),
+        ] {
+            fs::write(other.join("comm"), format!("{name}\n")).unwrap();
+            fs::write(other.join("cgroup"), format!("{user}/{unit}\n")).unwrap();
+            assert!(verify_client(&root, &root, true).is_ok());
+            fs::write(other.join("cgroup"), format!("{user}/{unit}/game\n")).unwrap();
+            assert!(verify_client(&root, &root, true).is_err());
+        }
+        fs::write(
+            other.join("cgroup"),
+            format!("{user}/app.slice/ssh-agent.service\n"),
+        )
+        .unwrap();
+        fs::write(other.join("environ"), b"SteamGameId=42\0").unwrap();
+        assert!(verify_client(&root, &root, true).is_err());
         fs::remove_dir_all(root).unwrap();
     }
 

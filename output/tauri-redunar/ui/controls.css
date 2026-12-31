@@ -46,7 +46,7 @@
 .discovery-row input[type=checkbox]::before{content:'';width:5px;height:9px;border:solid currentColor;border-width:0 2px 2px 0;transform:translateY(-1px) rotate(45deg);visibility:hidden}
 .discovery-row input[type=checkbox]:checked{background:#30171c;border-color:var(--red)}
 .discovery-row input[type=checkbox]:checked::before{visibility:visible}
-.discovery-row:hover input[type=checkbox]:not(:disabled){border-color:#ff8288}
+#dialog .discovery-row:hover input[type=checkbox]:not(:disabled){border-color:#ff8288}
 .discovery-row input[type=checkbox]:focus-visible{outline:2px solid #ff8288;outline-offset:3px}
 .discovery-row input[type=checkbox]:disabled{background:#202020;border-color:#484848;color:var(--muted);cursor:default}
 .dialog-error{margin:0 0 20px;padding:12px 14px;border:1px solid #74323d;border-radius:6px;background:#241516;color:#ffadb2;font-size:12px;line-height:1.6;overflow-wrap:anywhere}

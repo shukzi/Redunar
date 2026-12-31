@@ -142,18 +142,18 @@ with WebviewFixture(__file__) as harness:
         js("bridge.discovered=[{candidate_id:'steam:42',name:'Already saved game',source:'Steam',source_id:42,install_directory:'/fixture/steam/existing',launch_executable:'/usr/bin/steam',importable:true},{candidate_id:'steam:730',name:'Installed game',source:'Steam',source_id:730,install_directory:'/fixture/steam/new',launch_executable:'/usr/bin/steam',importable:true},{candidate_id:'desktop:fixture',name:'Unavailable launcher',source:'Desktop entry',install_directory:'/fixture/missing',importable:false}];click('[data-action=scan-games]')");pump()
         test('Installed discovery distinguishes Steam apps sharing a launcher and retains import validation',"const boxes=[...document.querySelectorAll('#discovery-form input[name=candidateId]')];check(boxes.length===3,'installed candidates only');check(boxes[0].disabled&&!boxes[0].checked,'existing game excluded');check(!boxes[1].disabled&&boxes[1].checked,'new installed game selected');check(boxes[2].disabled,'unverified launch excluded');check(!q('#dialog').textContent.includes('Running entries'),'no process section');check(!q('#dialog [name=pid]'),'no PID imports');")
         snap('installed-game-discovery')
-        test('Select all applies only to eligible games and empty selection disables import', """
+        test('A single eligible game needs no bulk control and empty selection disables import', """
             const all=q('#discovery-form [data-all]'),submit=q('#discovery-form [type=submit]');
             const eligible=q('[value="steam:730"]');
-            check(all.checked&&!all.disabled,'all eligible games selected');
+            check(!all.getClientRects().length&&eligible.checked,'only the eligible row is needed');
             eligible.closest('label').click();
             check(!eligible.checked&&!all.checked&&submit.disabled,'empty selection disables import');
             submit.click();
             check(!bridge.calls.some(c=>c.command==='import_discovered_games'),'empty selection not submitted');
-            all.click();
+            eligible.click();
             check(eligible.checked&&!submit.disabled&&!q('#discovery-form input[name=candidateId]:disabled:checked'),'only eligible games selected');
-            all.click();
-            check(!eligible.checked&&submit.disabled,'deselect all disables import');
+            eligible.click();
+            check(!eligible.checked&&submit.disabled,'deselecting the game disables import');
             q('#discovery-form').dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));
             const error=q('#dialog-error');
             check(!error.hidden&&error.textContent.includes('Select at least one game'),'submit handler also rejects empty selection');
