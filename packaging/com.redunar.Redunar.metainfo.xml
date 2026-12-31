@@ -27,6 +27,14 @@
     <category>Game</category>
   </categories>
   <releases>
+    <release version="0.1.14" date="2026-12-31">
+      <description>
+        <ul>
+          <li>Manage Steam integration from the Library.</li>
+          <li>Redesign the in-game Instant Replay menu and the “Replay saved” notification.</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.1.13" date="2026-12-27">
       <description>
         <ul>
