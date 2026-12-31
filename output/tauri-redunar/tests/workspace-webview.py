@@ -16,7 +16,8 @@ with WebviewFixture(__file__) as harness:
     window = harness.window
 
     try:
-        view.load_uri(f'http://127.0.0.1:{server.server_port}/?catalog=pending#overview');pump(900)
+        view.load_uri(f'http://127.0.0.1:{server.server_port}/?catalog=pending#overview')
+        wait_for("typeof q==='function'&&q('#library-start-guide')&&typeof bridge.releaseCatalog==='function'")
         test('A pending catalog never displays first-game guidance',"check(q('#library-start-guide').hidden,'loading is not an empty library');check(!q('#steam-capture-guide'),'old Steam banner removed');bridge.catalogPending=false;bridge.releaseCatalog();")
         wait_for("!q('#library-start-guide').hidden")
         test('An empty loaded catalog has a neutral first-game action',"const guide=q('#library-start-guide');check(guide.querySelector('strong').textContent==='Add your first game','first-use title');check(guide.querySelector('p').textContent==='Open Library to find installed games or add a game.','launcher-neutral instruction');check(guide.querySelector('a').textContent==='Open Library'&&guide.querySelector('a').getAttribute('href')==='#library','library destination');")

@@ -51,8 +51,12 @@ with WebviewFixture(__file__) as harness:
     manager.add_script(WebKit2.UserScript.new(extra,WebKit2.UserContentInjectedFrames.TOP_FRAME,WebKit2.UserScriptInjectionTime.START,None,None))
     results={}
     try:
-        view.load_uri(f'http://127.0.0.1:{server.server_port}/#settings');pump(900)
-        js('observeStable()');pump(3300);results['settings']=json.loads(js('return JSON.stringify(stableResult())'));js('observer.disconnect()')
+        view.load_uri(f'http://127.0.0.1:{server.server_port}/#settings')
+        # Observe the first periodic refresh, after startup has loaded the
+        # preferences and applied its initial runtime response.
+        wait_for("""typeof q==='function'&&q('[data-preference=tray]')?.disabled===false
+                 &&bridge.calls.some(c=>c.command==='daemon_status')""")
+        js("observeStable();check(pollCount===1,'missed the first settings poll')");pump(3300);results['settings']=json.loads(js('return JSON.stringify(stableResult())'));js('observer.disconnect()')
         route('global');pump(300)
         js('observeStable()');pump(3300);results['overlay']=json.loads(js('return JSON.stringify(stableResult())'));js('observer.disconnect();click("[data-global-tab=replay]")');pump(700)
         js('''window.testText=q('[data-microphone-test]').firstChild;window.inputValue=q('[data-microphone-source]').nextElementSibling.querySelector('.precision-select-value').firstChild;window.peakText=q('[data-microphone-peak]').firstChild;q('#microphone-gain').focus();window.gainNode=q('#microphone-gain');window.focusNode=document.activeElement;observeStable();''');pump(3300)

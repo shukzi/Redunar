@@ -34,8 +34,8 @@ with WebviewFixture(__file__) as harness:
     """
     manager.add_script(WebKit2.UserScript.new(extra,WebKit2.UserContentInjectedFrames.TOP_FRAME,WebKit2.UserScriptInjectionTime.START,None,None))
     try:
-        view.load_uri(f'http://127.0.0.1:{server.server_port}/#history');pump(500)
-        wait_for("q('polyline.timeline-trace')&&matchMedia('(prefers-reduced-motion: no-preference)').matches")
+        view.load_uri(f'http://127.0.0.1:{server.server_port}/#history')
+        wait_for("typeof q==='function'&&q('polyline.timeline-trace')&&matchMedia('(prefers-reduced-motion: no-preference)').matches")
         test('History entry shows exact data with no graph clock',"check(!graph().dataset.morphing,'entry stationary');window.fps=trace();window.catalog=q('.history-catalog');window.search=q('#history-search');window.reads=bridge.calls.filter(c=>c.command==='session_history').length;window.button=q('[data-history-view=frame-time]');button.focus();button.click();check(graph().dataset.morphing==='true','metric morph started');check(trace().split(/[ ,]/).every((value,i)=>Math.abs(Number(value)-Number(fps.split(/[ ,]/)[i]))<.001),'starts at previous geometry');check(document.activeElement===button,'metric focus retained');check(q('.history-catalog')===catalog&&q('#history-search')===search,'surrounding view retained');")
         pump(130)
         test('Graph interpolates only after a metric selection',"check(trace()!==fps,'visible intermediate shape');check(graph().dataset.morphing==='true','bounded morph active');window.activeGraph=graph();window.activeMorph=q('polyline.timeline-trace').historyMotionPoints;window.activePoints=trace();button.click();check(graph()===activeGraph&&q('polyline.timeline-trace').historyMotionPoints===activeMorph&&trace()===activePoints,'active metric does not restart');")

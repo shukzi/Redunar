@@ -47,7 +47,6 @@ with WebviewFixture(__file__) as harness:
         raise RuntimeError('Private X display unavailable')
 
     def wheel(button):
-        assert xtest.XTestFakeMotionEvent(display,-1,1000,500,0)
         for pressed in (1,0):
             assert xtest.XTestFakeButtonEvent(display,button,pressed,0)
         x11.XFlush(display)
@@ -57,8 +56,8 @@ with WebviewFixture(__file__) as harness:
     gtk_settings.set_property('gtk-enable-animations',True)
     try:
         assert view.get_settings().get_enable_smooth_scrolling()
-        view.load_uri(f'http://127.0.0.1:{server.server_port}/#overview');pump(1200)
-        wait_for("qa('.recent-thumbnail img').length===3&&!matchMedia('(prefers-reduced-motion: reduce)').matches")
+        view.load_uri(f'http://127.0.0.1:{server.server_port}/#overview')
+        wait_for("typeof qa==='function'&&qa('.recent-thumbnail img').length===3&&!matchMedia('(prefers-reduced-motion: reduce)').matches")
         test('The production UI registers no wheel interception',"check(appWheelListeners===0,'wheel listeners: '+appWheelListeners);")
         js("""
         window.root=q('.window-content');window.positions=[];
@@ -69,14 +68,21 @@ with WebviewFixture(__file__) as harness:
         window.extent=root.scrollHeight;
         check(root.scrollHeight-root.clientHeight>=495,'five-notch scroll range available');
         root.addEventListener('scroll',()=>positions.push(root.scrollTop),{passive:true});
-        window.frames=0;const originalFrame=window.requestAnimationFrame;
-        window.requestAnimationFrame=callback=>{frames++;return originalFrame(callback);};
+        window.frameRequests=0;window.lastRequest=performance.now();
+        const originalFrame=window.requestAnimationFrame.bind(window);
+        window.requestAnimationFrame=callback=>{frameRequests++;lastRequest=performance.now();return originalFrame(callback);};
         window.syntheticWheel=(target,values={})=>{
           const event=new WheelEvent('wheel',{deltaY:99,deltaMode:0,bubbles:true,cancelable:true,...values});
           Object.defineProperty(event,'wheelDeltaY',{value:values.legacy??-120});
           target.dispatchEvent(event);return event.defaultPrevented;
         };
         """)
+        # Position the pointer and let startup and hover animations finish
+        # before counting requests from real wheel input.
+        assert xtest.XTestFakeMotionEvent(display,-1,1000,500,0)
+        x11.XFlush(display)
+        wait_for("performance.now()-lastRequest>=300&&!q('[data-moving]')")
+        js('window.frameRequests=0')
         wheel(5);pump(500)
         test('A real native notch has intermediate positions and retains distance',"""
         check(positions.length>1,'native intermediate frames: '+JSON.stringify(positions));
@@ -91,7 +97,7 @@ with WebviewFixture(__file__) as harness:
         pump(500)
         test('Native bursts retain wheel distance',"check(root.scrollTop===495,'burst distance: '+root.scrollTop);window.settledPositions=positions.length;")
         pump(300)
-        test('Native scrolling adds no JavaScript animation loop',"check(frames===0,'unexpected RAF callbacks: '+frames);check(positions.length===settledPositions,'native scrolling has settled');")
+        test('Native scrolling adds no JavaScript animation loop',"check(frameRequests===0,'unexpected RAF callbacks: '+frameRequests);check(positions.length===settledPositions,'native scrolling has settled');")
         test('Coarse, fine, horizontal and modifier gestures remain native',"""
         for(const values of [{},{deltaY:2,legacy:-2},{deltaY:44.5},{deltaX:4},{ctrlKey:true},{shiftKey:true},{metaKey:true},{altKey:true}])
           check(!syntheticWheel(q('.recent-capture-grid'),values),'native gesture: '+JSON.stringify(values));
@@ -106,8 +112,12 @@ with WebviewFixture(__file__) as harness:
         wait_for("matchMedia('(prefers-reduced-motion: reduce)').matches")
         test('Reduced motion keeps native event ownership',"check(!syntheticWheel(q('.recent-capture-grid')),'reduced-motion native handling');root.scrollTop=0;")
         # Exclude control updates caused by the reduced-motion preference change.
-        pump(100);js('window.frames=0');wheel(5);pump(500)
-        test('Native wheel input works with reduced motion',"check(root.scrollTop===99,'native distance');check(frames===0,'no JS animation');")
+        js('window.lastRequest=performance.now()')
+        wait_for("performance.now()-lastRequest>=300&&!q('[data-moving]')")
+        js('window.frameRequests=0')
+        wheel(5);pump(500)
+        test('Native wheel input works with reduced motion',"check(root.scrollTop===99,'native distance');check(frameRequests===0,'no JS animation');")
+        test('Wheel gestures add no interception',"check(appWheelListeners===0,'wheel listeners: '+appWheelListeners);")
         gtk_settings.set_property('gtk-enable-animations',True)
         wait_for("!matchMedia('(prefers-reduced-motion: reduce)').matches")
         route('global');pump(250)
