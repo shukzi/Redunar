@@ -1,9 +1,27 @@
 //! A fixed-size save confirmation, independent of metric layout and visibility.
 use super::{OverlayCorner, OverlayPlacement, OverlayPlan, push_ui_text, push_ui_text_scaled};
 
-pub(super) fn plan(warning: bool) -> OverlayPlan {
+/// Keep the fallback neutral on both attachment types. The common UNORM
+/// color path expects squared channels. sRGB attachments expect linear values.
+pub(super) fn gray(byte: u8, srgb: bool) -> [f32; 4] {
+    let s = f32::from(byte) / 255.;
+    let channel = if !srgb {
+        s * s
+    } else if s <= 0.04045 {
+        s / 12.92
+    } else {
+        ((s + 0.055) / 1.055).powf(2.4)
+    };
+    [channel, channel, channel, 1.]
+}
+
+pub(super) fn plan(warning: bool, receipt: redunar_capture::notice::Receipt) -> OverlayPlan {
     let mut plan = OverlayPlan::hidden();
-    plan.width = 340;
+    plan.width = if warning {
+        340
+    } else {
+        u32::try_from(redunar_capture::notice::WIDTH).unwrap()
+    };
     plan.height = 88;
     plan.corner = OverlayCorner::BottomLeft;
     plan.opacity_percent = 100;
@@ -13,27 +31,29 @@ pub(super) fn plan(warning: bool) -> OverlayPlan {
 
     // Ten-pixel corners built once from bounded horizontal spans; no texture,
     // allocation, or new graphics pipeline on the game's presentation path.
+    let right = i32::try_from(plan.width).unwrap() - 1;
     for y in 0_i32..10 {
         let dy = 9 - y;
         let mut inset = 0;
         while (10 - inset) * (10 - inset) + dy * dy > 100 {
             inset += 1;
         }
-        let width = u32::try_from(340 - inset * 2).unwrap_or(0);
+        let width = u32::try_from(right + 1 - inset * 2).unwrap_or(0);
         for row in [y, 87 - y] {
             plan.logo_base.push(inset, row, width, 1);
             if y == 0 {
                 plan.dividers.push(inset, row, width, 1);
             } else {
                 plan.dividers.push(inset, row, 1, 1);
-                plan.dividers.push(339 - inset, row, 1, 1);
+                plan.dividers.push(right - inset, row, 1, 1);
             }
         }
     }
-    plan.logo_base.push(0, 10, 340, 68);
+    plan.logo_base.push(0, 10, plan.width, 68);
     plan.dividers.push(0, 10, 1, 68);
-    plan.dividers.push(339, 10, 1, 68);
+    plan.dividers.push(right, 10, 1, 68);
     if warning {
+        plan.placement = OverlayPlacement::StorageWarning;
         push_ui_text_scaled(&mut plan.text_glyphs, b"Storage full", 24, 17, 2);
         push_ui_text(
             &mut plan.muted_glyphs,
@@ -43,25 +63,16 @@ pub(super) fn plan(warning: bool) -> OverlayPlan {
         );
         return plan;
     }
-    // Red down-left save arrow, and a quiet check on the opposite edge.
-    plan.accent.push(24, 37, 2, 15);
-    plan.accent.push(24, 50, 14, 2);
-    for i in 0..13 {
-        plan.accent.push(25 + i, 49 - i, 2, 2);
-    }
-    for i in 0..4 {
-        plan.cursor.push(307 + i, 43 + i, 1, 2);
-    }
-    for i in 0..7 {
-        plan.cursor.push(311 + i, 46 - i, 1, 2);
-    }
-    push_ui_text_scaled(&mut plan.text_glyphs, b"Moment saved.", 58, 17, 2);
-    push_ui_text(
-        &mut plan.muted_glyphs,
-        b"Saved to your local library",
-        58,
-        54,
-    );
+    // The fallback requires no descriptor allocation or host-visible GPU memory.
+    push_ui_text_scaled(&mut plan.text_glyphs, b"Replay saved", 24, 18, 2);
+    let mut line = super::FixedText::<40>::default();
+    // The fallback font contains only the menu's ASCII subset.
+    receipt.label(|ch| match ch {
+        '·' => line.push(b'-'),
+        '<' => line.push_bytes(b"under "),
+        _ => line.push(u8::try_from(ch).unwrap_or(b' ')),
+    });
+    push_ui_text(&mut plan.muted_glyphs, line.as_bytes(), 24, 53);
     plan
 }
 
@@ -89,6 +100,7 @@ mod tests {
             opacity_percent: 70,
             scale_percent: 125,
             edge_spacing_px: Some(96),
+            receipt: redunar_capture::notice::Receipt::default(),
             replay_saved_revision: 1,
             metrics_visible: Some(false),
             branding_visible: true,
@@ -162,11 +174,40 @@ mod tests {
     }
 
     #[test]
+    fn fallback_matches_neutral_palette_and_keeps_warnings_separate() {
+        let target = crate::overlay::RenderTarget::default();
+        for byte in [20, 48, 167, 238] {
+            let color = crate::overlay::color_for_target(target, gray(byte, false));
+            assert_eq!(color[0].to_bits(), color[1].to_bits());
+            assert_eq!(color[0].to_bits(), color[2].to_bits());
+            assert!((color[0] * 255. - f32::from(byte)).abs() < 0.01);
+            let linear = gray(byte, true)[0];
+            assert!(
+                ((1.055 * linear.powf(1. / 2.4) - 0.055) * 255. - f32::from(byte)).abs() < 0.01
+            );
+        }
+        assert_eq!(
+            plan(true, redunar_capture::notice::Receipt::default()).placement,
+            OverlayPlacement::StorageWarning
+        );
+    }
+
+    #[test]
     fn pill_is_bounded_and_anchored_bottom_left() {
-        let plan = plan(false);
+        let plan = plan(
+            false,
+            redunar_capture::notice::Receipt::new(Some(30_000_000_000), 48_000_000),
+        );
         assert!(!plan.is_empty());
         assert_eq!(plan.corner, OverlayCorner::BottomLeft);
         assert_eq!(plan.logo_base.length, 21);
+        let text: Vec<_> = plan
+            .muted_glyphs
+            .as_slice()
+            .iter()
+            .map(|glyph| glyph.byte)
+            .collect();
+        assert_eq!(text, b"30sec-48MB");
         assert!(plan.dividers.length <= 48);
         for extent in [
             VkExtent2d {
@@ -204,13 +245,16 @@ fn render_saved_pill_reference() {
     let Ok(path) = std::env::var("REDUNAR_SAVED_PILL_REFERENCE") else {
         return;
     };
-    let plan = plan(false);
+    let plan = plan(
+        false,
+        redunar_capture::notice::Receipt::new(Some(30_000_000_000), 48_000_000),
+    );
     let mut svg = String::from(
-        "<svg xmlns='http://www.w3.org/2000/svg' width='680' height='176' viewBox='0 0 340 88'>",
+        "<svg xmlns='http://www.w3.org/2000/svg' width='448' height='176' viewBox='0 0 224 88'>",
     );
     for (batch, color) in [
-        (&plan.logo_base, "#131316"),
-        (&plan.dividers, "#262930"),
+        (&plan.logo_base, "#141414"),
+        (&plan.dividers, "#303030"),
         (&plan.accent, "#eb2933"),
         (&plan.cursor, "#a1c2b3"),
     ] {
@@ -225,8 +269,8 @@ fn render_saved_pill_reference() {
         }
     }
     for (batch, color) in [
-        (&plan.text_glyphs, "#ebf0f7"),
-        (&plan.muted_glyphs, "#858a94"),
+        (&plan.text_glyphs, "#eeeeee"),
+        (&plan.muted_glyphs, "#a7a7a7"),
     ] {
         for glyph in batch.as_slice() {
             let raster = overlay_font::ui_coverage_raster(glyph.byte);

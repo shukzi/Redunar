@@ -61,6 +61,21 @@ NVML power sampling uses the driver's recent-sample buffer when available, with
 a bounded entry count and freshness limit. Driver-call time remains part of
 hardware sample latency and CPU measurements.
 
+Vulkan reuses recorded overlay commands across Replay menu heartbeats when
+only the message revision changes. Hidden metrics continue to collect frame
+history without invalidating the commands. Pointer movement, menu animation
+and changes to visible Replay information still update the overlay.
+
+The input helper polls for mouse movement every 4 ms while it owns the
+pointer. It forwards pending motion before each button press or release.
+Pointer movement updates coordinates and hover state from the last menu
+snapshot without querying the recorder or locking captured audio. The
+500 ms heartbeat and button events refresh recording status. Save actions
+check current readiness. Both renderers reuse panel pixels within a control.
+For hover changes alone, Vulkan uploads only the rows containing the previous
+and current controls in the destination slot. Native-size surfaces use one
+texel per pixel. Scaled surfaces retain linear filtering.
+
 The OpenGL metrics surface reuses its pixel allocation across refreshes. Panel
 colors are prepared once per fill on transparent pixels; overlapping surfaces
 retain the general blending path. Glyphs at their stored raster size use the

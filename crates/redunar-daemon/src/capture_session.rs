@@ -35,7 +35,7 @@ use std::os::unix::fs::{FileExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::os::unix::io::OwnedFd;
 use std::os::unix::net::UnixDatagram;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -382,7 +382,7 @@ pub struct CaptureSessionHandle {
     overlay_telemetry_file: File,
     overlay_telemetry_revision: AtomicU64,
     overlay_config: AtomicU64,
-    overlay_replay_saved_revision: AtomicU16,
+    overlay_notice: Mutex<(u16, redunar_capture::notice::Receipt)>,
     launch_started_at: Instant,
     lifecycle: CaptureLaunchLifecycle,
     steam_activation_broker: Option<SteamActivationBroker>,
@@ -498,7 +498,7 @@ impl CaptureSessionHandle {
             overlay_telemetry_file,
             overlay_telemetry_revision: AtomicU64::new(2),
             overlay_config: AtomicU64::new(default_overlay_config()),
-            overlay_replay_saved_revision: AtomicU16::new(0),
+            overlay_notice: Mutex::default(),
             launch_started_at: Instant::now(),
             lifecycle: CaptureLaunchLifecycle::new(),
             steam_activation_broker: None,
@@ -867,13 +867,14 @@ impl CaptureSessionHandle {
         &self,
         hardware: Option<&SystemSnapshot>,
     ) -> Result<(), CaptureSessionError> {
+        let notice = lock_unpoisoned(&self.overlay_notice);
         write_overlay_hardware(
             &self.overlay_telemetry_file,
             &self.overlay_telemetry_revision,
             hardware,
             crate::capture::capture_gpu(Some(&self.snapshot()), hardware),
             self.overlay_config.load(Ordering::Relaxed),
-            self.overlay_replay_saved_revision.load(Ordering::Relaxed),
+            *notice,
         )
         .map_err(|error| {
             CaptureSessionError::owned(format!("could not update overlay telemetry: {error}"))
@@ -917,24 +918,33 @@ impl CaptureSessionHandle {
     /// Returns an error if the active session telemetry file cannot be
     /// updated.
     pub fn publish_replay_saved_notice(&self) -> Result<(), CaptureSessionError> {
-        let previous = self.overlay_replay_saved_revision.load(Ordering::Relaxed);
-        let next = ((previous.wrapping_add(1)) & 0x7fff).max(1);
-        self.overlay_replay_saved_revision
-            .store(next, Ordering::Relaxed);
+        self.publish_receipt(redunar_capture::notice::Receipt::default())
+    }
+
+    pub(crate) fn publish_receipt(
+        &self,
+        receipt: redunar_capture::notice::Receipt,
+    ) -> Result<(), CaptureSessionError> {
+        let mut notice = lock_unpoisoned(&self.overlay_notice);
+        let next = ((notice.0.wrapping_add(1)) & 0x7fff).max(1);
         write_overlay_replay_notice(
             &self.overlay_telemetry_file,
             &self.overlay_telemetry_revision,
             next,
+            receipt,
         )
         .map_err(|error| {
             CaptureSessionError::owned(format!("could not publish Replay save notice: {error}"))
-        })
+        })?;
+        *notice = (next, receipt);
+        Ok(())
     }
 
     // Reserve the high bit for a storage warning. Zero clears it without
     // inventing a successful save. The normal hardware refresh preserves it.
     pub(crate) fn set_storage_warning(&self, full: bool) -> io::Result<()> {
-        let previous = self.overlay_replay_saved_revision.load(Ordering::Relaxed);
+        let mut notice = lock_unpoisoned(&self.overlay_notice);
+        let previous = notice.0;
         if (previous & 0x8000 != 0) == full {
             return Ok(());
         }
@@ -943,9 +953,9 @@ impl CaptureSessionHandle {
             &self.overlay_telemetry_file,
             &self.overlay_telemetry_revision,
             next,
+            redunar_capture::notice::Receipt::default(),
         )?;
-        self.overlay_replay_saved_revision
-            .store(next, Ordering::Relaxed);
+        *notice = (next, redunar_capture::notice::Receipt::default());
         Ok(())
     }
 
@@ -975,6 +985,7 @@ impl CaptureSessionHandle {
             } else {
                 2_u64
             }) << 48);
+        let _writer = lock_unpoisoned(&self.overlay_notice);
         write_overlay_config(
             &self.overlay_telemetry_file,
             &self.overlay_telemetry_revision,
@@ -1169,6 +1180,7 @@ fn write_overlay_replay_notice(
     file: &File,
     revision: &AtomicU64,
     replay_saved_revision: u16,
+    receipt: redunar_capture::notice::Receipt,
 ) -> io::Result<()> {
     let mut bytes = [0_u8; OVERLAY_HARDWARE_TELEMETRY_BYTES];
     file.read_exact_at(&mut bytes, 0)?;
@@ -1180,6 +1192,7 @@ fn write_overlay_replay_notice(
     file.write_all_at(&odd.to_le_bytes(), 16)?;
     file.write_all_at(&odd.to_le_bytes(), 40)?;
     file.write_all_at(&odd.to_le_bytes(), 144)?;
+    bytes[140..144].copy_from_slice(&receipt.encode());
     bytes[34..36].copy_from_slice(&replay_saved_revision.to_le_bytes());
     bytes[16..24].copy_from_slice(&next.to_le_bytes());
     bytes[40..48].copy_from_slice(&next.to_le_bytes());
@@ -1891,6 +1904,7 @@ fn create_overlay_telemetry_file(directory: &Path) -> io::Result<(PathBuf, File)
         opacity_percent: 50,
         scale_percent: 100,
         edge_spacing_px: None,
+        receipt: redunar_capture::notice::Receipt::default(),
         replay_saved_revision: 0,
         metrics_visible: None,
         branding_visible: true,
@@ -1935,7 +1949,7 @@ fn write_overlay_hardware(
     hardware: Option<&SystemSnapshot>,
     gpu: Option<&redunar_core::GpuSnapshot>,
     packed_config: u64,
-    replay_saved_revision: u16,
+    (replay_saved_revision, receipt): (u16, redunar_capture::notice::Receipt),
 ) -> io::Result<()> {
     let next_revision = revision
         .fetch_add(2, Ordering::Relaxed)
@@ -1959,6 +1973,7 @@ fn write_overlay_hardware(
         scale_percent: ((packed_config >> 40) & 0xff) as u8,
         edge_spacing_px: unpack_overlay_edge_spacing(packed_config),
         replay_saved_revision,
+        receipt,
         metrics_visible: match (packed_config >> 48) & 0xff {
             value if value & 0x03 == 1 => Some(true),
             value if value & 0x03 == 2 => Some(false),
@@ -2603,7 +2618,7 @@ mod tests {
             Some(&hardware),
             hardware.gpus.first(),
             default_overlay_config(),
-            0,
+            Default::default(),
         )
         .expect("write telemetry");
 
@@ -2622,16 +2637,25 @@ mod tests {
         assert_eq!(decoded.gpu_utilization_tenths, Some(991));
         assert_eq!(decoded.gpu_temperature_tenths_celsius, Some(711));
 
-        write_overlay_replay_notice(&file, &revision, 9).expect("publish Replay notice");
+        let receipt = redunar_capture::notice::Receipt::new(Some(15_000_000_000), 1_234_567);
+        write_overlay_replay_notice(&file, &revision, 9, receipt).expect("publish Replay notice");
         file.read_exact_at(&mut bytes, 0)
             .expect("read Replay notice");
         let noticed = decode_overlay_hardware_telemetry(&bytes).expect("decode Replay notice");
         assert_eq!(noticed.revision, 6);
         assert_eq!(noticed.details, decoded.details);
         assert_eq!(noticed.replay_saved_revision, 9);
+        assert_eq!(noticed.receipt, receipt);
 
-        write_overlay_hardware(&file, &revision, None, None, default_overlay_config(), 9)
-            .expect("clear telemetry");
+        write_overlay_hardware(
+            &file,
+            &revision,
+            None,
+            None,
+            default_overlay_config(),
+            (9, receipt),
+        )
+        .expect("clear telemetry");
         file.read_exact_at(&mut bytes, 0)
             .expect("read cleared telemetry");
         let cleared = decode_overlay_hardware_telemetry(&bytes).expect("decode cleared telemetry");
@@ -2641,6 +2665,7 @@ mod tests {
             redunar_core::overlay_metrics::HardwareDetails::default()
         );
         assert_eq!(cleared.replay_saved_revision, 9);
+        assert_eq!(cleared.receipt, receipt);
         assert_eq!(cleared.cpu_utilization_tenths, None);
         assert_eq!(cleared.gpu_utilization_tenths, None);
     }

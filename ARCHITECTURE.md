@@ -181,6 +181,25 @@ save notice. Overlay visibility is reversible and independent from the
 metrics preset. The webview preview is a configuration surface, not the
 in-game menu.
 
+Capture protocol 8 pairs the daemon with renderers that use Replay menu
+protocol 3. Both sides map the middle half of each pointer axis to the panel
+and the rest to the surrounding viewport. The capture handshake rejects
+mixed versions before the menu can take mouse input.
+
+Both backends share premultiplied RGBA surfaces for the Replay menu and
+save confirmation. Run `python3 tools/generate-replay-menu.py` and
+`python3 tools/generate-replay-notice.py` with Pillow and rsvg-convert to
+rebuild the templates and glyphs from the bundled artwork and Noto Sans.
+
+OpenGL caches textures per context. Vulkan uses a coherent storage buffer
+per graphics queue. It holds 16 confirmation slots (224 × 88) and three
+menu slots (844 × 556), totaling 6,892,736 bytes before allocation alignment.
+The menu keeps a 528 × 348 logical hit area. Both backends draw from the
+full 160% raster and scale it down only when the viewport requires it.
+A slot can change only after all its readers’ fences signal. Pointer motion
+within one control reuses the panel. The confirmation fades and slides
+without another upload. Storage warnings use the existing text renderer.
+
 ## Persistence and updates
 
 State normally lives below `$XDG_STATE_HOME/redunar` or

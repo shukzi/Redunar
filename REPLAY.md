@@ -51,6 +51,13 @@ for 30 seconds, then returns to the idle status used at startup. Active sessions
 pending saves, and cleanup failures are not cleared by this timer.
 
 The in-game menu is rendered by the active Vulkan or OpenGL capture backend.
+MKV and MP4 have separate buttons. The gap between them leaves the selection
+unchanged and keeps the menu open. A format change also updates the global
+choice for future saves. The Save replay button widens to fit the selected
+duration’s shortcut. The pointer can move across the game viewport.
+Blank space inside the menu ignores clicks.
+Clicking the backdrop closes the menu only when **Dismiss menu on outside
+click** is enabled. Escape and the menu shortcut close it either way.
 There is no desktop menu window. The helper uses bounded same-user input and
 pointer handling. Missing keyboard or mouse access produces a clear unavailable
 or view-only state. Device loss closes the menu and releases input. Escape,
@@ -58,7 +65,11 @@ unrelated keys, timeout, capture teardown, and shutdown release input control.
 
 A saved clip reports completion only after the native save lifecycle commits it.
 Buffer readiness, saving, unavailable, and failure are separate states. The
-Moment saved notice is independent from metrics visibility.
+Replay saved notice appears in the lower-left corner for three seconds even
+when metrics are hidden. It shows the saved video interval in seconds and the
+file size in decimal MB, rounded to whole units. Values below one unit use
+`<1`. Missing measurements are omitted. A text-only confirmation remains
+available when Vulkan cannot prepare the notification surface.
 
 ## Capture and encoding
 

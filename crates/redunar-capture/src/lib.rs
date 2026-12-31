@@ -5,6 +5,8 @@
 mod gpu_identity;
 pub use gpu_identity::CaptureGpuIdentity;
 
+pub mod menu;
+pub mod notice;
 mod overlay;
 mod reply_endpoint;
 
@@ -21,7 +23,9 @@ pub use overlay::{
 use std::error::Error;
 use std::fmt;
 
-pub const PROTOCOL_VERSION: u16 = 7;
+// Pair the capture handshake with the viewport-relative menu protocol.
+// A mismatched renderer must never authorize a mouse grab for stale controls.
+pub const PROTOCOL_VERSION: u16 = 8;
 pub const MAX_FRAME_INTERVALS: usize = 128;
 pub const MAX_REPLAY_SOURCE_WIDTH: u32 = 8_192;
 pub const MAX_REPLAY_SOURCE_HEIGHT: u32 = 8_192;
@@ -1267,6 +1271,23 @@ mod tests {
                 .to_string(),
             "capture output buffer is too small"
         );
+    }
+
+    #[test]
+    fn incompatible_menu_producer_cannot_start_capture() {
+        for api in [CaptureApi::Vulkan, CaptureApi::OpenGl] {
+            let hello = CaptureMessage::Hello {
+                session_id: session_id(),
+                process_id: 1,
+                api,
+                producer_started_monotonic_ns: 1,
+            };
+            let mut bytes = [0; MAX_MESSAGE_BYTES];
+            let length = encode_message(&hello, &mut bytes).unwrap();
+            assert_eq!(decode_message(&bytes[..length]).unwrap(), hello);
+            write_u16(&mut bytes, 8, 7);
+            assert!(decode_message(&bytes[..length]).is_err());
+        }
     }
 
     #[test]
