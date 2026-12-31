@@ -107,7 +107,7 @@ not evidence that live hardware recording is supported. Audio prefers native
 PipeWire default-output capture through `pw-cat` when its node is available,
 then falls back to the output monitor through `parec` against PulseAudio or
 PipeWire's Pulse server. Opus encoding uses `libopus.so.0`; see
-[REPLAY.md](../REPLAY.md).
+[REPLAY.md](../docs/REPLAY.md).
 
 Playback preparation and trimmed export invoke FFmpeg separately from recording.
 The executable file dependencies accept either `ffmpeg` or `ffmpeg-free` packages.

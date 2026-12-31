@@ -1,6 +1,6 @@
 """Check legacy and current window-size restoration in an isolated 2x Xvfb session.
 
-Run with dbus-run-session and xvfb-run as documented in TESTING.md. The probe
+Run with dbus-run-session and xvfb-run as documented in docs/TESTING.md. The probe
 uses temporary XDG state and never opens a window on the active desktop.
 """
 

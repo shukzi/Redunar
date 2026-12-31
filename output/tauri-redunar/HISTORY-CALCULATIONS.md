@@ -79,7 +79,7 @@ Dense morphs temporarily use extrema from both shapes at recorded timestamps
 within the animation budget. They restore every original observation/attribute
 at completion or inspection, including spikes. This is transition geometry only;
 no journal, calculation, axis or settled chart data is downsampled. The GPU line
-and primary fill fade during metric changes. [PERFORMANCE](../../PERFORMANCE.md)
+and primary fill fade during metric changes. [PERFORMANCE](../../docs/PERFORMANCE.md)
 owns duration, point limits and cancellation rules.
 
 `tests/history-timeline.test.mjs` exercises the calculation helpers.
@@ -88,7 +88,7 @@ transition, exact final/inspection geometry, interruption and idle-work limits.
 `tests/workspace-webview.py` checks built chart geometry, trace/axis consistency,
 slider alignment, missing samples, and CPU/GPU temperature/load fixtures. Use
 independent expected values and coordinates; asserting one helper against itself
-cannot prove correctness. See [TESTING.md](../../TESTING.md) for commands.
+cannot prove correctness. See [TESTING.md](../../docs/TESTING.md) for commands.
 
 Visual and numeric checks do not validate a real sensor's accuracy or fill gaps
 in an old session. Overview has its own live graph behavior; changes here must

@@ -35,7 +35,7 @@
 ## Install
 
 For x86_64 Linux with compatible AMD/RADV or NVIDIA graphics and native Steam.
-See [hardware support](HARDWARE-SUPPORT.md) for requirements and current limitations.
+See [hardware support](docs/HARDWARE-SUPPORT.md) for requirements and current limitations.
 
 ```sh
 curl --proto '=https' --tlsv1.2 -fsSL https://redunar.com/install.sh | sh
@@ -81,10 +81,14 @@ Flatpak Steam capture is currently unsupported.
 
 ## Documentation
 
-- [Replay](REPLAY.md) — recording, shortcuts, playback, and audio.
-- [Hardware support](HARDWARE-SUPPORT.md) — requirements and compatibility.
+- [Replay](docs/REPLAY.md) — recording, shortcuts, playback, and audio.
+- [Hardware support](docs/HARDWARE-SUPPORT.md) — requirements and compatibility.
 - [Redunar Engineering Standard](CONTRIBUTING.md#redunar-engineering-standard) — development, testing and pull request review.
-- [Architecture](ARCHITECTURE.md) — how Redunar works.
+- [Architecture](docs/ARCHITECTURE.md) — how Redunar works.
+- [Interface design](docs/DESIGN.md) — controls, layout, and interaction.
+- [Performance](docs/PERFORMANCE.md) — resource budgets and measurements.
+- [Testing](docs/TESTING.md) and [real-game testing](docs/REAL-GAME-TESTING.md) — automated checks and live sessions.
+- [Roadmap](docs/ROADMAP.md) — planned work.
 
 ## Feedback
 
