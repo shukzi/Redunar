@@ -49,8 +49,7 @@ with WebviewFixture(__file__) as harness:
     manager.add_script(WebKit2.UserScript.new(extra,WebKit2.UserContentInjectedFrames.TOP_FRAME,WebKit2.UserScriptInjectionTime.START,None,None))
     try:
         view.load_uri(f'http://127.0.0.1:{server.server_port}/#library')
-        pump(500)
-        wait_for("q('[data-game-field=overlay]')")
+        wait_for("typeof q==='function'&&q('[data-game-field=overlay]')")
         test('Rapid tab changes retain the Library without reading Steam', """
             checkLibrary();
             const search=q('#game-search'),banner=q('[data-banner]'),before=nativeReads();
