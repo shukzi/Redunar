@@ -94,7 +94,13 @@ with WebviewFixture(__file__) as h:
         check(q('[data-when=closed]').getAttribute('aria-pressed')==='true','remove when Steam closes');
     """)
     h.snap('configured-games')
-    h.js("click('#manage-steam [data-close]');bridge.steamState.saved=[[42,false]]")
+    h.js("click('#manage-steam [data-close]');bridge.steamState.saved=[[42,null]];openManager()")
+    h.wait_for("q('#manage-steam')")
+    h.test('Custom and unknown launch options remain read-only',"""
+        check(!q('#manage-steam [type=submit]')&&!q('.steam-modes'),'no setup action');
+        check(!q('.select-games').getClientRects().length&&!q('.steam-timing').getClientRects().length,'no controls');
+        click('#manage-steam [data-close]');bridge.steamState.saved=[[42,false]];
+    """)
     h.js("click('[data-action=scan-games]')")
     h.wait_for("q('#discovery-form')")
     h.pump(300)
@@ -120,6 +126,7 @@ with WebviewFixture(__file__) as h:
     h.wait_for("q('#discovery-form')")
     h.test('A large library respects the import limit and allows a different selection',"""
         check(qa('[name=candidateId]:checked').length===64,'64 initially');
+        check(q('#discovery-form [type=submit]').textContent==='Add games','no selection count');
         const last=q('[value="steam:8064"]');check(last.disabled,'blocked extra selection');
         click('[value="steam:8000"]');check(!last.disabled,'another row available');
         last.click();check(qa('[name=candidateId]:checked').length===64,'swapped selection');

@@ -355,8 +355,7 @@ fn restart_client(edit: impl FnOnce() -> Result<(), String>) -> Result<bool, Str
     )
 }
 
-const INCONCLUSIVE: &str =
-    "Redunar couldn’t check for running games. Close Steam manually or choose When Steam closes.";
+const INCONCLUSIVE: &str = "Redunar couldn’t check for running games. Close Steam manually or choose When Steam closes in Manage Steam integration.";
 
 fn check_game_markers(process: &Path, uid: u32) -> Result<(), String> {
     const MAX_ENV: u64 = 2 * 1024 * 1024;
