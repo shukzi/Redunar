@@ -27,6 +27,15 @@
     <category>Game</category>
   </categories>
   <releases>
+    <release version="0.1.15" date="2026-12-31">
+      <description>
+        <ul>
+          <li>Fix a warning that could prevent Steam from restarting when no game was running.</li>
+          <li>Hide selection counts and unavailable Steam actions in the Library.</li>
+          <li>Fix hover highlights and keep launch settings in place when Steam options expand.</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.1.14" date="2026-12-31">
       <description>
         <ul>
