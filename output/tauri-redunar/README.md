@@ -6,11 +6,11 @@ workers, tray integration, and windows.
 
 ## Guides
 
-- [Architecture](../../ARCHITECTURE.md)
-- [Interface design](../../DESIGN.md)
-- [Replay and media](../../REPLAY.md)
-- [Hardware support](../../HARDWARE-SUPPORT.md)
-- [Testing](../../TESTING.md)
+- [Architecture](../../docs/ARCHITECTURE.md)
+- [Interface design](../../docs/DESIGN.md)
+- [Replay and media](../../docs/REPLAY.md)
+- [Hardware support](../../docs/HARDWARE-SUPPORT.md)
+- [Testing](../../docs/TESTING.md)
 - [History calculations](HISTORY-CALCULATIONS.md)
 - [Packaging](../../packaging/README.md)
 
@@ -49,9 +49,9 @@ Release builds use the signed GitHub release channel:
 
 ## Verification
 
-Run the automated fixtures and native probes in [TESTING.md](../../TESTING.md).
+Run the automated fixtures and native probes in [TESTING.md](../../docs/TESTING.md).
 The UI suite runner lists browser suites, checks their prerequisites and records
 results against the exact built source.
-Use [REAL-GAME-TESTING.md](../../REAL-GAME-TESTING.md) for a supported native
+Use [REAL-GAME-TESTING.md](../../docs/REAL-GAME-TESTING.md) for a supported native
 Steam run. A browser or synthetic pass does not establish codec, GPU,
 compositor, or real-game support.

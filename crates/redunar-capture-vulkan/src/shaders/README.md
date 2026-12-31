@@ -1,6 +1,6 @@
 > Scope: retain these shader/ABI and asset-generation notes when changing the
 > associated source. Dated KMS experiments are not production Replay support;
-> the active path is described in [REPLAY.md](../../../../REPLAY.md).
+> the active path is described in [REPLAY.md](../../../../docs/REPLAY.md).
 
 # Redunar overlay shaders
 
@@ -56,7 +56,7 @@ sha256sum --check glyph.sha256
 
 Then run the ignored `blend_pipeline_is_accepted_by_headless_vulkan` test with
 Mesa's software ICD and the normal real-GPU capture probes documented in the
-project `TESTING.md`.
+project [testing guide](../../../../docs/TESTING.md).
 
 `replay_rgba_to_nv12.comp` is the original GPU-only color-conversion stage for
 Instant Replay. The capture layer exports a Vulkan buffer DMA-BUF, so the

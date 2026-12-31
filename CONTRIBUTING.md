@@ -28,7 +28,7 @@ delivery date.
 ## Invited contributors
 
 Work from the repository root. Read
-[ARCHITECTURE.md](ARCHITECTURE.md) and the affected product guide before editing.
+[ARCHITECTURE.md](docs/ARCHITECTURE.md) and the affected product guide before editing.
 
 ## Redunar Engineering Standard
 
@@ -46,7 +46,7 @@ to the behavior affected, even when the diff is small.
   recording or a newer edit to make recovery easier.
 - **Keep game work bounded.** Keep blocking work off presentation paths.
   Specify queue and memory limits and what happens under pressure. Measure
-  changes against the relevant [performance targets](PERFORMANCE.md).
+  changes against the relevant [performance targets](docs/PERFORMANCE.md).
 - **Protect native boundaries.** Validate permissions and paths outside the
   webview. Pass literal process arguments. Explain why unsafe operations are
   valid, including lifetimes and thread ownership. Keep sensitive data out
@@ -151,7 +151,7 @@ are outside the validation wrapper's lock.
 
 Ordinary tests use fake hardware and private fixture state. The local app runner
 uses real user state; launch it deliberately as a manual check. Use the isolated
-constructors/probes in [TESTING.md](TESTING.md) for runtime investigations. Run only one hardware acceptance session at a time.
+constructors/probes in [TESTING.md](docs/TESTING.md) for runtime investigations. Run only one hardware acceptance session at a time.
 Never install a development package as an incidental build step.
 
 ## Checks and review
@@ -183,12 +183,12 @@ an update alone is not evidence of improved frame pacing.
 
 Use `quick` during development. Run `full` before merging any implementation
 change. The [validation workflow](.github/workflows/validate.yml) runs
-`full` on pull requests, then runs the [integration checks](TESTING.md#integration-checks).
+`full` on pull requests, then runs the [integration checks](docs/TESTING.md#integration-checks).
 These cover selected socket, media and WebKit fixtures. Run any other affected
 suites separately. Hardware checks, endurance runs and release qualification
 remain separate.
 
-Apply every relevant row below. See [Testing](TESTING.md) for commands and
+Apply every relevant row below. See [Testing](docs/TESTING.md) for commands and
 fixture requirements.
 
 | Change | Evidence to include |
@@ -197,7 +197,7 @@ fixture requirements.
 | Code or tooling | Test the intended result, a relevant failure and adjacent behavior that must stay unchanged. |
 | UI | Build the production frontend, run relevant Node and WebKit suites and inspect the result visually. Check keyboard access and pending, failed and reverted edits where relevant. |
 | Settings or storage | Test existing data, global and per-game behavior, interrupted writes, restart and recovery. State whether downgrade is safe. |
-| Session, native or hardware paths | Test unavailable capabilities, cancellation, duplicate actions and cleanup. Document the actual hardware and driver for any [hardware claim](HARDWARE-SUPPORT.md). |
+| Session, native or hardware paths | Test unavailable capabilities, cancellation, duplicate actions and cleanup. Document the actual hardware and driver for any [hardware claim](docs/HARDWARE-SUPPORT.md). |
 | Replay buffering, retention, pressure recovery or packet accounting | Test byte and memory bounds, rollover, ordering and injected stalls. Run the paced endurance check and record retained duration, segment resyncs and sampled RSS. |
 | Performance-sensitive work | Compare equivalent workloads and report measured costs, missing measurements and any missed target. |
 | Packaging or updates | Check affected packages, contents, permissions and upgrade behavior. Distinguish package inspection from installed runtime tests. |

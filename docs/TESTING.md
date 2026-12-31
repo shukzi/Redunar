@@ -34,7 +34,7 @@ A forbidden match or a search error must stop qualification. These tests
 run without building packages. Fixtures also reject a stale native lockfile
 and a replacement package with recalculated checksums. The release gate
 builds all five packages, checks the installer and verifies the unsigned
-[release candidate](docs/RELEASING.md#qualify-before-publication) when preparing a tag.
+[release candidate](RELEASING.md#qualify-before-publication) when preparing a tag.
 
 Focused checks include:
 
@@ -81,7 +81,7 @@ latency. Run them separately from ordinary validation to avoid timing contention
 
 ## Weekly maintenance
 
-[Weekly maintenance](.github/workflows/maintenance.yml) runs on Mondays at
+[Weekly maintenance](../.github/workflows/maintenance.yml) runs on Mondays at
 04:17 UTC and supports manual dispatch. The advisory job checks both Rust
 workspaces and the frontend. Two separate runners exercise all three WebKit
 groups and the performance probes. Reports from the extended jobs remain
@@ -99,7 +99,7 @@ under similar load. Hosted timings are diagnostic and do not establish
 [performance targets](PERFORMANCE.md).
 
 Full and release validation compare the names, reasons and counts of ignored
-Rust tests against [the inventory](tools/ignored-tests.txt). When adding or
+Rust tests against [the inventory](../tools/ignored-tests.txt). When adding or
 changing an exclusion, explain the prerequisite in the Rust attribute and
 update the inventory in the same change. Record the execution path as
 `integration`, `latency`, `endurance` or `host`. Review the runner selection
@@ -109,10 +109,10 @@ Host-specific Steam and Vulkan capture tests still require separate fixtures.
 
 ## Dependency checks
 
-The [advisory checks](SECURITY.md#dependency-advisories) run during CI setup.
+The [advisory checks](../SECURITY.md#dependency-advisories) run during CI setup.
 They require network access and remain separate from the offline validation
 commands. To repeat them with network access, use the tool versions in
-[CI setup](.github/actions/setup/action.yml) and run
+[CI setup](../.github/actions/setup/action.yml) and run
 `python3 tools/check-advisories.py` from the repository root. Cargo-deny
 fetches advisory data. npm sends dependency names and versions to the
 configured registry. The command does not apply updates.
