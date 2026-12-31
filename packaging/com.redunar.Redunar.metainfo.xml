@@ -27,6 +27,15 @@
     <category>Game</category>
   </categories>
   <releases>
+    <release version="0.1.14" date="2026-12-31">
+      <description>
+        <ul>
+          <li>Manage Steam integration from the Library. With one native Steam account, you can apply changes when Steam closes. Redunar leaves custom launch options untouched.</li>
+          <li>Choose MKV or MP4 and the clip length in the redesigned Instant Replay menu in OpenGL and Vulkan games.</li>
+          <li>See the clip duration and file size in the in-game save confirmation when available.</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.1.13" date="2026-12-27">
       <description>
         <ul>
