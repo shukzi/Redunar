@@ -55,6 +55,7 @@ impl Fixture {
             .stderr(Stdio::null());
         PreparedLaunch {
             command,
+            record_history: true,
             capture: None,
             profile,
             ownership: GameLaunchProcessOwnership::DirectChild,
@@ -203,6 +204,21 @@ fn failed_spawn_ends_the_reservation_and_creates_no_history() {
     assert!(f.engine.service.session_history().unwrap().is_empty());
     f.engine.start(f.plan("/bin/true", &[])).unwrap();
     f.reap();
+}
+
+#[test]
+fn launch_without_history_keeps_ownership_until_exit() {
+    let mut f = Fixture::new();
+    let mut plan = f.plan("/bin/true", &[]);
+    plan.record_history = false;
+    f.engine.start(plan).unwrap();
+    assert!(f.engine.launch_locked());
+    f.reap();
+    f.engine.tick(&MonitorSnapshot::default());
+    f.engine.finish().unwrap();
+    assert!(f.engine.service.session_history().unwrap().is_empty());
+    assert_eq!(f.engine.history_revision, 0);
+    assert!(!f.engine.launch_locked());
 }
 
 #[test]
@@ -516,7 +532,7 @@ fn public_sessions_launch_path_runs_and_records_an_isolated_direct_game() {
         .unwrap();
     let mut monitor = service.start_monitor();
     let sessions = Sessions::new(service.clone(), monitor.reader()).unwrap();
-    sessions.launch(&game.id.get().to_string()).unwrap();
+    sessions.launch(&game.id.get().to_string(), None).unwrap();
 
     // A directly launched wrapper may exit before its Vulkan producer appears.
     // Wait through the capture lifecycle's owned startup grace, plus enough
@@ -598,6 +614,7 @@ fn capture_enabled_vulkan_fixture_runs_through_tauri_session_supervisor() {
         .engine
         .start(PreparedLaunch {
             command,
+            record_history: true,
             capture: Some(capture),
             request: GameSessionRequest {
                 game_id: Some(game.id),
@@ -719,6 +736,7 @@ fn replay_enabled_vulkan_fixture_saves_clip_through_tauri_session_supervisor() {
     engine
         .start(PreparedLaunch {
             command,
+            record_history: true,
             capture: Some(capture),
             request: GameSessionRequest {
                 game_id: Some(game.id),

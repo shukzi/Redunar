@@ -17,10 +17,39 @@ function setPlateGeometry(plate,geometry){
 function measureIndicator(group,kind,active,key){
  if(!active)return;
  const box=active.getBoundingClientRect(),parent=group.getBoundingClientRect();if(!box.width||!box.height)return;
- const geometry=kind==='nav'?{x:0,y:box.top-parent.top+group.scrollTop+11,w:3,h:box.height-22,radius:2}:
+ const geometry=kind==='nav'?{x:box.left-parent.left-group.clientLeft+group.scrollLeft,y:box.top-parent.top-group.clientTop+group.scrollTop+(box.height-22)/2,w:2,h:22,radius:2}:
+  kind==='line'?{x:box.left-parent.left-group.clientLeft+group.scrollLeft,y:box.bottom-parent.top-group.clientTop+group.scrollTop-2,w:box.width,h:2,radius:1}:
   {x:box.left-parent.left-group.clientLeft+group.scrollLeft,y:box.top-parent.top-group.clientTop+group.scrollTop,w:box.width,h:box.height,radius:Number.parseFloat(getComputedStyle(active).borderRadius)||0};
  const scope=kind==='nav'?'shell':group.closest('#dialog')?'dialog':root.dataset.page;
  return {group,kind,id:scope+':'+key,geometry};
+}
+function glide(initial,paint,{onRest}){
+ let value=initial,target=initial,frame=null;
+ paint(initial);
+ function stop(){cancelAnimationFrame(frame);frame=null;}
+ function finish(){stop();paint(value=target);onRest();}
+ return {
+  stop,finish,get running(){return frame!==null;},
+  bind(render){paint=render;paint(value);},
+  to(next,{immediate}){
+   if(!immediate&&Object.keys(next).every(key=>target[key]===next[key]))return;
+   stop();
+   const from=value,start=performance.now();
+   target=next;
+   if(immediate||from.y!==next.y)return finish();
+   const duration=195;
+   function step(now){
+    const t=Math.max(0,(now-start)/duration);
+    if(t>=1)return finish();
+    const u=1-(1-t)**3;
+    const x=from.x+(next.x-from.x)*u;
+    const w=from.w+(next.w-from.w)*u;
+    frame=requestAnimationFrame(step);
+    paint(value={...next,x,w});
+   }
+   frame=requestAnimationFrame(step);
+  }
+ };
 }
 function indicator({group,kind,id,geometry},seen){
  seen.add(id);
@@ -34,7 +63,8 @@ function indicator({group,kind,id,geometry},seen){
  if(group.dataset.selectionIndicator!==kind)group.dataset.selectionIndicator=kind;
  const paint=geometry=>{if(!plate.isConnected){state?.motion.stop();return;}setPlateGeometry(plate,geometry);};
  if(!state){
-  state={plate,group,motion:springMotion(geometry,paint,{onRest:()=>plate.removeAttribute('data-moving')})};
+  const driver=kind==='line'?glide:springMotion;
+  state={plate,group,motion:driver(geometry,paint,{onRest:()=>plate.removeAttribute('data-moving')})};
  } else {state.group=group;state.motion.bind(paint);state.motion.to(geometry,{immediate:reducedPreference.matches||snapNext});}
  indicators.set(id,state);plateStates.set(plate,state);
  if(state.motion.running&&!plate.hasAttribute('data-moving'))plate.dataset.moving='true';
@@ -53,7 +83,8 @@ export function refreshWorkspacePresentation(){
  if(nav)measure(nav,'nav',nav.querySelector('.nav-link.active'),'navigation');
  document.querySelectorAll('.tabbar,.history-view-toggle,.overview-view-toggle').forEach(group=>{
   const buttons=[...group.querySelectorAll(':scope>button')];
-  measure(group,'tabs',buttons.find(button=>button.classList.contains('active')),'tabs:'+buttons.map(button=>button.dataset.globalTab||button.dataset.libraryTab||button.dataset.gameSettingsTab||button.dataset.overlayEditorTab||button.dataset.historyView||button.dataset.overviewView||button.textContent.trim()).join('|'));
+  const kind=group.matches('.profile-tabs,.global-tabs')?'line':'tabs';
+  measure(group,kind,buttons.find(button=>button.classList.contains('active')),kind+':'+buttons.map(button=>button.dataset.globalTab||button.dataset.libraryTab||button.dataset.gameSettingsTab||button.dataset.overlayEditorTab||button.dataset.historyView||button.dataset.overviewView||button.textContent.trim()).join('|'));
  });
  const clips=document.querySelector('.clip-collection');if(clips)measure(clips,'segment',clips.querySelector('[aria-pressed=true]'),'clip-collection');
  document.querySelectorAll('.choice-switcher').forEach(group=>measure(group,'segment',group.querySelector('button[aria-pressed=true]'),'choice:'+(group.dataset.choiceGroup||group.getAttribute('aria-label'))));
@@ -101,6 +132,8 @@ export function setControlHint(owner,text){
  else owner.removeAttribute('title');
 }
 addEventListener('resize',()=>{snapNext=true;schedule();});
+// Font metrics can change button widths without changing the selection.
+document.fonts?.addEventListener('loadingdone',()=>{snapNext=true;schedule();});
 reducedPreference.addEventListener('change',()=>{if(reducedPreference.matches)for(const state of indicators.values())state.motion.finish();schedule();});
 addEventListener('pagehide',()=>{for(const state of indicators.values())state.motion.stop();indicators.clear();for(const observer of observed.values())observer.disconnect();observed.clear();});
 addEventListener('pageshow',schedule);

@@ -10,10 +10,10 @@
 .steam-setup-notice{margin-top:16px}
 .steam-setup-retry{margin-top:10px}
 .steam-options-field{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:12px;margin-top:12px}
-.steam-options-field textarea{box-sizing:border-box;width:100%;min-width:0;resize:vertical;padding:10px 12px;background:#111;border:1px solid #414141;border-radius:6px;color:var(--text);font:11px/1.6 "Noto Sans Mono",monospace;overflow-wrap:anywhere}
+.steam-options-field textarea{box-sizing:border-box;width:100%;min-width:0;resize:none;padding:10px 12px;background:#111;border:1px solid #414141;border-radius:6px;color:var(--text);font:11px/1.6 "Noto Sans Mono",monospace;overflow-wrap:anywhere}
 .steam-options-field textarea:focus-visible{outline:2px solid #e7474f;outline-offset:2px}
 .steam-options-field .button{white-space:nowrap}
-@media(max-width:700px){.library-start-guide{align-items:start;flex-direction:column;padding:16px}.game-detail>.steam-setup-card{padding:18px}.steam-options-field{grid-template-columns:minmax(0,1fr)}.steam-options-field .button{justify-self:start}}
+@media(max-width:700px){.library-start-guide{align-items:start;flex-direction:column;padding:16px}.game-detail>.steam-setup-card{padding:18px}}
 
 .library-more {position:relative;z-index:6}
 .library-more summary {list-style:none;cursor:pointer;min-width:40px}
@@ -50,3 +50,10 @@
 }
 .game-more [data-action=steam-options]::after {margin-left:auto}
 #steam-options-form .steam-options-field {margin-bottom:12px}
+
+#dialog [data-copy-command]{width:40px;height:40px;padding:0}
+#dialog [data-copy-command] [data-lucide=triangle-exclamation-point]{color:var(--red)}
+@media(prefers-reduced-motion:no-preference){
+ [data-copy-command] [data-lucide=check]{animation:copy-check 180ms ease-out}
+}
+@keyframes copy-check{from{opacity:0;transform:scale(.6)}}

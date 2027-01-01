@@ -1,48 +1,10 @@
-/* The native dialog owns scrolling, including the header and action bar. */
-#dialog {
-  --dialog-padding: 22px;
-  box-sizing: border-box;
-  width: 560px;
-  max-width: calc(100vw - 32px);
-  max-height: calc(100dvh - 48px);
-  padding: 0;
-  overflow: auto;
-  overflow-wrap: anywhere;
-  background: #111;
-  border: 1px solid #454545;
-  border-radius: 12px;
-  box-shadow: none;
-}
-#dialog:has(.compact-clip-form, [data-kind=warning], [data-action=confirm-trash-deletion], [data-action=confirm-profile-reset]) {
-  width: 460px;
-  padding: 0;
-}
-#dialog:has(.clip-export-options, .clip-export-running) { width: 440px; }
-/* Keep the launch fields in place as Steam status loads and options unfold. */
-#dialog:has(#edit-launch-form .steam-setup-card) {
-  --launch-top: max(24px, 50dvh - 400px);
-  margin-block-start: var(--launch-top);
-  max-height: calc(100dvh - var(--launch-top) - 24px);
-  scrollbar-gutter: stable;
+#dialog { box-sizing: border-box; overflow: auto; overflow-wrap: anywhere; }
+#dialog .dialog-head h2 { min-width: 0; margin: 0; letter-spacing: -.5px; }
+#dialog-body { min-width: 0; }
+#dialog-body .dialog-actions > button.button {
+  min-width: 0; white-space: normal; overflow-wrap: anywhere;
 }
 #dialog::backdrop { background: #0009; backdrop-filter: blur(5px); }
-#dialog .dialog-head,
-#dialog:has(.clip-export-options, .clip-export-running) .dialog-head {
-  align-items: center;
-  gap: 12px;
-  margin: 0;
-  padding: 16px var(--dialog-padding);
-  border-bottom: 1px solid #303030;
-  background: #181818;
-}
-#dialog .dialog-head h2 {
-  min-width: 0;
-  margin: 0;
-  font-size: 20px;
-  font-weight: 500;
-  line-height: 1.3;
-  letter-spacing: -.5px;
-}
 #dialog .dialog-close {
   display: grid; place-items: center; flex: none; width: 32px; height: 32px;
   padding: 0; border: 0; border-radius: 6px;
@@ -54,7 +16,6 @@
 #dialog .dialog-close:disabled { opacity: .35; cursor: default; }
 #dialog .dialog-close:focus-visible { outline: 2px solid #ff8288; outline-offset: 3px; }
 
-#dialog-body { min-width: 0; padding: 20px var(--dialog-padding) 0; }
 #dialog-body > p { margin: 0; color: #b0b0b0; font-size: 13px; line-height: 1.5; }
 #dialog-body > p + p { margin-top: 12px; }
 #dialog-body > .dialog-supporting { margin-top: 8px; font-size: 12px; }
@@ -62,46 +23,6 @@
 #dialog .form-label { gap: 8px; color: var(--text); }
 #dialog .form-label:has(+ .form-label) { margin-bottom: 16px; }
 #dialog .form-label .picker-field { margin-top: 0; }
-#dialog .form-label input:not([type=range]),
-#dialog .form-label textarea { border-color: #3b3b3b; background: #121212; border-radius: 5px; }
-#dialog .form-label input:not([type=range]):focus,
-#dialog .form-label textarea:focus { border-color: var(--red); }
-
-/* Keep submit buttons in their forms. Only the bar extends past the body inset. */
-#dialog-body .dialog-actions {
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(0, 1fr);
-  align-items: stretch;
-  gap: 0;
-  width: auto;
-  margin: 20px calc(-1 * var(--dialog-padding)) 0;
-  padding: 0;
-  border: 0;
-  border-top: 1px solid #303030;
-  background: #181818;
-}
-#dialog-body :is(.compact-clip-form, .clip-export-running) .dialog-actions { margin-top: 0; }
-#dialog-body .dialog-actions > button.button {
-  min-width: 0; min-height: 50px; padding: 10px 12px;
-  border: 0; border-radius: 0; background: transparent; color: var(--text);
-  white-space: normal; overflow-wrap: anywhere; font-size: 12px; line-height: 1.4;
-  transform: none;
-}
-#dialog-body .dialog-actions > button.button.primary {
-  background: #291619; color: #ffadb2;
-}
-#dialog-body .dialog-actions > button.button:not([hidden]) ~ .button {
-  border-inline-start: 1px solid #303030;
-}
-#dialog-body .dialog-actions > button.button:not([hidden]) ~ .button.primary {
-  border-inline-start-color: #493036;
-}
-#dialog-body .dialog-actions > button:is(.danger, [data-action=discard-and-restart], [data-action=clear-trash-bin]) {
-  color: #ffadb2;
-}
-#dialog-body .dialog-actions > button.button:hover:not(:disabled) { background: #2b2b30; }
-#dialog-body .dialog-actions > button.button.primary:hover:not(:disabled) { background: #5a222a; }
 #dialog-body .dialog-actions > button.button:focus-visible { outline: 2px solid #ff8288; outline-offset: -3px; }
 #dialog-body .dialog-actions > button.button[data-export-working]:disabled { opacity: 1; cursor: wait; }
 
@@ -115,10 +36,110 @@
 }
 @keyframes dialog-backdrop-enter { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { #dialog .dialog-close { transition: none; } }
-@media (max-width: 600px) {
-  #dialog { --dialog-padding: 16px; }
-  #dialog .dialog-head h2 { font-size: 19px; }
+
+/* The native dialog owns focus and scrolling. Leave room above the title
+   so the close button never covers a wrapped heading. */
+html body #dialog:has(#dialog-body) {
+  --dialog-padding: clamp(18px, 5vw, 32px);
+  width: min(var(--dialog-size, 440px), calc(100vw - 32px));
+  max-height: calc(100dvh - 40px);
+  margin: auto;
+  padding: 0 0 30px;
+  scrollbar-gutter: auto;
+  background: #19191b;
+  border: 1px solid #39393c;
+  border-radius: 16px;
+  box-shadow: 0 18px 48px #0006;
 }
-@media (max-width: 439px) {
-  #dialog-body .dialog-actions > button.button { padding-inline: 7px; }
+#dialog:has(.discovery-list, .trashed-clip-list, section, .dialog-actions button:nth-child(3)) { --dialog-size: 520px; }
+#dialog:has(.form-label, .clip-export-options, input:not([type=checkbox],[type=hidden]), textarea) { --dialog-size: 560px; }
+html body #dialog:has(#dialog-body) .dialog-head {
+  position: relative; display: flex; justify-content: center; text-align: center;
+  margin: 0; padding: 50px var(--dialog-padding) 0; border: 0; background: none;
+}
+#dialog .dialog-head h2 { flex: none; max-width: 100%; text-wrap: balance; font-size: 20px; font-weight: 600; line-height: 28px; }
+#dialog .dialog-close { position: absolute; top: 12px; right: 12px; border-radius: 9px; }
+#dialog .dialog-close:hover:enabled { background: #29292b; }
+#dialog #dialog-body { padding: 18px var(--dialog-padding) 0; }
+#dialog #dialog-body > p, #dialog #dialog-body form > p:not(.form-label), #dialog .export-complete {
+  text-align: center; text-wrap: balance; font-size: 14px; line-height: 1.55; color: #bcbcbc;
+}
+#dialog #dialog-body .dialog-actions {
+  display: flex; flex-wrap: wrap; justify-content: center; align-items: center;
+  gap: 10px; margin: 26px 0 0; padding: 0; background: none; border: 0;
+}
+#dialog #dialog-body .dialog-actions > button.button {
+  width: auto; max-width: 100%; flex: 0 1 auto; padding: 8px 15px; min-height: 40px;
+  border-radius: 10px; font-size: 13px; line-height: 20px;
+  border: 1px solid #444; background: #232325; color: #eee;
+}
+#dialog #dialog-body .dialog-actions > button.button:hover:enabled { background: #2c2c2f; border-color: #555; }
+#dialog #dialog-body .dialog-actions > button.button.primary { background: #c6313c; border-color: #ed525b; color: white; }
+#dialog #dialog-body .dialog-actions > button.button.primary:hover:enabled { background: #da3b46; border-color: #f66971; }
+#dialog #dialog-body .form-label { gap: 8px; margin: 0; min-width: 0; }
+#dialog #dialog-body .form-label + .form-label { margin-top: 20px; }
+#dialog .picker-field { gap: 10px; }
+#dialog .picker-field > .button { min-height: 44px; border-radius: 10px; padding-inline: 14px; }
+#dialog #dialog-body .form-label :is(input:not([type=range],[type=checkbox],[type=radio],[type=hidden]),textarea) {
+  background-color: #101011; border: 1px solid #404043; border-radius: 10px; padding: 10px 13px;
+  min-height: 44px; min-width: 0; color: #eee;
+}
+#dialog #dialog-body .form-label :is(input,textarea):focus-visible { border-color: #ed515b; outline: 2px solid #ed515b44; outline-offset: 1px; }
+#dialog .form-label .small-note, #dialog #discovery-form > .discovery-list { margin: 0; }
+#edit-launch-form [data-action=manage-steam]:not([hidden]) { display: block; margin: 20px auto 0; }
+#dialog #dialog-body .discovery-list, #dialog .trashed-clip-list {
+  display: grid; gap: 5px; padding: 6px; border: 1px solid #353537; background: #101011;
+  border-radius: 14px; max-height: min(340px,42dvh); overflow-y: auto;
+}
+#dialog #dialog-body .discovery-list .discovery-row {
+  display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 10px 12px;
+  border: 1px solid transparent; border-radius: 9px; background: transparent;
+}
+#dialog #dialog-body .discovery-list .discovery-row:hover:not(:has(:disabled)) { background: #1c1c1e; }
+#dialog #dialog-body .discovery-list .discovery-row:has(:checked) { background: #252527; border-color: #49494c; }
+#dialog .discovery-row strong { min-width: 0; overflow-wrap: anywhere; font-size: 13px; }
+#dialog .discovery-row small { margin-inline-start: auto; font-size: 12px; color: #aaa; text-align: right; }
+@media (max-width: 480px) {
+  #dialog #dialog-body .picker-field { display: flex; flex-wrap: wrap; }
+  #dialog .picker-field input { flex: 1 1 160px; }
+  #dialog #dialog-body .dialog-actions { flex-direction: column-reverse; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  #dialog[open] { animation: dialog-enter 170ms cubic-bezier(.2,0,.2,1); }
+  #dialog progress::-webkit-progress-value { transition: width 150ms ease-out; }
+  #dialog :is(.trash-bin-row,.discovery-row) { transition: background-color 140ms,border-color 140ms; }
+}
+#dialog progress {
+  appearance: none; -webkit-appearance: none; display: block; width: 100%; height: 10px;
+  border: 0; border-radius: 10px; overflow: hidden; background: #353538; accent-color: var(--red);
+}
+#dialog progress::-webkit-progress-bar { background: #353538; border-radius: 10px; }
+#dialog progress::-webkit-progress-value { background: var(--red); border-radius: 10px; }
+#dialog progress::-moz-progress-bar { background: var(--red); border-radius: 10px; }
+#clip-export-percent { font-variant-numeric: tabular-nums; color: #eee; }
+.clip-export-spinner, .updater-spinner { animation-duration: 1s; }
+#dialog .trashed-clip-list {
+  gap: 4px; max-height: min(42dvh,380px); margin: 20px 0 0; scrollbar-gutter: auto;
+}
+#dialog .trash-bin-row {
+  display: flex; align-items: center; gap: 12px; padding: 10px; flex-wrap: wrap;
+  border: 0; border-radius: 9px;
+}
+#dialog .trash-bin-row:is(:hover,:focus-within) { background: #1d1d1f; }
+#dialog .trash-bin-row > svg { width: 18px; height: 18px; color: #aaa; flex: none; }
+#dialog .trash-file { min-width: 0; flex: 1 1 105px; overflow-wrap: anywhere; }
+#dialog .trash-file strong { display: block; font: 500 13px/20px var(--sans); }
+#dialog .trash-file small { display: block; margin-top: 3px; color: #aaa; font: 12px/16px var(--sans); }
+#dialog .trash-bin-actions { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+#dialog .trash-bin-actions button {
+  display: grid; place-items: center; min-height: 36px; padding: 0 12px; border: 1px solid #404043;
+  color: #eee; background: #222224; border-radius: 9px; font-size: 13px; font-weight: 500;
+}
+#dialog .trash-bin-actions button:enabled:hover { background: #303033; }
+#dialog .trash-bin-actions .trash-delete { padding: 0; width: 36px; background: transparent; border-color: transparent; color: #aaa; }
+#dialog .trash-bin-actions .trash-delete svg { width: 16px; height: 16px; }
+#dialog .trash-bin-actions .trash-delete:enabled:is(:hover,:focus-visible) { background: #351c20; border-color: #613037; color: #ff838b; }
+@media (max-width: 415px) {
+  #dialog .trash-bin-row > svg { display: none; }
+  #dialog .trash-file { flex-basis: 100%; }
 }

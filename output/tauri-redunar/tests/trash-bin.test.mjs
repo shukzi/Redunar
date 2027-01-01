@@ -16,3 +16,9 @@ test('partial failures remain explicit and safely escaped',()=>{
  const html=trashDeletionResultMarkup({deleted:['one.mkv'],failures:[['<other>.mkv','Changed & restored']]});
  assert.match(html,/1 clip permanently deleted/);assert.match(html,/&lt;other&gt;.mkv/);assert.match(html,/Changed &amp; restored/);
 });
+test('each icon action names the exact clip without interpreting filename markup',()=>{
+ const html=trashBinMarkup([{file_name:'A & "B".mkv',bytes:25}]);
+ assert.match(html,/aria-label="Restore A &amp; &quot;B&quot;.mkv"/);
+ assert.match(html,/aria-label="Delete A &amp; &quot;B&quot;.mkv permanently"/);
+ assert.match(html,/data-lucide="trash"/);
+});

@@ -36,7 +36,7 @@ with WebviewFixture(__file__) as harness:
     manager.add_script(WebKit2.UserScript.new(extra,WebKit2.UserContentInjectedFrames.TOP_FRAME,WebKit2.UserScriptInjectionTime.START,None,None))
     try:
         view.load_uri(f'http://127.0.0.1:{server.server_port}/#overview')
-        wait_for("typeof q==='function'&&q('#session-name')?.textContent==='No game running'&&bridge.releaseUpdate")
+        wait_for("typeof q==='function'&&q('#session-name')?.textContent==='No active game'&&bridge.releaseUpdate")
         test('Native sidebar clears the titlebar without a clipped page layer', "const header=q('.window-titlebar').getBoundingClientRect(),sidebar=q('.sidebar').getBoundingClientRect(),logo=q('.brand-wordmark').getBoundingClientRect(),shell=getComputedStyle(q('.app-shell'));check(Math.abs(sidebar.top-header.bottom)<1,'sidebar starts below titlebar');check(logo.top-header.bottom>=24,'wordmark has headroom');check(sidebar.bottom<=innerHeight,'sidebar stays inside window');check(shell.overflowX==='visible'&&shell.overflowY==='visible'&&shell.zIndex==='auto','no redundant page clipping or stacking layer');")
         test('Startup does not enumerate microphone devices', "check(!bridge.inputRequests,'no input discovery');check(q('.recent-capture-grid a'),'clips loaded');")
         js("window.summaryNode=q('#session-capture-summary').firstElementChild;window.summaryMutations=0;window.summaryObserver=new MutationObserver(records=>summaryMutations+=records.length);summaryObserver.observe(q('#session-capture-summary'),{childList:true,subtree:true});window.initialPolls=bridge.calls.filter(c=>c.command==='daemon_status').length;window.idleWrites=0;window.idleWriteObserver=new MutationObserver(records=>idleWrites+=records.length);idleWriteObserver.observe(q('[data-action=save-replay]'),{attributes:true,attributeFilter:['aria-busy']});")
@@ -49,7 +49,7 @@ with WebviewFixture(__file__) as harness:
         wait_for("q('.sidebar-update-badge')")
         test('Startup update completion preserves Replay, filter and focus', "check(q('#clip-video')===playerNode,'player retained');check(q('.clip-list')===railNode,'rail retained');check(q('#clip-search').value==='long'&&document.activeElement===q('#clip-search'),'filter and focus retained');check(bridge.calls.filter(c=>c.command==='clip_playback_path').length===playbackCalls,'no repeated preparation');")
         js("qa('#toast .toast-dismiss').forEach(button=>button.click())")
-        route('global')
+        window.resize(1280,720);route('global')
         pump(700)
         js("window.idlePlateMutations=0;window.idlePlateObserver=new MutationObserver(records=>idlePlateMutations+=records.length);qa('.selection-indicator').forEach(plate=>idlePlateObserver.observe(plate,{attributes:true}));document.dispatchEvent(new Event('choice-switcher-sync'));")
         pump(150)

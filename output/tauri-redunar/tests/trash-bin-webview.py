@@ -55,7 +55,7 @@ with WebviewFixture(__file__) as harness:
         capture('clear-confirmation')
         js("bridge.partial=true;click('[data-action=confirm-trash-deletion]');click('[data-action=confirm-trash-deletion]')");pump(450)
         test('Double click runs one deletion and preserves partial failures',"check(bridge.deleteCalls===1,'one request');check(bridge.trash.length===1,'failed clip retained');check(q('#dialog-body').textContent.includes('was restored'),'failure visible');")
-        test('Back to bin fills the action bar', "const bar=q('#dialog .dialog-actions'),back=bar.querySelector('[data-action=view-clip-trash]');check(back.offsetWidth===bar.clientWidth&&getComputedStyle(back).borderLeftWidth==='0px','single action without divider');")
+        test('Back to bin stays centered and compact', "const bar=q('#dialog .dialog-actions'),back=bar.querySelector('[data-action=view-clip-trash]');check(back.offsetWidth<bar.clientWidth&&getComputedStyle(bar).justifyContent==='center','single centered action');")
         capture('partial-failure')
         js("bridge.partial=false;click('[data-action=view-clip-trash]')");pump(200)
         js("click('[data-action=clear-trash-bin]')");pump(200)

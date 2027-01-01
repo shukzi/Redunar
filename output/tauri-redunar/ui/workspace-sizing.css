@@ -52,9 +52,6 @@
   .controls-panel > p, .search input { font-size: 12px; }
   .library-game strong { font-size: 13px; }
   .library-game small, .catalog-label, .catalog-note p { font-size: 11px; }
-  .history-row strong { font-size: 15px; }
-  .history-row > small, .history-row > span { font-size: 11px; }
-  .history-stats .stat strong { font-size: 28px; }
 
   /* A narrower native window keeps readable navigation and uses the existing
      stacked page layouts instead of shrinking the whole interface. */
@@ -72,7 +69,6 @@
     .panel { padding: 22px; }
     .stat { padding: 0 12px; }
     .stat strong { font-size: 31px; }
-    .history-stats .stat strong { font-size: 23px; }
     .field select { min-width: 110px; max-width: 155px; }
   }
 

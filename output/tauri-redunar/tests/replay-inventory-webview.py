@@ -21,6 +21,7 @@ with WebviewFixture(__file__) as harness:
     original_animations = gtk_settings.get_property('gtk-enable-animations')
     gtk_settings.set_property('gtk-enable-animations', True)
     extra = r"""
+    bridge.replayRuntime={phase:'Buffering',can_save:true,completed_save_revision:0};
     bridge.clipMotion=[];
     const originalAnimate=Element.prototype.animate;
     Element.prototype.animate=function(frames,timing){
@@ -42,6 +43,47 @@ with WebviewFixture(__file__) as harness:
         view.load_uri(f'http://127.0.0.1:{server.server_port}/#replay')
         wait_for("window.qa&&qa('[data-clip]').length===3")
         pump(1400)
+        js("window.firstRow=q('[data-clip]');click('[data-refresh-key=clips]')")
+        wait_for("q('[data-refresh-key=clips]').dataset.refreshState==='success'")
+        test('An unchanged inventory keeps mounted previews', """
+            check(firstRow.isConnected,'same row on first refresh');
+            window.removedClip=bridge.clips.shift();
+            window.favoriteTarget=bridge.clips[0].file_name;
+            check(q('#clip-video').dataset.clipId===removedClip.file_name,'selected clip removed');
+            bridge.setHandler('replay_storage_status',()=>new Promise(resolve=>bridge.finishStorage=resolve));
+            click('[data-refresh-key=clips]');
+        """)
+        wait_for("bridge.finishStorage")
+        js("qa('[data-favorite-clip]')[1].click()")
+        pump(200)
+        js("""window.storageResult={used_bytes:204000000,available_bytes:137400000000,total_bytes:512000000000};
+            bridge.setHandler('replay_storage_status',async()=>storageResult);
+            bridge.holdClips=true;
+            bridge.finishStorage(storageResult);""")
+        wait_for("bridge.releaseClips")
+        js("""window.secondTarget=bridge.clips[1].file_name;
+            qa('[data-favorite-clip]')[2].click();
+            bridge.holdClips=false;bridge.releaseClips();delete bridge.releaseClips;""")
+        wait_for("!q('[data-refresh-key=clips]').disabled")
+        wait_for("qa('[data-clip]').length===2")
+        test('A retry reconciles inventory after a favorite interrupts storage discovery', """
+            const favorites=bridge.clips.filter(item=>item.favorite);
+            check(favorites.length===2&&favorites[0].file_name===favoriteTarget&&favorites[1].file_name===secondTarget,'exact file favorited');
+            check(qa('[data-favorite-clip][aria-pressed=true]').length===2,'both stars match saved files');
+            bridge.clips.unshift(removedClip);click('[data-refresh-key=clips]');
+        """)
+        wait_for("qa('[data-clip]').length===3")
+        js("""bridge.setHandler('replay_storage_status',()=>new Promise(resolve=>bridge.finishAutomatic=resolve));
+            bridge.replayRuntime={phase:'Buffering',can_save:true,completed_save_revision:1};""")
+        wait_for("bridge.finishAutomatic")
+        js("""qa('[data-favorite-clip]').find(el=>el.dataset.favoriteClip===favoriteTarget).click();
+            bridge.setHandler('replay_storage_status',async()=>storageResult);
+            bridge.finishAutomatic(storageResult);""")
+        wait_for("qa('[data-favorite-clip][aria-pressed=true]').length===1&&!q('[data-favorite-clip]:disabled')")
+        pump(350)
+        test('Automatic refresh retains a favorite change during storage discovery', """
+            check(!bridge.clips.find(item=>item.file_name===favoriteTarget).favorite&&q('[data-favorite-clip][aria-pressed=true]').dataset.favoriteClip===secondTarget,'star stays off');
+        """)
         js("""window.video=q('#clip-video');window.rail=q('.clip-list');
             window.selection=q('[data-selected-clip-title]').textContent;
             window.preparations=bridge.calls.filter(c=>c.command==='clip_playback_path').length;
@@ -161,6 +203,7 @@ with WebviewFixture(__file__) as harness:
         add_clip('redunar-first-after-empty.mp4', 13)
         wait_for("qa('[data-clip]').length===1")
         test('The first arrival into an empty collection also gets the approved fade', "check(bridge.clipMotion.some(m=>m.clip==='redunar-first-after-empty.mp4'&&m.duration===180),'empty-list arrival fades');")
+        wait_for("!q('[data-action=reload-clips]').disabled")
         js("""
             window.oldVideo=q('#clip-video');
             bridge.clips[0].identity='changed';bridge.clips[0].imported=true;

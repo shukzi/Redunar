@@ -1,3 +1,5 @@
+import {openGameSteam} from './steam-game.mjs';
+export {steamLabel,configured} from './steam-game.mjs';
 // Launch text and paths never cross the write boundary. The service verifies
 // both IDs again when Steam closes, including after a Redunar restart.
 const escape=value=>String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -15,13 +17,10 @@ export function scanRows(candidates,games){
  });
 }
 
-function choices(state,scan){
- const label=scan?(state.running?'Restart Steam to apply launch options?':'Set up Steam launch options?'):'Apply changes';
- if(scan&&state.running==null)return '<div class="steam-timing">Steam status unavailable. You can set up Steam later.</div>';
- const options=scan?[[state.running?'restart':'now','Yes'],['skip','No']]:
-  state.running===false?[['now','Apply now']]:state.running?[['restart','Restart Steam now'],['closed','When Steam closes']]:[];
- return `<div class="steam-timing" hidden role="group" aria-label="${label}">
- <strong>${label}</strong>
+function choices(state){
+ const options=state.running===false?[['now','Apply now']]:state.running?[['restart','Restart Steam now'],['closed','When Steam closes']]:[];
+ return `<div class="steam-timing" hidden role="group" aria-label="Apply changes">
+ <strong>Apply changes</strong>
  <div>${options.map(([id,label])=>`<button type="button" class="button" data-when="${id}">${label}</button>`).join('')}</div>
  ${state.running==null?'<small>Steam status unavailable. Try again later.</small>':''}</div>`;
 }
@@ -36,7 +35,7 @@ function list(rows,state,scan){
  <div class="discovery-list">${rows.map((r,i)=>`<label class="discovery-row ${r.disabled?'unavailable':''}">
  <input type="checkbox" name="${scan?'candidateId':'steamGame'}" data-index="${i}" value="${escape(r.value)}" ${r.disabled?'disabled':scan?'checked':''}>
  <strong>${escape(r.name)}${(r.steamId??r.app)&&duplicates.has(r.name)?' · Steam ID '+escape(r.steamId??r.app):''}</strong><small>${escape(r.note)}</small></label>`).join('')||'<p class="empty">No installed games were found.</p>'}</div>
- ${choices(state,scan)}</div>`;
+ ${scan?'':choices(state)}</div>`;
 }
 
 export function selectionLimit(catalogSize){
@@ -51,7 +50,8 @@ function bind(form,rows,state,scan,limit=512){
  let when=scan?'skip':state.running===false?'now':state.running?'closed':'skip';
  function read(){
   const selected=boxes.filter(b=>b.checked).map(b=>rows[b.dataset.index]);
-  return {selected,when:selected.some(r=>r.app)?when:'skip'};
+  if(scan)return {selected:selected.length<=limit?selected:[],when:'skip'};
+  return {selected,when};
  }
  function update(){
   const {selected}=read(),n=selected.length;
@@ -62,13 +62,17 @@ function bind(form,rows,state,scan,limit=512){
    for(const box of boxes)box.disabled=n>=limit&&!box.checked;
   }
   all.parentElement.hidden=!boxes.length||(boxes.length===1&&limit>0);
-  const steam=selected.some(r=>r.app);
-  choices.hidden=!steam||(!scan&&form.dataset.operation==='cancel');
+  if(scan){
+   submit.disabled=!n;
+   submit.textContent='Add games';
+   return;
+  }
+  choices.hidden=!n||form.dataset.operation==='cancel';
   for(const button of buttons)button.setAttribute('aria-pressed',String(button.dataset.when===when));
-  submit.disabled=!n||(!scan&&state.running==null&&form.dataset.operation!=='cancel');
+  submit.disabled=!n||(state.running==null&&form.dataset.operation!=='cancel');
   submit.textContent=form.dataset.operation==='cancel'?'Cancel pending changes':
-   steam&&when==='restart'?(scan?'Add and restart Steam':form.dataset.operation==='remove'?'Remove and restart Steam':'Set up and restart Steam'):
-   scan?'Add games':form.dataset.operation==='remove'?'Remove integration':'Set up Steam';
+   when==='restart'?(form.dataset.operation==='remove'?'Remove and restart Steam':'Set up and restart Steam'):
+   form.dataset.operation==='remove'?'Remove integration':'Set up Steam';
  }
  all.onchange=()=>{boxes.forEach((box,i)=>{box.checked=all.checked&&i<limit;});update();};
  for(const box of boxes)box.onchange=update;
@@ -76,17 +80,41 @@ function bind(form,rows,state,scan,limit=512){
  update();return {read,update};
 }
 
-export function scanContent(candidates,games,state){
- const rows=scanRows(candidates,games);
- const html=`<form id="discovery-form">${list(rows,state,true)}
- ${actions('Add games')}</form>`;
- return {rows,html};
+export function scanContent(candidates,games,state={}){
+ const rows=scanRows(candidates,games).filter(row=>!row.disabled);
+ const limit=selectionLimit(games.length);
+ if(!limit||!rows.length){
+  const title=!limit?'Library full':candidates.length?'No new games':'No games found';
+  const hint=!limit?'Remove a game from your library before adding another.':
+   !candidates.length?'Choose a program to add a game manually.':
+   candidates.some(c=>!c.importable)?'No new games have an available launcher.':'All available games are in your library.';
+  const add=limit?'<button type="button" class="button primary" data-action="add-game">Add manually</button>':'';
+  return {title,rows:[],html:`<p>${hint}</p><div class="dialog-actions"><button type="button" class="button" data-close>Close</button>${add}</div>`};
+ }
+ const saved=new Map(state.saved);
+ for(const row of rows){
+  if(row.app&&saved.get(row.app)===true)row.note='Steam · Configured';
+ }
+ const single=rows.length===1;
+ const title=single?`Add ${rows[0].name} to your library?`:'Add games to your library';
+ const hint=rows[0].app?(saved.get(rows[0].app)===true?'Steam integration is already set up.':'Found in Steam. Launch options stay unchanged.'):
+  rows[0].steamId?'Found in Flatpak Steam. Steam integration requires the native Steam client.':'Found a desktop entry for this game.';
+ const html=`${single?'<p>'+hint+'</p>':''}<form id="discovery-form">${single?'':list(rows,state,true)}
+ ${actions(single?'Add game':'Add games')}</form>`;
+ return {title,rows,html};
 }
 export function showScan(candidates,games,state,modal){
- const {rows,html}=scanContent(candidates,games,state);
- modal('Add games to library',html);
+ const {title,rows,html}=scanContent(candidates,games,state);
+ modal(title,html);
+ if(!rows.length)return;
  const form=document.querySelector('#discovery-form');
- form.selection=bind(form,rows,state,true,selectionLimit(games.length));
+ if(rows.length===1){
+  const submit=form.querySelector('[type=submit]');
+  form.selection={
+   read:()=>({selected:rows,when:'skip'}),
+   update(){submit.disabled=false;submit.textContent='Add game';}
+  };
+ }else form.selection=bind(form,rows,state,true,selectionLimit(games.length));
 }
 
 export function importedChanges(selected,games){
@@ -112,8 +140,9 @@ export function setupPlan(changes,state){
 }
 
 export function needsSteamSetup(g,state){
- return !!g&&!!nativeSteam(g)&&!state.error&&state.running!=null&&
-  !state.pending.some(change=>change.app===g.steam_app_id)&&
+ // The running state controls restart availability. A queue error can belong to another game.
+ return !!g&&!!nativeSteam(g)&&
+  !state.pending.some(change=>change.app===g.steam_app_id||change.game===g.id&&g.id!=null)&&
   new Map(state.saved).get(g.steam_app_id)===false;
 }
 
@@ -122,10 +151,15 @@ export async function steamState(call){
  catch(error){return {running:null,pending:[],error:String(error)};}
 }
 
-export function manageSteam(games,state,modal,submit,only=null){
+export function manageSteam(games,state,modal,submit,only=null,options={}){
  const eligible=games.filter(g=>nativeSteam(g)&&(!only||g.id===only));
- const pending=state.pending.filter(c=>!only||c.game===only);
- const free=eligible.filter(g=>!pending.some(c=>c.game===g.id));
+ // A reimport can give a pending app a new catalog ID. Cancel with the
+ // original queued identity even when that profile no longer exists.
+ const pending=state.pending.filter(c=>!only||c.game===only||eligible.some(g=>g.steam_app_id===c.app));
+ if(only&&!pending.length&&eligible.length===1){
+  return openGameSteam(eligible[0],state,modal,submit,options);
+ }
+ const free=eligible.filter(g=>!pending.some(c=>c.game===g.id||c.app===g.steam_app_id));
  const saved=new Map(state.saved);
  const modes=[];
  if(free.some(g=>saved.get(g.steam_app_id)===false))modes.push(['enable','Set up']);
@@ -133,7 +167,7 @@ export function manageSteam(games,state,modal,submit,only=null){
  if(pending.length)modes.push(['cancel','Pending changes']);
  function open(operation){
   const cancelling=operation==='cancel';
-  const rows=cancelling?pending.map(c=>({name:games.find(g=>g.id===c.game)?.name||'Game no longer in library',app:c.app,value:c.game,enable:c.enable,note:c.enable?'Setup pending':'Removal pending'})):
+  const rows=cancelling?pending.map(c=>({name:eligible.find(g=>g.steam_app_id===c.app)?.name||'Steam App ID '+c.app+' (removed)',app:c.app,value:c.game,enable:c.enable,note:c.enable?'Setup pending':'Removal pending'})):
    free.map(g=>{
     const current=saved.get(g.steam_app_id),enable=operation==='enable';
     const note=current===true?'Configured':current===false?'Not configured':current===null?'Custom options':'Unavailable';
@@ -150,11 +184,11 @@ export function manageSteam(games,state,modal,submit,only=null){
   for(const button of form.querySelectorAll('[data-mode]'))button.onclick=()=>open(button.dataset.mode);
   if(!actionable)return;
   const selection=bind(form,rows,state,false);
-  if(only)form.querySelector('[data-all]').click();
+  if(only&&rows.length===1)form.querySelector('[data-all]').click();
   form.onsubmit=event=>{
    event.preventDefault();
    const {selected,when}=selection.read();
-   if(selected.length)submit(form,selected.map(r=>({game:r.value,app:r.app,enable:r.enable})),cancelling?'cancel':when);
+   if(selected.length&&!form.inert&&(cancelling||when!=='skip'))submit(form,selected.map(r=>({game:r.value,app:r.app,enable:r.enable})),cancelling?'cancel':when);
   };
  }
  open(modes[0]?.[0]??'view');

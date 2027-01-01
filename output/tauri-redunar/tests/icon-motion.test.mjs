@@ -76,3 +76,13 @@ test('Cancelling Trash motion restores every path and releases its frame',async(
     globalThis.requestAnimationFrame=raf;globalThis.cancelAnimationFrame=caf;
   }
 });
+
+test('the desktop keeps static icons and loads shared control styles last', async()=>{
+  const {readFile}=await import('node:fs/promises');
+  const app=await readFile(new URL('../ui/app.js',import.meta.url),'utf8');
+  assert.doesNotMatch(app,/['"]\.\/(?:icon|favorite)-motion\.mjs['"]/);
+  const index=await readFile(new URL('../ui/index.html',import.meta.url),'utf8');
+  const sheets=[...index.matchAll(/<link rel="stylesheet" href="([^"]+)"/g)];
+  assert.equal(sheets.at(-1)[1],'shared-controls.css');
+  assert.match(icon('refresh'),/aria-hidden="true"/);
+});

@@ -67,7 +67,7 @@ with WebviewFixture(__file__) as harness:
         results['live_microphone']=json.loads(js('return JSON.stringify({...stableResult(),meterCalls:bridge.calls.filter(x=>x.command==="microphone_levels").length,testTextRetained:q("[data-microphone-test]").firstChild===testText,peakTextRetained:q("[data-microphone-peak]").firstChild===peakText,gainLocked:q("#microphone-gain").disabled})'))
         js('observer.disconnect();bridge.levels={peak:.8,rms:.4,limiting:true}')
         wait_for("q('[role=meter]').getAttribute('aria-valuenow')==='80'")
-        test('Changed live measurements and protection status still update',"check(q('[data-microphone-peak]').textContent==='Peak protection','changed level label');check(q('[role=meter]').getAttribute('aria-valuetext').includes('peak protection active'),'accessibility changed');check(q('#microphone-gain').disabled,'live gain remains locked');")
+        test('Changed live measurements and protection status still update',"check(q('[data-microphone-peak]').textContent==='Peak limiter','changed level label');check(q('[role=meter]').getAttribute('aria-valuetext').includes('peak limiter active'),'accessibility changed');check(q('#microphone-gain').disabled,'live gain remains locked');")
         js('bridge.idle=true;bridge.replayInactive=true')
         wait_for("!q('#microphone-gain').disabled",7000)
         test('Session exit unlocks the retained controls',"check(q('#microphone-gain')===gainNode,'same input');check(q('[role=meter]').getAttribute('aria-valuetext')==='No measurement','inactive meter');check(!bridge.calls.some(x=>['set_microphone_gain','set_replay_microphone','save_global_settings'].includes(x.command)),'no implicit write');check(bridge.errors.length===0,bridge.errors.join('; '));")

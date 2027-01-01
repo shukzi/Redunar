@@ -2,9 +2,6 @@
   "ui/app.js": {
     "no-empty": {
       "count": 1
-    },
-    "no-unused-vars": {
-      "count": 4
     }
   },
   "ui/clip-export.mjs": {

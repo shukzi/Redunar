@@ -40,6 +40,7 @@ test('export progress retains escaped source context and offers cancellation wit
  assert.match(view,/00:02–00:08/);
  assert.match(clipExportProgressView({fileName:'x.mp4',start:4,end:4.1}),/00:04–00:04\.1/);
  assert.match(view,/Original · 2.50 MB/);
+ assert.match(view,/<progress aria-label="Export" id="clip-export-progress" max="100"/);
  assert.match(view,/data-export-working disabled aria-busy="true"/);
  assert.match(view,/data-export-cancel/);
  assert.match(view,/clip-export-spinner/);

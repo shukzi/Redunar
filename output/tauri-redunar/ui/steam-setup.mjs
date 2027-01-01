@@ -79,3 +79,19 @@ export async function refreshSteamSetup(panel, gameId, call) {
     }
   }
 }
+
+export async function copySteamOption(field,status){
+ try{
+  if(navigator.clipboard?.writeText)await navigator.clipboard.writeText(field.value);
+  else{
+   field.select();
+   if(!field.ownerDocument.execCommand('copy'))throw Error();
+  }
+  status.textContent='Launch option copied.';
+  return true;
+ }catch{
+  status.textContent='Couldn’t copy the launch option. Select the command and copy it manually.';
+  if(field.isConnected&&!field.closest('dialog:not([open])'))field.select();
+  return false;
+ }
+}

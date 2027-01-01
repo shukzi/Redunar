@@ -15,6 +15,7 @@ use std::{
 
 pub struct PreparedLaunch {
     pub command: Command,
+    pub record_history: bool,
     pub capture: Option<CaptureSessionHandle>,
     pub request: GameSessionRequest,
     pub profile: EffectiveGameProfile,
@@ -22,14 +23,18 @@ pub struct PreparedLaunch {
     pub replay: ReplayRuntimeStatus,
 }
 
-pub fn prepare(service: &RedunarService, id: GameId) -> Result<PreparedLaunch, String> {
-    prepare_for_origin(service, id, None)
+pub fn prepare(
+    service: &RedunarService,
+    id: GameId,
+    without_integration: Option<u32>,
+) -> Result<PreparedLaunch, String> {
+    prepare_for_origin(service, id, None, without_integration)
 }
 
 pub fn prepare_steam(service: &RedunarService, app: SteamAppId) -> Result<PreparedLaunch, String> {
     let catalog = service.load_game_catalog().map_err(|e| e.to_string())?;
     let id = unique_steam_game(&catalog, app)?;
-    prepare_for_origin(service, id, Some(app))
+    prepare_for_origin(service, id, Some(app), None)
 }
 
 fn unique_steam_game(catalog: &GameCatalog, app: SteamAppId) -> Result<GameId, String> {
@@ -53,11 +58,18 @@ fn prepare_for_origin(
     service: &RedunarService,
     id: GameId,
     steam: Option<SteamAppId>,
+    without_integration: Option<u32>,
 ) -> Result<PreparedLaunch, String> {
     let catalog = service.load_game_catalog().map_err(|e| e.to_string())?;
     if let Some(app) = steam {
         if unique_steam_game(&catalog, app)? != id {
             return Err("Steam launch matching changed during preparation. Try again.".into());
+        }
+    }
+    if let Some(app) = without_integration {
+        let app = SteamAppId::new(app).ok_or("Invalid Steam game identifier")?;
+        if unique_steam_game(&catalog, app)? != id {
+            return Err("The selected Steam game changed. Try again.".into());
         }
     }
     let mut game = catalog
@@ -67,17 +79,31 @@ fn prepare_for_origin(
         .ok_or("The saved game no longer exists. Reload the library.")?;
     // Recheck before creating capture state or starting any launcher.
     crate::installation::for_game(&game).require_installed()?;
-    let requested = game.profile.resolve(catalog.global_profile);
+    let ownership = service.process_ownership_for_launch(&game.launch);
+    let mut profile = game.profile.resolve(catalog.global_profile);
+    if let Some(app) = without_integration {
+        // Recheck the prompt against saved options under the Steam operation lock.
+        if !redunar_daemon::steam_integration::native_launcher(&game.launch.executable)
+            || service
+                .steam_queue()?
+                .pending()
+                .any(|(game_id, app_id, _)| game_id == id.get() || app_id == app)
+        {
+            return Err("Steam setup changed. Check the game and try again.".into());
+        }
+        let saved = service.saved_steam_options()?;
+        apply_launch_choice(&mut profile, ownership, app, &saved)?;
+    }
     let modules = service.module_statuses();
     for (name, enabled, status) in [
         (
             "Frame metrics",
-            requested.capture_metrics,
+            profile.capture_metrics,
             &modules.frame_metrics,
         ),
         (
             "In-game metrics",
-            requested.overlay_visible,
+            profile.overlay_visible,
             &modules.in_game_overlay,
         ),
     ] {
@@ -87,10 +113,6 @@ fn prepare_for_origin(
             ));
         }
     }
-    let mut profile = service
-        .effective_game_profile(id)
-        .map_err(|e| e.to_string())?;
-    let ownership = service.process_ownership_for_launch(&game.launch);
     if matches!(
         ownership,
         GameLaunchProcessOwnership::ForwardedSteam { app_id: None }
@@ -113,7 +135,7 @@ fn prepare_for_origin(
     // later without injecting anything into an already running process.
     // A verified live wrapper proves the launch option is active. Only the
     // app-initiated path depends on Steam's persisted configuration snapshot.
-    let supported_launch = match ownership {
+    let supported_launch = without_integration.is_none() && match ownership {
             GameLaunchProcessOwnership::DirectChild => {
                 service.capture_support_for_launch(&game.launch).is_supported()
             }
@@ -192,6 +214,7 @@ fn prepare_for_origin(
         .stderr(Stdio::null());
     Ok(PreparedLaunch {
         command,
+        record_history: without_integration.is_none(),
         capture,
         request: GameSessionRequest {
             game_id: Some(id),
@@ -204,6 +227,23 @@ fn prepare_for_origin(
         ownership,
         replay,
     })
+}
+
+fn apply_launch_choice(
+    profile: &mut EffectiveGameProfile,
+    ownership: GameLaunchProcessOwnership,
+    app: u32,
+    saved: &[(u32, Option<bool>)],
+) -> Result<(), String> {
+    if ownership != (GameLaunchProcessOwnership::ForwardedSteam { app_id: Some(app) })
+        || !saved.contains(&(app, Some(false)))
+    {
+        return Err("Steam launch options changed. Check the game and try again.".into());
+    }
+    profile.capture_metrics = false;
+    profile.overlay_visible = false;
+    profile.instant_replay = false;
+    Ok(())
 }
 
 fn needs_capture_runtime(profile: &EffectiveGameProfile, overlay_available: bool) -> bool {
@@ -226,6 +266,40 @@ fn direct_command(game: &GameRecord) -> Command {
 mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn one_launch_without_integration_requires_the_same_unconfigured_game() {
+        let saved = redunar_core::PerGameProfile::default();
+        let global = redunar_core::GlobalGameProfile {
+            capture_metrics: true,
+            overlay_visible: true,
+            instant_replay: true,
+            ..Default::default()
+        };
+        let mut profile = saved.resolve(global);
+        let steam = GameLaunchProcessOwnership::ForwardedSteam { app_id: Some(42) };
+        for options in [
+            vec![],
+            vec![(42, Some(true))],
+            vec![(42, None)],
+            vec![(43, Some(false))],
+        ] {
+            assert!(apply_launch_choice(&mut profile, steam, 42, &options).is_err());
+        }
+        let empty = [(42, Some(false))];
+        assert!(apply_launch_choice(
+            &mut profile,
+            GameLaunchProcessOwnership::DirectChild,
+            42,
+            &empty
+        )
+        .is_err());
+        assert!(apply_launch_choice(&mut profile, steam, 43, &empty).is_err());
+        assert!(profile.capture_metrics && profile.overlay_visible && profile.instant_replay);
+        apply_launch_choice(&mut profile, steam, 42, &empty).unwrap();
+        assert!(!needs_capture_runtime(&profile, false));
+        assert!(needs_capture_runtime(&saved.resolve(global), false));
+    }
 
     #[test]
     fn steam_identity_requires_one_exact_imported_game() {
@@ -296,7 +370,7 @@ mod tests {
             .unwrap();
         let saved = service.load_game_catalog().unwrap();
         std::fs::remove_file(executable).unwrap();
-        let error = match prepare(&service, game.id) {
+        let error = match prepare(&service, game.id, None) {
             Ok(_) => panic!("missing game must not prepare a launch"),
             Err(error) => error,
         };

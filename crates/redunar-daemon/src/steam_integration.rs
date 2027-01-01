@@ -419,6 +419,57 @@ fn inactive_or_session_service(process: &Path, uid: u32) -> bool {
     )
 }
 
+// Steam can keep its launcher alive above the runtime client. A shared
+// executable alone cannot distinguish that pair from independent clients.
+fn runtime_pair(home: &Path, proc_root: &Path, uid: u32, a: &Path, b: &Path) -> Option<()> {
+    let file = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(home.join(".steam/steam.pid"))
+        .ok()?;
+    let meta = file.metadata().ok()?;
+    if !meta.is_file() || meta.uid() != uid || meta.len() > 16 {
+        return None;
+    }
+    let mut pid = String::new();
+    file.take(17).read_to_string(&mut pid).ok()?;
+    let mut current = proc_root.join(pid.trim().parse::<u32>().ok()?.to_string());
+    let launcher = if current == a {
+        b
+    } else if current == b {
+        a
+    } else {
+        return None;
+    };
+    let client = current.join("exe").metadata().ok()?;
+    let parent = launcher.join("exe").metadata().ok()?;
+    if (client.dev(), client.ino()) != (parent.dev(), parent.ino()) {
+        return None;
+    }
+    // Runtime wrappers can sit between the two processes. Bound the walk
+    // and reject missing or cross-user links during startup or shutdown.
+    for _ in 0..16 {
+        if current.metadata().ok()?.uid() != uid {
+            return None;
+        }
+        let status = std::fs::read_to_string(current.join("status")).ok()?;
+        let parent_id = status
+            .lines()
+            .find_map(|line| line.strip_prefix("PPid:"))?
+            .trim()
+            .parse::<u32>()
+            .ok()?;
+        if parent_id <= 1 {
+            return None;
+        }
+        current = proc_root.join(parent_id.to_string());
+        if current == launcher {
+            return Some(());
+        }
+    }
+    None
+}
+
 fn verify_client(home: &Path, proc_root: &Path, before_shutdown: bool) -> Result<(), String> {
     let roots = [home.join(".steam/steam"), home.join(".local/share/Steam")]
         .into_iter()
@@ -429,7 +480,7 @@ fn verify_client(home: &Path, proc_root: &Path, before_shutdown: bool) -> Result
         .metadata()
         .map_err(|_| CHANGED)?
         .uid();
-    let mut found = false;
+    let mut clients = Vec::new();
     for (index, entry) in std::fs::read_dir(proc_root)
         .map_err(|_| CHANGED)?
         .enumerate()
@@ -466,7 +517,7 @@ fn verify_client(home: &Path, proc_root: &Path, before_shutdown: bool) -> Result
         if exe.file_name().is_none_or(|name| name != "steam") {
             continue;
         }
-        if found
+        if clients.len() == 2
             || !roots.iter().any(|root| exe.starts_with(root))
             || process
                 .join("root/.flatpak-info")
@@ -475,12 +526,14 @@ fn verify_client(home: &Path, proc_root: &Path, before_shutdown: bool) -> Result
         {
             return Err("Cannot verify the native Steam client. Close Steam manually.".into());
         }
-        found = true;
+        clients.push(process);
     }
-    if !found {
-        return Err("Cannot verify Steam’s process. Close Steam manually.".into());
+    match clients.as_slice() {
+        [] => Err("Cannot verify Steam’s process. Close Steam manually.".into()),
+        [_] => Ok(()),
+        [a, b] if runtime_pair(home, proc_root, uid, a, b).is_some() => Ok(()),
+        _ => Err("Cannot verify the native Steam client. Close Steam manually.".into()),
     }
-    Ok(())
 }
 
 fn restart_sequence(
@@ -506,6 +559,65 @@ fn restart_sequence(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn native_runtime_pair_requires_one_process_tree() {
+        use std::{fs, os::unix::fs::symlink};
+        let root = std::env::temp_dir().join(format!("redunar-pair-{}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        let steam = root.join(".steam/steam/steamrt64");
+        fs::create_dir_all(&steam).unwrap();
+        fs::write(steam.join("steam"), []).unwrap();
+        symlink(root.join("300"), root.join("self")).unwrap();
+        let pid_file = root.join(".steam/steam.pid");
+        fs::write(&pid_file, "100\n").unwrap();
+        for (pid, parent) in [(300, 1), (200, 300), (100, 200)] {
+            let process = root.join(pid.to_string());
+            fs::create_dir(&process).unwrap();
+            fs::write(process.join("status"), format!("PPid:\t{parent}\n")).unwrap();
+            fs::write(process.join("environ"), []).unwrap();
+            if pid != 200 {
+                symlink(steam.join("steam"), process.join("exe")).unwrap();
+            }
+        }
+        let verify = |shutdown| verify_client(&root, &root, shutdown);
+        verify(true).unwrap();
+        verify(false).unwrap();
+        fs::remove_file(&pid_file).unwrap();
+        assert!(verify(true).is_err());
+        for value in ["", "not a pid", "999", "1000000000000000000"] {
+            fs::write(&pid_file, value).unwrap();
+            assert!(verify(true).is_err());
+        }
+        fs::write(&pid_file, "100").unwrap();
+        let other = steam.parent().unwrap().join("steam");
+        fs::write(&other, []).unwrap();
+        fs::remove_file(root.join("300/exe")).unwrap();
+        symlink(&other, root.join("300/exe")).unwrap();
+        assert!(verify(true).is_err());
+        fs::remove_file(root.join("300/exe")).unwrap();
+        symlink(steam.join("steam"), root.join("300/exe")).unwrap();
+        verify(true).unwrap();
+        symlink(steam.join("steam"), root.join("200/exe")).unwrap();
+        assert!(verify(true).is_err());
+        fs::remove_file(root.join("200/exe")).unwrap();
+        verify(true).unwrap();
+        fs::write(root.join("200/environ"), b"SteamAppId=42\0").unwrap();
+        assert!(verify(true).unwrap_err().contains("running Steam games"));
+        fs::write(root.join("200/environ"), []).unwrap();
+        fs::write(&pid_file, "300").unwrap();
+        assert!(verify(true).is_err());
+        fs::write(&pid_file, "100").unwrap();
+        for parent in [1, 100, 999] {
+            fs::write(root.join("200/status"), format!("PPid:\t{parent}\n")).unwrap();
+            assert!(verify(false).is_err());
+        }
+        fs::write(root.join("200/status"), "PPid:\t300\n").unwrap();
+        fs::create_dir(root.join("100/root")).unwrap();
+        fs::write(root.join("100/root/.flatpak-info"), []).unwrap();
+        assert!(verify(true).is_err());
+        fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn launcher_alias_and_shutdown_guards() {
