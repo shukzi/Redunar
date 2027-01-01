@@ -1,6 +1,6 @@
 // Lucide artwork versions: lucide-artwork.json. ISC and Feather MIT notices:
 // packaging/LICENSE-Lucide.txt.
-// SVG geometry is upstream artwork; sizing, rendering and motion are local.
+// SVG geometry is upstream artwork; sizing and rendering are local.
 import artwork from './lucide-artwork.json' with {type:'json'};
 
 const aliases = {
@@ -30,12 +30,5 @@ export function mountShellIcons(root=document) {
   root.querySelectorAll('[data-ui-icon]').forEach(slot=>{
     slot.outerHTML=icon(slot.dataset.uiIcon,slot.className);
   });
-  // Keep the panel outline fixed. Only the chevron changes direction or moves.
-  root.querySelectorAll('.sidebar-collapse-icon .icon-strokes').forEach(group=>{
-    if(group.querySelector('.sidebar-chevron-motion'))return;
-    const chevron=group.lastElementChild;
-    const motion=group.ownerDocument.createElementNS('http://www.w3.org/2000/svg','g');
-    motion.classList.add('sidebar-chevron-motion');chevron.classList.add('sidebar-chevron');
-    chevron.before(motion);motion.append(chevron);
-  });
+  root.querySelector('.sidebar-collapse-icon .icon-strokes')?.lastElementChild?.classList.add('sidebar-chevron');
 }

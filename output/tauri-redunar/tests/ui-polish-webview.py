@@ -105,16 +105,12 @@ with WebviewFixture(__file__) as harness:
       check(parseInt(q('.overlay-metric-count').textContent,10)===qa('[data-metric]:checked').length,'total count matches controls');
      },
      panel:key=>{
-      for(const panel of qa('[data-overlay-editor-panel]')){
-       const active=panel.dataset.overlayEditorPanel===key;
-       check(panel.inert===!active,'inactive panel is inert');
-       check(panel.hasAttribute('data-editor-inactive')===!active,'inactive attribute');
-       check(panel.getAttribute('aria-hidden')===String(!active),'accessible panel visibility');
-       const tab=q('[data-overlay-editor-tab='+panel.dataset.overlayEditorPanel+']');
-       check(tab.getAttribute('aria-selected')===String(active),'selected inner tab');
-       check(tab.tabIndex===(active?0:-1),'one tab in keyboard order');
-       check(polish.visible(panel)===active,'only active panel paints');
-      }
+      const active=key==='appearance'?'overlay':'metrics';
+      const tab=q('[data-global-tab='+active+']');
+      check(tab.getAttribute('aria-pressed')==='true'&&qa('.global-tabs [aria-pressed=true]').length===1,'one active settings tab');
+      const panel=q('[data-overlay-editor-panel='+key+']');
+      check(qa('[data-overlay-editor-panel]').length===1&&polish.visible(panel),'only requested editor mounted');
+      check(!panel.inert&&panel.getAttribute('aria-hidden')==='false'&&panel.getAttribute('aria-label'),'editor is named and accessible');
      },
      fields:root=>{
       const rows=[...root.querySelectorAll('.field')].filter(polish.visible);
@@ -239,20 +235,24 @@ with WebviewFixture(__file__) as harness:
         view.load_uri(f'http://127.0.0.1:{server.server_port}/#global')
         wait_for("window.q&&q('.overlay-settings-editor')&&q('.live-overlay-panel')&&q('[data-global=scale]')")
         pump(500)
-        test('Clean overlay has two mounted accessible editor views', r"""
-            check(qa('[data-overlay-editor-tab]').length===2,'two inner tabs');polish.panel('appearance');
-            check(q('.settings-save-bar').hidden,'no initial draft');polish.counts();
+        test('Overlay and Metrics have separate accessible settings pages', r"""
+            polish.panel('appearance');
+            check(q('.settings-save-bar').hidden,'no initial draft');
             window.polishBaseline=structuredClone(values);window.polishWrites=polish.writes().length;
-            const inactive=q('[data-overlay-editor-panel=metrics] input');inactive.focus();
-            check(document.activeElement!==inactive,'inert controls cannot take focus');
+            check(!q('[data-global=captureMetrics]'),'metrics controls unmounted');
             polish.fields(q('.overlay-settings-editor'));
+            click('[data-global-tab=metrics]');polish.panel('metrics');polish.counts();
+            check(!q('[data-global=overlay]'),'appearance controls unmounted');
         """)
-        test('Live overlay and session metrics use aligned rows beside the preview', r"""
-            const rows=qa('.overlay-preview-features>section');check(rows.length===2,'two runtime rows');
-            const a=rows[0].getBoundingClientRect(),b=rows[1].getBoundingClientRect();
-            polish.near(a.left,b.left,'shared label edge');polish.near(a.right,b.right,'shared control edge');
-            check(b.top>=a.bottom&&b.width>0,'runtime rows stack without overlap');
-            check(q('.overlay-runtime-section').getBoundingClientRect().bottom<=q('.overlay-settings-editor').getBoundingClientRect().top,'editor follows runtime rows');
+        test('Each runtime row stays beside the preview on its own page', r"""
+            for(const [key,selector] of [['metrics','.session-metrics-panel'],['overlay','.live-overlay-panel']]){
+                click('[data-global-tab='+key+']');
+                const row=q(selector).getBoundingClientRect(),editor=q('.overlay-settings-editor').getBoundingClientRect();
+                const preview=q('.overlay-settings-panel').getBoundingClientRect();
+                check(row.width>0&&row.left>=editor.left&&row.right<=editor.right,'row fits editor');
+                check(editor.right<=preview.left,'preview follows editor');
+                polish.near(editor.top,preview.top,'panels share top edge');
+            }
         """)
         test('Idle overlay visibility keeps its own row and requires Save', r"""
             const input=q('[data-global=overlay]');
@@ -260,7 +260,7 @@ with WebviewFixture(__file__) as harness:
             check(!q('.overlay-appearance-fields [data-global=overlay]'),'no duplicated appearance control');
             check(!q('.overlay-save-mode'),'no redundant save-mode label');
             check(q('.live-overlay-panel .overlay-visibility-description').textContent.includes('Save changes to apply overlay visibility'),'stable explanation');
-            window.polishVisibilityInput=input;window.polishCards=qa('.overlay-preview-features>section');
+            window.polishVisibilityInput=input;window.polishCard=q('.live-overlay-panel');
             window.polishIdleWrites=polish.writes().length;input.click();
             polish.set('[data-global=scale]','105');input.focus();
             check(polish.writes().length===polishIdleWrites,'idle change does not auto-save');
@@ -273,7 +273,7 @@ with WebviewFixture(__file__) as harness:
         wait_for("bridge.acceptedSessionPhase==='Running'")
         test('Session start preserves drafts without saving visibility', r"""
             check(q('[data-global=overlay]')===polishVisibilityInput,'visibility node retained');
-            check(polishCards.every((card,i)=>card===qa('.overlay-preview-features>section')[i]),'runtime rows retained');
+            check(polishCard===q('.live-overlay-panel'),'visibility row retained');
             check(document.activeElement===polishVisibilityInput,'focus retained');
             check(!polishVisibilityInput.checked&&q('[data-global=scale]').value==='105','idle drafts retained');
             check(polish.writes().length===polishIdleWrites,'session start does not save drafts');
@@ -323,24 +323,24 @@ with WebviewFixture(__file__) as harness:
         """)
         wait_for("bridge.acceptedSessionPhase==='Unavailable'")
         test('Unknown session status retains runtime rows and drafts without claiming live behavior', r"""
-            check(qa('.overlay-preview-features>section').length===2,'both runtime rows still mounted');
+            check(q('.live-overlay-panel')&&!q('.session-metrics-panel'),'only visibility row mounted');
             check(q('[data-global=overlay]')===polishVisibilityInput,'same control on rejected read');
             check(q('.settings-save-bar').hidden,'poll failure does not create a draft');
             bridge.failSession=false;bridge.sessionStatus=null;bridge.modules.in_game_overlay='Enabled';
         """)
         wait_for("bridge.acceptedSessionPhase==='Running'")
         snap('overlay-appearance-wide')
-        test('Appearance and custom metric drafts survive both inner tabs', r"""
+        test('Appearance and custom metric drafts survive both settings tabs', r"""
             polish.set('[data-global=scale]','110');click('button[data-layout=Ribbon]');
-            q('[data-global=branding]').click();click('[data-overlay-editor-tab=metrics]');polish.panel('metrics');
+            q('[data-global=branding]').click();click('[data-global-tab=metrics]');polish.panel('metrics');
             click('[data-preset=Custom]');
             const metric=qa('[data-metric]').find(i=>!i.checked);check(metric,'unselected custom metric');
             window.polishMetric=metric.dataset.metric;metric.click();polish.counts();
-            click('[data-overlay-editor-tab=appearance]');polish.panel('appearance');
+            click('[data-global-tab=overlay]');polish.panel('appearance');
             check(q('[data-global=scale]').value==='110','scale draft retained');
             check(q('button[data-layout=Ribbon]').getAttribute('aria-pressed')==='true','layout retained');
             check(!q('[data-global=branding]').checked,'branding draft retained');
-            click('[data-overlay-editor-tab=metrics]');polish.panel('metrics');
+            click('[data-global-tab=metrics]');polish.panel('metrics');
             check(qa('[data-metric]').find(i=>i.dataset.metric===polishMetric).checked,'metric draft retained');
             check(polish.writes().length===polishWrites,'tabs and edits do not save');
             const text=q('#global-save-feedback').textContent;
@@ -352,7 +352,12 @@ with WebviewFixture(__file__) as harness:
                 check(s.backgroundImage==='none'&&s.backgroundColor==='rgba(0, 0, 0, 0)','metric rows share the card surface');
                 check(s.boxShadow==='none','no row shadow');
                 check(label.getBoundingClientRect().height>=48,'metric rows keep a comfortable target');
-                if(label.nextElementSibling)check(parseFloat(s.borderBottomWidth)>0,'adjacent rows have a quiet separator');
+                const row=label.getBoundingClientRect();
+                const below=[...label.parentElement.children].some(other=>{
+                    const r=other.getBoundingClientRect();
+                    return Math.abs(r.left-row.left)<1&&r.top>=row.bottom-1;
+                });
+                check(parseFloat(s.borderBottomWidth)===(below?1:0),'only rows above another metric have a separator');
             }
         """)
         snap('overlay-metrics-wide')
@@ -364,16 +369,16 @@ with WebviewFixture(__file__) as harness:
             check(!q('[data-action=save-global]').disabled,'valid selection can save');
         """)
         test('FPS only keeps layout choices enabled and retains panel drafts', r"""
-            click('[data-overlay-editor-tab=appearance]');
+            click('[data-global-tab=overlay]');
             click('button[data-layout="FPS only"]');
             check(qa('button[data-layout]').every(b=>!b.disabled),'all layout choices available');
             const branding=q('[data-global=branding]');check(branding.disabled&&!branding.checked,'branding retained but unavailable');
             check(q('button[data-layout="FPS only"]').getAttribute('aria-pressed')==='true','FPS layout selected');
             branding.click();check(!branding.checked,'disabled branding click changes nothing');
-            click('[data-overlay-editor-tab=metrics]');polish.counts();
+            click('[data-global-tab=metrics]');polish.counts();
             check(qa('[data-metric]:checked').length===1&&q('[data-metric=FPS]').checked,'only FPS shown');
             check(qa('button[data-preset]').every(b=>b.disabled),'panel presets unavailable');
-            click('[data-overlay-editor-tab=appearance]');click('button[data-layout=Ribbon]');
+            click('[data-global-tab=overlay]');click('button[data-layout=Ribbon]');
             check(!q('[data-global=branding]').disabled&&!q('[data-global=branding]').checked,'branding restored without resetting value');
             check(q('#hud').dataset.layout==='Ribbon'&&q('#hud').dataset.preset==='Custom','previous panel and preset restored');
             click('[data-action=discard-global]');
@@ -389,7 +394,7 @@ with WebviewFixture(__file__) as harness:
         wait_for("q('.settings-save-bar').hidden&&values.preset==='FPS only'")
         route('overview');route('global')
         test('Remounting saved FPS-only settings restores controls without resetting their values', r"""
-            click('[data-overlay-editor-tab=appearance]');
+            click('[data-global-tab=overlay]');
             check(values.layout==='Ribbon'&&values.branding===false,'saved values retained by native response');
             check(q('button[data-layout="FPS only"]').getAttribute('aria-pressed')==='true','saved FPS-only layout selected');
             check(q('[data-global=branding]').disabled&&!q('[data-global=branding]').checked,'saved branding retained');
@@ -398,11 +403,11 @@ with WebviewFixture(__file__) as harness:
             check(!q('[data-global=branding]').disabled&&!q('[data-global=branding]').checked,'previous branding restored');
             click('button[data-layout="'+polishBaseline.layout+'"]');
             if(q('[data-global=branding]').checked!==polishBaseline.branding)q('[data-global=branding]').click();
-            click('[data-overlay-editor-tab=metrics]');click('[data-preset="'+polishBaseline.preset+'"]');
+            click('[data-global-tab=metrics]');click('[data-preset="'+polishBaseline.preset+'"]');
             click('[data-action=save-global]');
         """)
         wait_for("q('.settings-save-bar').hidden&&values.preset===polishBaseline.preset")
-        js("click('[data-overlay-editor-tab=appearance]');window.polishWrites=polish.writes().length;")
+        js("click('[data-global-tab=overlay]');window.polishWrites=polish.writes().length;")
         test('Rejected global save retains drafts and actionable scope feedback', r"""
             polish.set('[data-global=scale]','105');bridge.conflict=true;
             window.polishFailedWrites=polish.writes().length;click('[data-action=save-global]');
@@ -417,31 +422,32 @@ with WebviewFixture(__file__) as harness:
 
         # Trusted X input exercises WebKit's :focus-visible heuristic; setting the
         # data-input attribute or dispatching a JS click would hide this regression.
-        js("q('[data-overlay-editor-tab=appearance]').focus();")
+        js("q('[data-global-tab=overlay]').focus();")
         view.grab_focus()
-        native_key('End')
-        wait_for("q('[data-overlay-editor-tab=metrics]').getAttribute('aria-selected')==='true'")
+        native_key('Tab')
+        native_key('Return')
+        wait_for("q('[data-global-tab=metrics]').getAttribute('aria-pressed')==='true'")
         pump(250)
         test('Keyboard navigation retains accessible focus', r"""
-            polish.panel('metrics');const tab=q('[data-overlay-editor-tab=metrics]');
-            check(document.activeElement===tab,'arrow navigation moves focus');
-            const underline=q('.overlay-editor-tabs>.selection-indicator').getBoundingClientRect(),box=tab.getBoundingClientRect();
+            polish.panel('metrics');const tab=q('[data-global-tab=metrics]');
+            check(document.activeElement===tab,'keyboard activation retains focus');
+            const underline=q('.global-tabs>.selection-indicator-line').getBoundingClientRect(),box=tab.getBoundingClientRect();
             polish.near(underline.left,box.left,'keyboard underline follows active tab');
             polish.near(underline.width,box.width,'keyboard underline matches active tab');
             check(document.documentElement.dataset.input==='keyboard','trusted key selects keyboard modality');
             const s=getComputedStyle(tab);check(s.outlineStyle!=='none'&&parseFloat(s.outlineWidth)>0,'keyboard focus remains visible');
         """)
-        native_motion('[data-overlay-editor-tab=appearance]')
+        native_motion('[data-global-tab=overlay]')
         test('Passive pointer movement preserves keyboard modality and focus visibility', r"""
-            const tab=q('[data-overlay-editor-tab=metrics]'),s=getComputedStyle(tab);
+            const tab=q('[data-global-tab=metrics]'),s=getComputedStyle(tab);
             check(document.documentElement.dataset.input==='keyboard','movement does not select pointer modality');
             check(document.activeElement===tab,'movement leaves keyboard focus in place');
             check(s.outlineStyle!=='none'&&parseFloat(s.outlineWidth)>0,'movement keeps keyboard focus visible');
         """)
-        native_click('[data-overlay-editor-tab=appearance]')
+        native_click('[data-global-tab=overlay]')
         test('Pointer use after keyboard clears outlines without changing a draft', r"""
             check(document.documentElement.dataset.input==='pointer','root input modality is pointer');
-            polish.panel('appearance');const tab=q('[data-overlay-editor-tab=appearance]'),s=getComputedStyle(tab);
+            polish.panel('appearance');const tab=q('[data-global-tab=overlay]'),s=getComputedStyle(tab);
             check(document.activeElement===tab,'real pointer focused clicked control');
             check(s.outlineStyle==='none'||parseFloat(s.outlineWidth)===0,'no stale keyboard outline');
             check(q('.settings-save-bar').hidden,'inner navigation stays clean');polish.fields(q('.overlay-settings-editor'));
@@ -449,16 +455,16 @@ with WebviewFixture(__file__) as harness:
         js("q('[data-global=scale]').focus();")
         native_key('Right')
         pump(250)
-        test('Keyboard edits resize the selected global-tab underline with its dirty marker', r"""
+        test('Keyboard edits keep the Glide underline aligned with the unsaved tab', r"""
             const tab=q('.global-tabs button.active'),line=q('.global-tabs>.selection-indicator');
-            check(!tab.querySelector('.unsaved-tab-marker').hidden,'keyboard edit reveals marker');
+            check(tab.hasAttribute('data-unsaved'),'keyboard edit reveals marker');
             polish.near(line.getBoundingClientRect().width,tab.getBoundingClientRect().width,'dirty underline width');
         """)
         native_key('Left')
         pump(250)
         test('Keyboard restoration removes the marker and restores underline geometry', r"""
             const tab=q('.global-tabs button.active'),line=q('.global-tabs>.selection-indicator');
-            check(tab.querySelector('.unsaved-tab-marker').hidden,'restored value clears marker');
+            check(!tab.hasAttribute('data-unsaved'),'restored value clears marker');
             polish.near(line.getBoundingClientRect().width,tab.getBoundingClientRect().width,'clean underline width');
         """)
         native_click('[data-global=scale]')
@@ -471,7 +477,7 @@ with WebviewFixture(__file__) as harness:
             check(q('.settings-save-bar').hidden,'slider draft can be discarded');
         """)
 
-        js("q('[data-global=captureMetrics]').focus();")
+        js("click('[data-global-tab=metrics]');q('[data-global=captureMetrics]').focus();")
         native_key('space')
         test('Keyboard focus still identifies a session-metrics switch', r"""
             const input=q('[data-global=captureMetrics]');
@@ -489,7 +495,7 @@ with WebviewFixture(__file__) as harness:
         """)
 
         test('Shortcut tab describes separate pending save owners', r"""
-            polish.set('[data-global=scale]','105');click('[data-global-tab=replay]');
+            click('[data-global-tab=overlay]');polish.set('[data-global=scale]','105');click('[data-global-tab=replay]');
             polish.set('[data-global=fps]','240','change');click('[data-global-tab=shortcuts]');
             const input=q('[data-shortcut]');input.focus();input.click();
             input.dispatchEvent(new KeyboardEvent('keydown',{key:'F8',ctrlKey:true,bubbles:true,cancelable:true}));
@@ -512,7 +518,7 @@ with WebviewFixture(__file__) as harness:
             check(!q('.settings-save-bar').hidden,'other owner keeps bar visible');
             check(bridge.calls.filter(c=>c.command==='save_global_settings').length===polishProfileWrites,'only shortcuts saved');
             check(values.scale===polishBaseline.scale&&values.fps===polishBaseline.fps,'profile baseline unchanged');
-            click('[data-global-tab=overlay]');click('[data-overlay-editor-tab=appearance]');
+            click('[data-global-tab=overlay]');
             check(q('[data-global=scale]').value==='105','appearance retained after shortcut save');
             click('[data-global-tab=replay]');check(q('[data-global=fps]').value==='240','replay retained');
             click('[data-action=discard-global]');check(q('.settings-save-bar').hidden,'Discard clears remaining owner');
@@ -561,17 +567,17 @@ with WebviewFixture(__file__) as harness:
             polish.set('#game-search','Second local game');
             const list=q('#library-list'),search=q('#game-picker .search').getBoundingClientRect();
             check(list.childElementCount===1&&list.scrollHeight<=list.clientHeight,'one result fits');
-            const row=list.querySelector('.library-game').getBoundingClientRect();
+            const row=list.querySelector('.pick-entry').getBoundingClientRect();
             polish.near(row.left,search.left,'left edges align');
             polish.near(row.right,search.right,'no unused scrollbar gap');
         """)
         snap('library-single-result')
         test('Clearing the filter restores scrollbar clearance', r"""
             polish.set('#game-search','');
-            const list=q('#library-list'),row=list.querySelector('.library-game');
+            const list=q('#library-list'),row=list.querySelector('.pick-entry');
             check(list.scrollHeight>list.clientHeight,'results scroll again');
             check(list.getBoundingClientRect().right-row.getBoundingClientRect().right>=22,'rows clear scrollbar');
-            check(q('#game-picker').getBoundingClientRect().right-list.getBoundingClientRect().right>=16,'inset restored');
+            check(q('#game-picker').getBoundingClientRect().right-list.getBoundingClientRect().right>=14,'inset restored');
         """)
         test('Thirty fixture games scroll independently within the detail height', r"""
             const list=q('#library-list'),detail=q('.game-detail'),r=detail.getBoundingClientRect();
@@ -634,11 +640,11 @@ with WebviewFixture(__file__) as harness:
             check(q('#library-list').scrollWidth<=q('#library-list').clientWidth+1,'long catalog titles fit');
         """)
         snap('library-many-games-narrow')
-        route('global');js("click('[data-global-tab=overlay]');click('[data-overlay-editor-tab=metrics]')");pump(200)
-        test('Narrow editor tabs retain counts, drafts and inert panels', r"""
+        route('global');js("click('[data-global-tab=overlay]');click('[data-global-tab=metrics]')");pump(200)
+        test('Narrow editor tabs retain counts and drafts across page changes', r"""
             polish.fit();polish.panel('metrics');polish.counts();
             click('[data-preset=Custom]');q('[data-metric=FPS]').click();
-            click('[data-overlay-editor-tab=appearance]');polish.panel('appearance');
+            click('[data-global-tab=overlay]');polish.panel('appearance');
             polish.fields(q('.overlay-settings-editor'));click('[data-action=discard-global]');
         """)
         snap('overlay-appearance-narrow')

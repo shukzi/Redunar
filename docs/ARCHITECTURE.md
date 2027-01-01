@@ -143,6 +143,11 @@ and prepared profile. When the user service manager is unavailable, the game
 launch remains usable and starting Redunar first can avoid the startup dependency.
 The bridge never re-executes Steam's game arguments.
 
+For an explicit Steam restart, Redunar checks for running games before asking
+Steam to close. Two native Steam processes count as one client only when they
+share an executable and Steam’s PID file identifies a descendant of the other
+process in the same user’s process tree. Ambiguous clients block the restart.
+
 ## Session lifecycle
 
 1. Validate the game, installation, profile, and runtime capabilities.

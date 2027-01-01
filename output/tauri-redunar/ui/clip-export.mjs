@@ -93,7 +93,7 @@ export function clipExportProgressView({fileName,thumbnail='',sourceBytes=null,s
  const value=normalizeExportOptions(options);
  return `<section class="clip-export-running" aria-label="Export progress">
  ${clipExportSource({fileName,thumbnail,sourceBytes,start,end,copyRange:copyRange??(value.compression?'entire':'selection')})}
- <div class="clip-export-progress"><div><span>Exporting</span><output id="clip-export-percent">${Math.round(progress)}%</output></div><progress id="clip-export-progress" max="100" value="${progress}"></progress></div>
+ <div class="clip-export-progress"><div><span>Exporting</span><output id="clip-export-percent">${Math.round(progress)}%</output></div><progress aria-label="Export" id="clip-export-progress" max="100" value="${progress}"></progress></div>
  <p id="clip-export-output" class="clip-export-output">Preparing clip</p>
  <div class="dialog-actions"><button class="button" type="button" data-export-cancel>Cancel export</button><button class="button primary" type="button" data-export-working disabled aria-busy="true">${clipExportSpinner()}Exporting…</button></div></section>`;
 }

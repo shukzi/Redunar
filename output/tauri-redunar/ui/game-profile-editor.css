@@ -71,22 +71,6 @@ html[data-page="library"] #workspace #game-profile-editor .profile-tabs > button
   border-radius: 0;
   background: transparent;
 }
-html[data-page="library"] #workspace #game-profile-editor .profile-tabs > .selection-indicator {
-  display: none;
-}
-html[data-page="library"] #workspace #game-profile-editor .profile-tabs > button::after {
-  content: none;
-}
-html[data-page="library"] #workspace #game-profile-editor .profile-tabs > button.active::after {
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 2px;
-  background: var(--red);
-}
-
 #game-profile-editor .feature-warning:not([hidden]) {
   display: block;
   margin-top: 6px;

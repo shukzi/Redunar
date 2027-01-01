@@ -1,24 +1,23 @@
 import {icon} from './icons.mjs';
 
-export function libraryPicker({game, games, dirty, escape, mark, select, artwork}) {
+export function libraryPicker({game, games, dirty, escape, mark, pinButton, select, artwork}) {
  const trigger=()=>document.querySelector('#choose-game');
  const popup=()=>document.querySelector('#game-picker');
  const search=()=>document.querySelector('#game-search');
  function rows(query=''){
   const filter=query.trim().toLocaleLowerCase();
-  return games().filter(g=>g.name.toLocaleLowerCase().includes(filter)).map(g=>{
+  return games().slice().sort((a,b)=>a.name.localeCompare(b.name)).filter(g=>g.name.toLocaleLowerCase().includes(filter)).map(g=>{
    const selected=g.id===game().id;
    const status=dirty(g)?'Unsaved changes':Object.keys(g.overrides).length?'Custom settings':'';
-   return `<button type="button" class="library-game ${selected?'selected':''}" data-pick-game="${escape(g.id)}" aria-pressed="${selected}">
+   return `<div class="pick-entry"><button type="button" class="library-game ${selected?'selected':''}" data-pick-game="${escape(g.id)}" aria-pressed="${selected}">
     ${mark(g)}<span><strong>${escape(g.name)}</strong><small>${escape(g.launcher)}<span data-profile-status ${status?'':'hidden'}>${status?' · '+status:''}</span></small></span>
-    ${selected?icon('success'):''}</button>`;
+    ${selected?icon('success'):''}</button>${pinButton(g)}</div>`;
   }).join('') || '<p class="empty" role="status">No matching games</p>';
  }
  function markup(g){
   return `<div class="game-picker">
-   <button id="choose-game" data-game-id="${escape(g.id)}" aria-expanded="false" aria-controls="game-picker" aria-label="Switch game, ${escape(g.name)}">
-    ${mark(g)}<span class="game-picker-label"><small>Switch game</small><strong>${escape(g.name)}</strong></span>
-    <span class="game-picker-arrow">${icon('chevron-down')}</span>
+   <button id="choose-game" data-game-id="${escape(g.id)}" aria-expanded="false" aria-controls="game-picker" aria-label="All games, search library">
+    ${icon('search')} All games ${icon('chevron-down')}
    </button>
    <div id="game-picker" hidden>
     <div class="picker-search"><label class="search">${icon('search')}<input id="game-search" type="search" autocomplete="off" placeholder="Find a game" aria-label="Find a game"></label></div>
@@ -45,7 +44,7 @@ export function libraryPicker({game, games, dirty, escape, mark, select, artwork
   const rect=trigger().getBoundingClientRect();
   const top=document.querySelector('.window-content').getBoundingClientRect().top;
   if(rect.bottom<=top||rect.top>=innerHeight){close();return;}
-  const right=Math.max(12,Math.min(innerWidth-rect.right,innerWidth-panel.offsetWidth-12));
+  const right=Math.max(12,Math.min(innerWidth-rect.left-panel.offsetWidth,innerWidth-panel.offsetWidth-12));
   const toast=document.querySelector('#toast:not([hidden])')?.getBoundingClientRect();
   const overlaps=toast&&toast.right>innerWidth-right-panel.offsetWidth&&toast.left<innerWidth-right;
   const above=rect.top-top-20,below=(overlaps?toast.top:innerHeight)-rect.bottom-20;
@@ -83,10 +82,8 @@ export function libraryPicker({game, games, dirty, escape, mark, select, artwork
   if(event.target.id==='game-search'&&!popup().hidden){populate();updateClearance();}
  });
  document.addEventListener('keydown',event=>{
+
   if(!trigger())return;
-  if(event.key==='Escape'&&document.querySelector('.game-more[open]')){
-   const menu=document.querySelector('.game-more[open]');menu.open=false;menu.querySelector('summary').focus();return;
-  }
   if(event.target===trigger()&&event.key==='ArrowDown'){event.preventDefault();open();return;}
   if(popup().hidden)return;
   if(event.key==='Escape'){event.preventDefault();event.stopPropagation();close(true);return;}

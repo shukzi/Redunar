@@ -114,7 +114,7 @@ with WebviewFixture(__file__) as harness:
     wait_for("q('#session-phase').textContent==='Session status unavailable'")
     # Check the cleared text immediately, then allow WebKit to recalculate
     # the parent :has(>p:empty) rule before inspecting layout.
-    js("check(q('#session-name').textContent==='No game running','stale game name')")
+    js("check(q('#session-name').textContent==='','unavailable status clears the game name')")
     js("check(q('#session-note').textContent==='','stale warning text')")
     wait_for("getComputedStyle(q('.session-feedback')).display==='none'", 500)
     test('A rejected session read clears stale feedback', """
@@ -129,7 +129,7 @@ with WebviewFixture(__file__) as harness:
     wait_for("readCount('replay_display_capability')>beforeRecovery&&q('#session-phase').textContent==='No session running'")
     test('Runtime polling recovers with a clean idle Overview', """
       check(q('#session-phase').textContent==='No session running','session read recovered');
-      check(q('#session-name').textContent==='No game running'&&q('#session-note').textContent==='',
+      check(q('#session-name').textContent==='No active game'&&q('#session-note').textContent==='',
        'idle session remains clean');
       check(!bridge.calls.some(call=>['launch_game','end_session','diagnostics_snapshot'].includes(call.command)),
        'no game actions or Diagnostics snapshot requests');

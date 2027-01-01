@@ -9,9 +9,7 @@ This document defines the current Tauri interface. Interface source lives in
 The main navigation contains Overview, Library, Global settings, Instant Replay,
 History, and Settings. The expanded sidebar centers the Redunar wordmark. The
 collapsed sidebar uses the Comet R mark. Every navigation control has an
-accessible label and an explicit collapse or expand action. The sidebar control
-keeps its panel frame and divider fixed; only its chevron moves and reverses
-direction for the expanded or collapsed state.
+accessible label and an explicit collapse or expand action. The collapse button reflects the current state.
 The sidebar starts below the native titlebar, preserving the wordmark's top
 inset in both windowed and maximized layouts.
 
@@ -19,8 +17,7 @@ Use a black canvas, charcoal panels, grey separators, and Redunar red
 (`#e7474f`). Keep graphics subordinate to measurements and controls. Use the
 bundled Noto Sans and Noto Sans Mono fonts. Preserve the shipped font notices.
 Lucide artwork comes from the version indexed in `lucide-artwork.json`. Retain
-the ISC and Feather MIT notices in `packaging/LICENSE-Lucide.txt`; icon motion
-is implemented locally without a framework dependency.
+the ISC and Feather MIT notices in `packaging/LICENSE-Lucide.txt`; control icons stay still on hover and focus.
 Marketing language, idle animation, and session identity do not belong in
 the application workspace.
 
@@ -37,7 +34,7 @@ Secondary text, media controls, and slider tracks retain neutral grey values.
 
 Motion is short and functional:
 
-- dialogs fade in over 140 ms;
+- dialogs fade in over 170 ms;
 - dropdown surfaces unfold over 200 ms and fold away over 160 ms, moving at
   most 2 px toward their anchor. Closing releases input immediately; reversing
   keeps the painted frame. Scroll, resize, navigation, and dialog teardown
@@ -48,25 +45,12 @@ Motion is short and functional:
 - sidebar and workspace offsets transition over 220 ms;
 - new recordings and cards settle over 180–220 ms;
 - thumbnails fade in over 160 ms;
-- tab and option selection plates use a damped spring, preserving position
-  and velocity when retargeted. Tab controls stay mounted during same-page
-  renders. Dirty markers and changing labels retain the mounted highlight;
-  retiring an old animation state cannot remove a reused highlight. Nested
-  panels do not replay entrance fades;
-- Lucide control icons use stroke drawing or individual part motion over
-  500–1000 ms on hover and keyboard focus. Overview uses Group, whose corner
-  frame draws inward with the two blocks; Library Big tips its slanted book
-  clockwise around the bottom edge. An active gesture finishes without
-  restarting on internal pointer moves; reduced motion settles it immediately.
-  The clip action row uses the same icon motion: Folder Open hinges its front
-  flap, Trash separates its lid and bin vertically, and utility actions use
-  bounded part or group movement. Playback, Save replay, and dropdown arrows
-  remain still. Copy shows a check
-  for three seconds after a successful clipboard write. Favorite uses a heart,
-  a 0.97 press spring, and six small hearts from the button’s top center after
-  successful addition to favorites. Bursts last 800ms with 50ms staggering;
-  removing a favorite cancels remaining particles without starting a burst.
-  Failed saves retain the acknowledged state.
+- Library and Global settings tabs share a graphite highlight with a short red
+  accent. It glides to the selected tab over 195 ms. Hover adds a soft fill.
+  Unsaved changes tint the affected label. Inline choices keep their inset plate.
+- Refresh turns once on activation. A failed read shows a warning icon.
+  Accessible status text reports the result. Other icons stay in place.
+  Favorites reflect the acknowledged state.
 
 Level sliders gently enlarge the thumb and reveal a soft red halo on hover.
 Pressing slightly compresses the hovered thumb and darkens its center. Hover,
@@ -74,13 +58,10 @@ press and release settle over 120ms. The filled track ends at the thumb center.
 Range values and fill positions follow input immediately, including dragging.
 Time and trim controls retain their independent geometry and behavior.
 
-Switches keep their native checkbox and existing hit area. Pressing gently compresses
-the track and widens the handle; the handle slides over 260ms. Saved preferences
-keep the same mounted control through acknowledgement and failures. A pending
-save keeps its last saved position and a visible busy state.
+Switches keep a fixed graphite track and a native checkbox. The inset handle
+slides over 185 ms. Its dot turns red when enabled. Saved preferences keep
+the same control mounted through acknowledgement and failure.
 
-History and microphone refresh actions show progress inside the button, followed
-by a short check or failure indication. Duplicate actions do not start another read.
 History refresh retains the selected session and list position. Microphone input
 and Refresh inputs are visibly disabled while the microphone is off or a game
 owns the setting. Selecting an input does not change its description. The
@@ -107,14 +88,13 @@ containment, and restore focus to the invoking control. Pointer interaction
 must not leave a false focus outline. Keyboard operation remains available for
 every control.
 
-Dialogs use a graphite header with a title and close button, a content area
-and a full-width action bar. A divider separates each action. Put Cancel on
-the left and the primary action on the right, with a dark red background and
-a light red label. Use the same bar for single actions and three-way choices.
-Standard dialogs are 560px wide with a 22px content inset. Compact confirmations
-use 460px. Long content wraps and scrolls inside the dialog. Clip copies use 440px
-with the same heading and action footer, a shared filename/format row, and a
-size field beside its label. A range switch appears only when both the entire
+Dialogs use a plain graphite surface, a centered heading and a close button
+above the text. Compact actions sit together below the content. The primary
+action appears on the right. Stack the buttons when space is limited.
+Confirmations use 440 px, lists and three-way choices use 520 px, and forms
+use up to 560 px. Long content wraps and scrolls inside the dialog.
+Use continuous red fill for known progress and a spinner for indeterminate work.
+A range switch appears only when both the entire
 clip and a selection are available. Compression retains its original bounds,
 validation, cancellation, and retry context. The filename field starts with a
 native suggestion from the shared automatic clip sequence. Keeping that name
@@ -151,9 +131,8 @@ empty space; restart instructions, active status, and failures remain visible.
 - Secondary buttons use quiet grey fills; primary buttons use a muted red fill
   and a brighter border. Hover and press change the fill over 150 ms, without
   glow, shadow, or glyph movement. Destructive actions remain explicit.
-- Toggles use a graphite track and solid light handle. Enabled tracks use muted
-  red; handles slide over 260ms with clear disabled, hover, press, and keyboard
-  focus states. Auto-saved labels share the Overlay & metrics 4px corner radius.
+- Toggles align with other controls in the row. The track keeps its dimensions
+  across hover, focus, disabled and checked states.
 - Sliders keep readable values, units, bounds, keyboard movement, and disabled
   states. Settings sliders share a wide control column and fill the row on
   narrow windows. Playback volume grows within the player controls; timelines
@@ -175,14 +154,10 @@ empty space; restart instructions, active status, and failures remain visible.
   where an icon-only action needs a plain-language cue.
 - Keep at least 12 px between buttons, 16 px around standalone settings rows,
   and 24 px around save and discard areas.
-- Page headers expose relevant actions without a page title or description.
-  Keep supporting explanations beside the controls they explain, and keep page
-  names available through navigation and the document title.
-- History catalog footers use full-width separators, 16px space
-  above the note, 12px text with 20px line height, and a first-line information
-  icon.
-- Tab groups use a rounded frame with an inset graphite selection and a red
-  accent. Keep the same padding across page and editor tabs.
+- Pair the page title with its main actions. Dividers separate visible settings.
+  Omit the line after the last row in each column.
+- Dropdowns use graphite rows with a red selection mark on the left. Reserve a
+  separate gutter for scrolling. Keep filter labels visible in wide clip rails.
 - Show Save/Discard only when drafts exist. Identify whether the draft belongs
   to shortcuts, global settings, or a game profile.
 
@@ -202,14 +177,14 @@ successful empty catalog load; loading and failed reads do not look empty.
 
 ## Library and Steam
 
-Give the selected game the full width of the Library. Place Switch game to the
-right of Game settings and Game detection. Open a searchable list with its own
-scrollbar. Keep the list open while scrolling or dragging the scrollbar. Escape
-returns focus to Switch game. Show saved custom settings and unsaved changes in
-the list. Start each search with all games and scroll to the selected game.
+Place **All games**, pinned games, Refresh and **Scan installed games** beside
+the Library heading. The adjacent menu offers manual entry. Search starts with
+the complete catalog. Escape returns focus to **All games**. Stars in the
+picker and banner pin games to a horizontally scrollable row. Pin order stays
+local to the desktop webview.
 
-Show the launcher in Switch game and Game detection. Omit the launcher badge
-from the game banner. Place the three profile tabs below the game selector.
+Use the game's artwork behind the title, launch action, launch settings and
+**More** menu. Keep the Steam status beside the selected game's identity.
 Show a warning beside a setting when the computer lacks the required capability.
 Keep separate drafts for each game. Switching tabs preserves the selected game,
 artwork, Steam setup and drafts. Preserve the game, profile and cached artwork
@@ -220,26 +195,23 @@ the error beside the retained content and keep Refresh library available.
 **Scan installed games** opens **Add games to library**. Select all applies
 to eligible new entries. Limit each import to 64 games and the remaining
 space in the 256-game catalog. Show saved games without importing them again.
-For native Steam games, ask **Restart Steam to apply launch options?** or,
-when Steam is closed, **Set up Steam launch options?** Default to **No**,
-which adds the games without scheduling setup. Make any restart explicit in
-the action bar. In **Manage Steam integration**, offer **Restart Steam now**
-and **When Steam closes** (the default while Steam runs).
+Adding a game leaves Steam launch options unchanged. Check the saved launch
+option for the selected Steam App ID on entry and when focus returns. Offer
+**Set up Steam** for an empty field. When the saved command matches, show
+**Remove Steam integration** under **More**. Removing integration keeps the
+game and settings in the Library.
 
-Show a dot on **More** and offer **Steam launch options** only for a native
-Steam game with an empty saved field and no pending change. Hide both when
-setup is confirmed, custom, pending or unknown. Keep the command available
-through launch settings for manual review.
+When a native Steam game has empty launch options and no pending change,
+**Launch game** offers **Cancel**, **Launch without Redunar** and **Set up Steam**.
+Launching without Redunar skips the overlay, frame recording and Instant Replay
+for that launch and leaves History unchanged. Saved settings stay intact. Setup opens the game’s Steam
+options without starting it. Configured games launch directly.
 
-Keep **Manage Steam integration** in the Library actions menu. Also offer it
-from **More → Edit launch settings**
-for one game. Preserve the underlying form when returning from management.
-Show the action switcher only when multiple actions apply. Offer setup for
-unconfigured games, removal for configured games and cancellation for queued
-changes. Removing integration keeps the game and its settings in the Library.
-In both dialogs, show Select all for multiple eligible games without a selection count. Custom launch
-options require manual review. Keep the exact copyable command and retry
-in launch settings. A saved command does not establish capture readiness.
+Offer the exact launch option for manual setup. While Steam runs, the automatic
+action explicitly asks to restart Steam. When closed, changes apply directly.
+Custom or uncertain options require manual review. Keep queued changes
+cancellable even after removing a game. A saved command does not establish
+capture readiness.
 
 Automatic startup may keep Redunar hidden in the tray. Opening Redunar removes
 the temporary icon without changing Close to tray. If Close to tray is off, an
@@ -249,26 +221,22 @@ when the window was never used. Cleanup failures show the window for attention.
 ## History
 
 A searchable session browser stays beside the selected session on desktop.
-Search, game, and date filters limit the list. The session summary, timeline,
-and selected readings use separate rounded graphite cards. Summary values use
-one flat row, while selected readings are grouped into frame, CPU, and GPU values.
+Search, game and date filters limit the list. Group sessions by date. Resolve
+artwork from the local catalog only when the game can be identified. Place
+whole-session measurements under the banner and selected values below the plot.
 
-The graph preserves recorded points, gaps, scales, red traces, and area fills.
-Quiet grid lines and compact axis labels keep attention on the data. The timeline
-and its wide slider stay aligned, including during keyboard input. The graph
-switcher uses Overview's compact control size. Comparison
-requires an explicit session from the same game. Older sessions retain their
-frame-data explanation and missing-reading states. Narrow windows stack the
-browser above the detail cards.
+Compare sessions from the same game at the same elapsed time. Preserve gaps
+and show a dash when a measurement is unavailable. The pointer previews a time.
+Click the plot or use **Pin time** to keep it selected. Escape releases it.
+Keyboard navigation and the slider use the same timeline. Narrow windows stack
+the session browser above the details.
 
 ## Overview settings and overlay
 
 Global settings own frame metrics, overlay visibility and appearance, recording
 configuration, replay folder and menu preferences, and optional shortcuts.
-Game settings use an outer Game settings/Game detection selector and three inner
-tabs: Overlay & metrics, Instant replay, and Keyboard shortcuts. The inner tabs
-use an underline; the outer selector keeps the shared pill design. Per-game
-controls reuse the Global controls and options.
+Global settings and game profiles share Overlay, Metrics, Instant Replay
+and Shortcuts. Game detection appears alongside them in the Library.
 
 **Record session metrics** controls which frame measurements History saves.
 Redunar uses the effective game setting at launch. Changes apply to the
@@ -280,12 +248,12 @@ Changing this setting leaves previous records intact.
 Reload defaults keeps unsaved fields and updates unchanged fields after a
 conflict. If recording preferences cannot load, the affected controls offer a retry.
 
-Players can edit inherited values directly on all three tabs. Changing a
+Players can edit inherited values directly on all four settings tabs. Changing a
 setting creates a draft for that game. Save applies the changes. Discard
 restores the saved profile. Untouched settings continue to follow Global settings.
 Keep both pages free of availability bars and per-setting inheritance labels.
-More → Reset to Global settings asks for confirmation, then resets all three
-tabs for the selected game. Save applies the reset. Discard restores the saved
+Reset beside a setting restores its inherited value. **More → Reset to Global
+settings** asks for confirmation and resets all settings for the game. Save applies the reset. Discard restores the saved
 profile. Launch settings stay unchanged. Disable reset during a session if it
 would clear saved recording or shortcut overrides.
 Inherited values follow later Global changes,
@@ -315,11 +283,9 @@ Edge spacing sets the distance from both edges of that corner in game pixels.
 It defaults to 12 px and can be reduced automatically in small game windows.
 Edge spacing, scale, and opacity sliders mark their default values.
 Palette colors remain visible inside the sample while the surrounding controls
-retain graphite surfaces. Overlay & metrics follows the shared settings surfaces
-used by the other global tabs. The preview and runtime
-controls share one card, with two aligned session rows beside the preview.
-A separate full-width card contains the content-sized Appearance and Metrics
-tabs and their controls. Appearance uses one setting per row with labels on the
+retain graphite surfaces. Overlay and Metrics place the compact preview beside
+the controls. Overlay includes visibility and appearance. Metrics includes
+session recording and the displayed measurements. Appearance uses one setting per row with labels on the
 left and controls aligned on the right. Metrics groups frame and hardware
 measurements into two lists. Narrow windows stack the sections and controls.
 Supported palettes are Redunar, Glacier, Ember, Mint, Mono, Amethyst, Solar,
@@ -430,7 +396,7 @@ for the current collection. Permanent actions use a neutral initial focus and
 an explicit confirmation listing the target filenames and total size. Partial
 failures remain visible. Empty bins omit destructive actions.
 
-History retains its existing layout, controls and copy. Whole-session statistics
+Whole-session statistics
 use completed native measurements. Unavailable or legacy incomplete summaries
 use the existing dash without an added explanation. Timeline sampling and the
 live Overview window remain independent of completed summary calculations.

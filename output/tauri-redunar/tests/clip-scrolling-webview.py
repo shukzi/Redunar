@@ -63,7 +63,8 @@ with WebviewFixture(__file__) as harness:
         js("""
             window.edgeCard=qa('[data-clip]')[40];window.edgeFile=edgeCard.dataset.clip;
             const list=q('.clip-list'),bottom=Math.min(list.getBoundingClientRect().bottom,innerHeight);
-            list.scrollTop+=edgeCard.getBoundingClientRect().top-bottom;
+            // WebKit rounds the scroll position. Round toward the first visible pixel.
+            list.scrollTop=Math.ceil(list.scrollTop+edgeCard.getBoundingClientRect().top-bottom);
         """)
         pump(300)
         test('A card touching the viewport edge is prefetched before scrolling further inside',r"""

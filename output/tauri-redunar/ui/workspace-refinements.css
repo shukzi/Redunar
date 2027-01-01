@@ -100,10 +100,6 @@ html[data-sidebar=collapsed] .sidebar .settings-link .sidebar-update-badge { dis
 .trashed-clip-list>div { display:flex; align-items:center; gap:12px; border-bottom:1px solid #303030; padding-bottom:12px; }
 .trashed-clip-list strong { flex:1; min-width:0; overflow-wrap:anywhere; font-size:13px; font-weight:400; }
 .trashed-clip-list .button { flex:none; }
-.history-filter-fields { display:grid; gap:12px; margin-top:12px; }
-.history-filter-fields label { display:grid; gap:6px; font-size:12px; color:var(--muted); }
-.history-filter-fields .precision-select { width:100%; min-width:0; }
-.history-filter-empty { display:grid; justify-items:center; gap:14px; padding:24px 12px; text-align:center; font-size:12px; color:var(--muted); }
 /* File dialogs share compact fields and one consistent action footer. */
 #dialog:has(.compact-clip-form) { box-sizing:border-box; width:min(460px,calc(100vw - 32px)); padding:24px; }
 :where(#dialog):has(.compact-clip-form) .dialog-head { margin-bottom:20px; }
@@ -126,6 +122,4 @@ html[data-sidebar=collapsed] .sidebar .settings-link .sidebar-update-badge { dis
  .steam-checking,.steam-configured-details>summary { gap:12px; flex-wrap:wrap; }
  .steam-configured-copy { flex:1; }
  .steam-configured-toggle { margin-left:auto; }
-
- .history-filter-fields { grid-template-columns:1fr 1fr; }
 }

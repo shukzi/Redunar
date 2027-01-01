@@ -143,7 +143,7 @@ function open(select) {
     item.setAttribute('role','option');item.setAttribute('aria-selected',String(option.selected));item.setAttribute('aria-disabled',String(disabled(option)));
     const text=document.createElement('span');text.textContent=option.textContent;
     if(select.hasAttribute('data-override')&&option.value==='inherit'){const link=document.createElement('span');link.className='inheritance-link';link.setAttribute('aria-hidden','true');item.classList.add('inherited-option');item.append(link);}
-    const check=document.createElement('span');check.className='precision-select-check';check.innerHTML=icon('check');check.setAttribute('aria-hidden','true');item.append(text,check);
+    item.append(text);
     item.addEventListener('pointerdown',event=>event.preventDefault());
     item.addEventListener('click',()=>{if(popup?.list===list)commit(index);});
     item.addEventListener('pointermove',()=>{if(popup?.list===list&&!disabled(option))highlight(index);});
@@ -156,14 +156,24 @@ function open(select) {
   popup={select,trigger:control.trigger,list,active:-1,typed:'',lastType:0,signature:signature(select)};
   const contentHeight=list.scrollHeight,inset=list.offsetHeight-list.clientHeight;
   const below=innerHeight-rect.bottom-margin,above=rect.top-margin;
-  const up=below<Math.min(contentHeight,300)&&above>below;
+  const up=below<Math.min(contentHeight+inset,300)&&above>below;
   popup.edge=up?'bottom':'top';
   const maxHeight=Math.max(40,Math.min(300,(up?above:below)-margin));
-  list.style.maxHeight=`${maxHeight}px`;
-  if(up)list.style.bottom=`${innerHeight-rect.top+margin}px`;else list.style.top=`${rect.bottom+margin}px`;
-  // Decide overflow from the measured content and final height before the
-  // highlight pass reads geometry with the final scrollbar gutter in place.
-  list.classList.toggle('precision-select-scrolls',contentHeight>maxHeight-inset+1);
+  // Measure wrapped names after reserving the scrollbar. Keep the whole
+  // viewport available when even the first option needs more than one page.
+  const scrolls=contentHeight+inset>maxHeight;
+  list.classList.toggle('precision-select-scrolls',scrolls);
+  let height=maxHeight;
+  if(scrolls){
+    const paddingBottom=parseFloat(getComputedStyle(list).paddingBottom);
+    for(const row of list.children){
+      const bottom=row.offsetTop+row.offsetHeight+inset+paddingBottom;
+      if(bottom>maxHeight)break;
+      height=bottom;
+    }
+  }
+  list.style.maxHeight=height+'px';
+  if(up)list.style.bottom=innerHeight-rect.top+margin+'px';else list.style.top=rect.bottom+margin+'px';
   control.trigger.setAttribute('aria-expanded','true');
   highlight(select.selectedIndex>=0&&!disabled(options[select.selectedIndex])?select.selectedIndex:options.findIndex(o=>!disabled(o)));
   setPopupExpanded(list,true,{edge:popup.edge});

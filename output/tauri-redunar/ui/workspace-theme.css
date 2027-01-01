@@ -165,12 +165,6 @@ html:not([data-page="replay-menu"]) :is(.history-view-toggle,.clip-collection) {
   border-color: #3a3a3a;
   border-radius: 7px;
 }
-html:not([data-page="replay-menu"]) .history-view-toggle button { min-height: 31px; }
-html:not([data-page="replay-menu"]) .history-view-toggle button.active {
-  background: #2c2c2c;
-  color: #ffd3d8;
-  border-color: #4c4c4c;
-}
 
 /* The session stays compact; measurements carry the visual emphasis. */
 html:not([data-page="replay-menu"]) .status-footer.session-banner {
@@ -479,9 +473,6 @@ html[data-page]:not([data-page="overview"]):not([data-page="replay-menu"]) dialo
   html[data-page]:not([data-page="replay-menu"]) .history-filter-fields {
     width: calc(100% - 14px);
   }
-  html[data-page]:not([data-page="replay-menu"]) .history-filter-fields .precision-select {
-    max-width: none;
-  }
 }
 
 /* Primary actions retain the same red signal as Overview after the darker
@@ -659,7 +650,6 @@ html:not([data-page="replay-menu"]) #toast {
     transition: transform 150ms cubic-bezier(.2,.8,.2,1), background-color 150ms ease, border-color 150ms ease, color 150ms ease, box-shadow 150ms ease;
   }
   html:not([data-page="replay-menu"]) :is(.button,.icon-button):hover:not(:disabled) {
-    transform: translateY(-1px);
     box-shadow: 0 5px 14px #0b0b0b40;
   }
   html:not([data-page="replay-menu"]) :is(.button,.icon-button):active:not(:disabled) {
@@ -672,15 +662,6 @@ html:not([data-page="replay-menu"]) #toast {
   html:not([data-page="replay-menu"]) .search:focus-within,
   html:not([data-page="replay-menu"]) .precision-select-trigger[aria-expanded=true] {
     box-shadow: 0 0 0 3px #e7474f22;
-  }
-  html:not([data-page="replay-menu"]) :is(.nav-link,.button,.icon-button):hover:not(:disabled) .icon {
-    transform: translateX(1px);
-  }
-  html:not([data-page="replay-menu"]) :is(.nav-link,.button,.icon-button,.panel-footer a,.overview-links a,.text-button) .icon {
-    transition: transform 150ms cubic-bezier(.2,.8,.2,1);
-  }
-  html:not([data-page="replay-menu"]) :is(.panel-footer a,.overview-links a,.text-button):hover .icon {
-    transform: translateX(2px);
   }
   html:not([data-page="replay-menu"]) .tabbar button:hover:not(.active),
   html:not([data-page="replay-menu"]) .global-tabs button:hover:not(.active) {
@@ -940,26 +921,12 @@ html:not([data-page="replay-menu"]) .overview-timeline-chart .overview-area {
   fill: url(#overview-area-gradient);
   fill-opacity: 1;
 }
-html:not([data-page="replay-menu"]) .history-timeline-chart .timeline-area {
-  fill: url(#history-area-gradient);
-  fill-opacity: 1;
-  stroke: none;
-}
 html:not([data-page="replay-menu"]) .overview-timeline-chart .trace {
   stroke: #ef5a6c;
   stroke-width: 2.4;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-html:not([data-page="replay-menu"]) .history-timeline-chart .timeline-trace {
-  fill: none;
-  stroke: #ef5a6c;
-  stroke-width: 2.4;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-html:not([data-page="replay-menu"]) .history-timeline-chart .timeline-trace.cpu { stroke: var(--history-cpu); }
-html:not([data-page="replay-menu"]) .history-timeline-chart .timeline-trace.gpu { stroke: var(--history-gpu); }
 
 /* Shared radius scale. Primary panels get a softer edge, while controls and
    list rows stay compact so dense pages remain easy to scan. */

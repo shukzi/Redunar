@@ -9,8 +9,8 @@ export function recordingAudio(status) {
 }
 export function dirtyGlobalTabs(draft,saved,shortcutDirty) {
  const changed=key=>draftFieldChanged(draft,saved,key);
- const overlayGroups=['appearance','metrics','visibility','session'];
- return {overlay:overlayGroups.some(scope=>profileDraftGroups[scope].some(changed)),replay:profileDraftGroups.replay.some(changed),shortcuts:shortcutDirty};
+ const overlayGroups=['appearance','visibility'];
+ return {metrics:[...profileDraftGroups.metrics,...profileDraftGroups.session].some(changed),overlay:overlayGroups.some(scope=>profileDraftGroups[scope].some(changed)),replay:profileDraftGroups.replay.some(changed),shortcuts:shortcutDirty};
 }
 const options=(values,current)=>values.map(([value,label])=>`<option value="${escapeHtml(value)}" ${String(current)===String(value)?'selected':''}>${escapeHtml(label)}</option>`).join('');
 export function historyFiltersMarkup(sessions,filters) {

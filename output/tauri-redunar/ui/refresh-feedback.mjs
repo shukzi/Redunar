@@ -1,6 +1,9 @@
 import {icon} from './icons.mjs';
 
 const labels={
+  catalog:{ready:'Refresh library',pending:'Refreshing library…',success:'Library refreshed',error:'Library refresh failed'},
+  clips:{ready:'Refresh clips',pending:'Refreshing clips…',success:'Clips refreshed',error:'Clip refresh failed'},
+  updates:{ready:'Check for updates',pending:'Checking for updates…',success:'Check complete',error:'Update check failed'},
   history:{ready:'Refresh history',pending:'Refreshing history…',success:'History refreshed',error:'History refresh failed'},
   inputs:{ready:'Refresh inputs',pending:'Refreshing…',success:'Inputs refreshed',error:'Input refresh failed'},
   diagnostics:{ready:'Refresh',pending:'Refreshing diagnostics…',success:'Diagnostics refreshed',error:'Diagnostics refresh failed'},
@@ -17,27 +20,31 @@ export function createRefreshFeedback({changed=()=>{},now=()=>performance.now(),
     for(const button of root.querySelectorAll('[data-refresh-key]')){
       const key=button.dataset.refreshKey,phase=states.get(key)?.phase||'ready';
       if(!labels[key]||button.dataset.refreshState===phase)continue;
+      const previous=button.dataset.refreshState;
       button.dataset.refreshState=phase;
       const text=labels[key][phase];
       button.setAttribute('aria-label',labels[key].ready);
       if(phase==='pending')button.setAttribute('aria-busy','true');else button.removeAttribute('aria-busy');
-      button.querySelector('[data-refresh-symbol]').innerHTML=icon(phase==='success'?'check':phase==='error'?'warning':'refresh');
+      if(phase==='error'||previous==='error'){
+        button.querySelector('[data-refresh-symbol]').innerHTML=icon(phase==='error'?'warning':'refresh');
+      }
+      if(phase==='pending'&&previous==='success'){
+        for(const animation of button.querySelector('.refresh-symbol .icon')?.getAnimations?.()||[])animation.currentTime=0;
+      }
+      const state=states.get(key);
+      // A catalog read can replace the button. Resume the same turn after remount.
+      if(phase==='pending'||phase==='success'&&previous!=='pending')button.style.setProperty('--refresh-elapsed',(now()-state.started)+'ms');
       button.querySelector('.refresh-status').textContent=phase==='ready'?'':text;
     }
   }
   async function run(key,read,{settled=()=>{}}={}) {
     if(states.get(key)?.phase==='pending')return false;
     const previous=states.get(key);if(previous)unschedule(previous.timer);
-    const state={phase:'pending',timer:null},started=now();states.set(key,state);changed();
+    const started=now(),state={phase:'pending',timer:null,started};states.set(key,state);changed();
     const finish=phase=>{
       if(states.get(key)!==state)return;
-      const paint=()=>{
-        if(states.get(key)!==state)return;
-        state.phase=phase;changed();settled(phase);
-        state.timer=schedule(()=>{if(states.get(key)!==state)return;states.delete(key);changed();},1600);
-      };
-      const remaining=Math.max(0,260-(now()-started));
-      if(remaining)state.timer=schedule(paint,remaining);else paint();
+      state.phase=phase;changed();settled(phase);
+      state.timer=schedule(()=>{if(states.get(key)!==state)return;states.delete(key);changed();},1600);
     };
     try{const success=await read();finish(success===false?'error':'success');return success;}
     catch(error){finish('error');throw error;}

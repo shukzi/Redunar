@@ -49,7 +49,7 @@ struct ActiveLaunch {
     stopped: bool,
     completed: bool,
     record: Option<SessionRecord>,
-    history_written: bool,
+    history_complete: bool,
     cleanup_done: bool,
     monitor_revision: u64,
     exit_failure: Option<String>,
@@ -274,13 +274,13 @@ impl Sessions {
         lock(&self.shared.engine).prepare_background_exit(generation)
     }
 
-    pub fn launch(&self, game_id: &str) -> Result<(), String> {
+    pub fn launch(&self, game_id: &str, without_integration: Option<u32>) -> Result<(), String> {
         let _guard = crate::steam_setup::access()?;
         let mut engine = lock(&self.shared.engine);
         engine.ensure_idle()?;
         let id = GameId::new(game_id.parse().map_err(|_| "Invalid game identifier")?)
             .map_err(|e| e.to_string())?;
-        let plan = launch_plan::prepare(&engine.service, id)?;
+        let plan = launch_plan::prepare(&engine.service, id, without_integration)?;
         engine.start(plan)?;
         self.shared.wake.notify_one();
         Ok(())
@@ -454,7 +454,7 @@ impl Engine {
     pub fn can_end(&self) -> bool {
         self.active
             .as_ref()
-            .is_some_and(|a| !a.stopped || !a.cleanup_done || !a.history_written)
+            .is_some_and(|a| !a.stopped || !a.cleanup_done || !a.history_complete)
     }
     pub fn elapsed_seconds(&self) -> Option<u64> {
         self.active.as_ref().map(|active| {
@@ -574,7 +574,7 @@ impl Engine {
             stopped: false,
             completed: false,
             record: None,
-            history_written: false,
+            history_complete: !plan.record_history,
             cleanup_done: false,
             monitor_revision: 0,
             exit_failure: None,
@@ -655,7 +655,7 @@ impl Engine {
         };
         // A failed history write/cleanup waits for explicit End/Quit retry;
         // repeated ticks must not repeatedly write or overwrite the error.
-        if active.stopped && (!active.cleanup_done || !active.history_written) {
+        if active.stopped && (!active.cleanup_done || !active.history_complete) {
             return;
         }
         let (process, failure) = active.child.observe();
@@ -716,12 +716,14 @@ impl Engine {
                 }
             }
         };
-        active.timeline.record(
-            active.started.elapsed(),
-            self.capture.as_deref(),
-            active.profile.capture_metrics,
-            monitor,
-        );
+        if !active.history_complete {
+            active.timeline.record(
+                active.started.elapsed(),
+                self.capture.as_deref(),
+                active.profile.capture_metrics,
+                monitor,
+            );
+        }
         if let CaptureLaunchProcessState::MonitorFailed(error) = process {
             self.message = Some(format!("Process exit could not be confirmed: {error}"));
             return;
@@ -737,7 +739,7 @@ impl Engine {
             if self
                 .active
                 .as_ref()
-                .is_some_and(|a| a.cleanup_done && a.history_written)
+                .is_some_and(|a| a.cleanup_done && a.history_complete)
             {
                 self.active = None;
                 self.lifecycle.finished();
@@ -759,7 +761,7 @@ impl Engine {
                 .capture
                 .as_ref()
                 .filter(|_| active.profile.capture_metrics);
-            active.record = Some(SessionRecord {
+            active.record = (!active.history_complete).then(|| SessionRecord {
                 frame_summary: None,
                 id: 0,
                 game: active.game_name.clone(),
@@ -796,14 +798,14 @@ impl Engine {
                 .flatten();
             record.frame_summary = Some(summary);
         }
-        let history = if !active.confirmed || active.history_written {
-            active.history_written = true;
+        let history = if !active.confirmed || active.history_complete {
+            active.history_complete = true;
             Ok(())
         } else {
             self.service
                 .record_session(active.record.as_ref().expect("finished record").clone())
                 .map(|()| {
-                    active.history_written = true;
+                    active.history_complete = true;
                     self.history_revision = self.history_revision.saturating_add(1);
                 })
         };
@@ -865,9 +867,13 @@ fn forwarded_finished(
 }
 
 #[tauri::command]
-pub fn launch_game(game_id: String, sessions: tauri::State<'_, Sessions>) -> Result<(), String> {
+pub fn launch_game(
+    game_id: String,
+    without_integration: Option<u32>,
+    sessions: tauri::State<'_, Sessions>,
+) -> Result<(), String> {
     crate::backend::ensure_write_access()?;
-    sessions.launch(&game_id)
+    sessions.launch(&game_id, without_integration)
 }
 
 #[cfg(test)]

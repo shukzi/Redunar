@@ -21,8 +21,12 @@ export function clipFilenameStem(filename) {
 export function renamedClipFilename(filename, name) {
   const dot=filename.lastIndexOf('.');return name.trim()+(dot>0?filename.slice(dot):'');
 }
-export function captureSummary(runtime) {
-  const copy = replayStatusCopy(runtime);
+export function captureSummary(runtime,{idle=false}={}) {
+  const copy=replayStatusCopy(runtime);
+  if(idle&&runtime?.phase==='Inactive'&&!runtime.pending_reason&&copy.statusClass==='pending'){
+    copy.title='Instant Replay';
+    copy.detail='Starts automatically with supported games.';
+  }
   const ready=copy.statusClass==='ready';
   const recording = copy.statusClass!=='error'&&['Buffering','Saving'].includes(runtime?.phase);
   const buffer=Number(runtime?.buffered_seconds);
@@ -70,5 +74,5 @@ export function microphoneSelector(devices, preferences, locked, error = null, l
   const selected=preferences?.microphone_mode==='selected'?preferences.microphone_source:'default';
   const off=preferences?.microphone_mode==='off';
   const help='Microphone must be on, and the game must be closed, to change the input.';
-  return `<div class="field microphone-device"><div><label>Microphone input</label><p id="microphone-input-help" hidden>${help}</p></div><div class="microphone-device-controls"><button class="button" type="button" data-refresh-key="inputs" aria-describedby="microphone-input-help" data-action="reload-microphone-devices" ${locked||off||loading?'disabled':''}>${refreshButtonContent('inputs')}</button><select aria-label="Microphone input" aria-describedby="microphone-input-help" data-microphone-source ${locked||off||loading?'disabled':''}><option value="default" ${selected==='default'?'selected':''}>System default</option>${selected!=='default'&&!devices.some(d=>d.id===selected)?`<option value="${escape(selected)}" selected>Saved input unavailable</option>`:''}${devices.map(d=>`<option value="${escape(d.id)}" ${selected===d.id?'selected':''}>${escape(d.label)}</option>`).join('')}</select></div>${loading?'<p class="small-note microphone-device-status" role="status">Loading microphone inputs…</p>':error?`<p class="small-note microphone-device-status" role="status">${escape(error)}</p>`:!devices.length?'<p class="small-note microphone-device-status">No microphone inputs found.</p>':''}</div>`;
+  return `<div class="field microphone-device"><div><label>Microphone input</label><p id="microphone-input-help" hidden>${help}</p></div><div class="microphone-device-controls"><button class="button" type="button" data-refresh-key="inputs" title="Refresh inputs" aria-describedby="microphone-input-help" data-action="reload-microphone-devices" ${locked||off||loading?'disabled':''}>${refreshButtonContent('inputs')}</button><select aria-label="Microphone input" aria-describedby="microphone-input-help" data-microphone-source ${locked||off||loading?'disabled':''}><option value="default" ${selected==='default'?'selected':''}>System default</option>${selected!=='default'&&!devices.some(d=>d.id===selected)?`<option value="${escape(selected)}" selected>Saved input unavailable</option>`:''}${devices.map(d=>`<option value="${escape(d.id)}" ${selected===d.id?'selected':''}>${escape(d.label)}</option>`).join('')}</select></div>${loading?'<p class="small-note microphone-device-status" role="status">Loading microphone inputs…</p>':error?`<p class="small-note microphone-device-status" role="status">${escape(error)}</p>`:!devices.length?'<p class="small-note microphone-device-status">No microphone inputs found.</p>':''}</div>`;
 }

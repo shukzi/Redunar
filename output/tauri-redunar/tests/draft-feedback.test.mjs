@@ -60,18 +60,18 @@ test('Every profile edit marks its tab and clears after revert',()=>{
  for(const [key,value] of Object.entries(edits)) {
   const current={...saved,[key]:value},tabs=dirtyGlobalTabs(current,saved,false);
   assert.equal(profileDraftChanged(current,saved),true,key);
-  assert.equal(tabs[['replay','fps','quality','format'].includes(key)?'replay':'overlay'],true,key);
+  assert.equal(tabs[['replay','fps','quality','format'].includes(key)?'replay':['preset','metrics','captureMetrics'].includes(key)?'metrics':'overlay'],true,key);
   assert.notDeepEqual(profileDraftScopes(current,saved),[],key);
   current[key]=saved[key];
   assert.equal(profileDraftChanged(current,saved),false,key);
-  assert.deepEqual(dirtyGlobalTabs(current,saved,false),{overlay:false,replay:false,shortcuts:false},key);
+  assert.deepEqual(dirtyGlobalTabs(current,saved,false),{metrics:false,overlay:false,replay:false,shortcuts:false},key);
  }
 });
 
 test('Spacing-only edits agree across the tab, save owner and feedback',()=>{
  const current={...saved,edgeSpacing:24};
- assert.deepEqual(dirtyGlobalTabs(current,saved,true),{overlay:true,replay:false,shortcuts:true});
+ assert.deepEqual(dirtyGlobalTabs(current,saved,true),{metrics:false,overlay:true,replay:false,shortcuts:true});
  assert.deepEqual(profileDraftScopes(current,saved),['Overlay appearance']);
  assert.match(globalDraftFeedback(current,saved,true,'overlay'),/Overlay appearance.*Keyboard shortcuts.*pending separately/);
- assert.deepEqual(dirtyGlobalTabs({...saved,metrics:[...saved.metrics].reverse()},saved,false),{overlay:false,replay:false,shortcuts:false});
+ assert.deepEqual(dirtyGlobalTabs({...saved,metrics:[...saved.metrics].reverse()},saved,false),{metrics:false,overlay:false,replay:false,shortcuts:false});
 });

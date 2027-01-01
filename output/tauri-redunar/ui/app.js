@@ -1,28 +1,22 @@
-import {launchArguments,readLaunchArguments} from './native-data.mjs';
+import {draftFieldChanged,launchArguments,readLaunchArguments} from './native-data.mjs';
 import {libraryPicker} from './library-picker.mjs';
-import './library-picker.css';
-import {createGameProfileEditor} from './game-profile-editor.mjs';
-import './game-profile-editor.css';
+import {createGameProfileEditor,splitOverlay,markTabChanges} from './game-profile-editor.mjs';
 import {replayPlayer} from './replay-player.mjs';
-import {metricNames,presetMetrics,effectiveMetrics,overlayMetrics,metricWidth,telemetryWidth} from './overlay-metrics.mjs';
+import {metricNames,effectiveMetrics,overlayMetrics,metricWidth,telemetryWidth} from './overlay-metrics.mjs';
 import { trashBinMarkup, trashDeletionMarkup, trashDeletionResultMarkup } from './trash-bin.mjs';
 import {icon, mountShellIcons} from './icons.mjs';
 import {installToasts} from './toasts.mjs';
-import {installIconMotion} from './icon-motion.mjs';
-import {installFavoriteMotion, animateFavorite, cancelFavoriteBurst} from './favorite-motion.mjs';
-import {copyFeedback} from './copy-feedback.mjs';
+
 import {createRefreshFeedback,refreshButtonContent} from './refresh-feedback.mjs';
 import { microphoneControlsMarkup, microphoneControls } from './microphone-controls.mjs';
 import { playbackVolume } from './playback-volume.mjs';
-import './clip-export.css';
 import { validTrimRange, clipExportForm, bindClipExportForm, readClipExportRequest, clipExportProgressView, clipExportProgressLabel, clipExportSpinner } from './clip-export.mjs';
-import './disclosure-motion.css';
 import { installDisclosureMotion, setDisclosureOpen } from './disclosure-motion.mjs';
 import { clipPositions, animateClipArrival, mountClipThumbnail } from './clip-motion.mjs';
 import './navigation-shell.mjs';
 import { updateCard, updateSidebar } from './update-card.mjs';
 import { dialogHeader, restartConfirmationContent, exportCompleteContent } from './dialog-view.mjs';
-import { dirtyGlobalTabs, historyFiltersMarkup, filterSessions, clipSortingToolbar } from './workspace-state.mjs';
+import { dirtyGlobalTabs, clipSortingToolbar } from './workspace-state.mjs';
 import { canRetryShortcuts, installShortcutCapture } from './shortcut-state.mjs';
 import { diagnosticStatus } from './diagnostic-status.mjs';
 import overlayPalettes from './overlay-palettes.json';
@@ -42,16 +36,13 @@ import { enhancePrecisionSelects, focusPrecisionSelect, closePrecisionSelect } f
 import { updatePrecisionSliders, updatePrecisionSlider, sliderValueMarkup } from './precision-sliders.js';
 import { loadGameArtwork } from './game-artwork.js';
 import { gameInstallation } from './game-installation.js';
-import {nativeSteam,needsSteamSetup,setupPlan,showScan,steamState,manageSteam,importedChanges} from './steam-integration.mjs';
-import { steamSetupPanel, refreshSteamSetup } from './steam-setup.mjs';
-import { historyMetrics, historyTimeline, historyDuration, historySelection, historySeries, historyScale, historyX, historyY, historyTime, historyKeyboardTime } from './history-timeline.mjs';
-import { captureHistoryGraph, historyGraphMotion } from './history-motion.mjs';
-import { captureSummary, storageSummary, clipActionControls, clipFiltersMarkup, clipFilterChips, filterClips, clipTitle, clipFilenameStem, renamedClipFilename, comparisonSelector, microphoneSelector } from './workspace-improvements.mjs';
+import {needsSteamSetup,nativeSteam,configured,steamLabel,showScan,steamState,manageSteam} from './steam-integration.mjs';
+
+import { createHistoryPage } from './history-page.mjs';
+import { captureSummary, storageSummary, clipActionControls, clipFiltersMarkup, clipFilterChips, filterClips, clipTitle, clipFilenameStem, renamedClipFilename, microphoneSelector } from './workspace-improvements.mjs';
 const $ = (selector, root = document) => root.querySelector(selector);
 installDisclosureMotion();
 mountShellIcons();
-installIconMotion();
-installFavoriteMotion();
 const escape = value => String(value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let listeningStorage;try{listeningStorage=window.localStorage;}catch{}
 const listeningVolume=playbackVolume({storage:listeningStorage,getVideo:()=>$('#clip-video'),icon,updateSlider:updatePrecisionSlider});
@@ -67,19 +58,15 @@ let draft = structuredClone(defaults);
 let savedPanelPreset = 'Compact', draftPanelPreset = savedPanelPreset;
 let shortcuts = Array(9).fill('');
 let draftShortcuts = [...shortcuts];
-let selectedGame = null, selectedClip = null, selectedSession = 0;
+let selectedGame = null, selectedClip = null;
 let overviewMetric = 'fps';
-let historyMetric = 'fps', historyCompare = false, historyCursor = null, historyPeerId = '';
-const historyMotion=historyGraphMotion(),reducedHistoryMotion=matchMedia('(prefers-reduced-motion: reduce)');
-reducedHistoryMotion.addEventListener('change',()=>{if(reducedHistoryMotion.matches)historyMotion.settle();});
-document.addEventListener('visibilitychange',()=>{if(document.hidden)historyMotion.settle();});
-window.addEventListener('pagehide',()=>historyMotion.settle());
+
 let clipFilters = {search:'',game:'all',date:'all',sort:'newest',favorites:false};
-let historyFilters = {search:'',game:'all',date:'all'};
 let lastTrashed = [], clipTrashFeedbackTimer = null;
 let microphoneDevices = [];
 let microphoneInputsPending = null, microphoneInputsLoaded = false;
-const pendingFavorites = new Set();
+const pendingFavorites = new Map();
+let favoriteRevision=0;
 let globalTab = 'overlay', libraryTab = 'profile';
 let visibleSaveBarKey = null;
 let preferences = {tray:null,automaticUpdates:true,diagnosticLog:false,diagnosticLogPath:null};
@@ -107,6 +94,7 @@ let liveTimeline = {game:'',revision:null,values:[],times:[]};
 let replaySavePending=false,replaySavedUntil=0,replaySavedTimer=null;
 window.addEventListener('pagehide',()=>clearTimeout(replaySavedTimer));
 const call = (command,args={}) => native ? invoke(command,args) : Promise.reject(new Error('Open the Redunar desktop app to use this feature.'));
+const historyPage=createHistoryPage({icon,call,refreshButtonContent});
 const microphonePanel=microphoneControls({call,icon,saved:preferences=>{replayPreferences=preferences;},locked:()=>!native||!replayPreferences||busy||Boolean(activeSession?.launch_locked)||Boolean(active()),enabled:()=>Boolean(replayPreferences)&&replayPreferences.microphone_mode!=='off',live:()=>Boolean(active())&&runtime?.microphone_state==='active',updateSlider:updatePrecisionSlider,errorText:error=>message(error)});
 document.addEventListener('visibilitychange',()=>{if(document.hidden){void microphonePanel.suspend();void gameMicrophonePanel.suspend();}else{microphonePanel.resume();gameMicrophonePanel.resume();}});
 window.addEventListener('pagehide',()=>{void microphonePanel.suspend();void gameMicrophonePanel.suspend();});
@@ -122,6 +110,7 @@ function redrawGameProfile(state) {
  if(count){const n=effectiveMetrics(state.values.preset,state.values.metrics).length;count.textContent=`${n} metric${n===1?'':'s'} enabled`;}
 }
 function refreshGameProfile() {
+ libraryTab='profile';
  const top=scrollRoot.scrollTop,focused=document.activeElement;
  const keys=['data-game-settings-tab','data-game-field','data-game-preference','data-game-action','data-game-layout','data-game-preset','data-game-palette'];
  const key=keys.find(name=>focused?.hasAttribute(name)),value=key?focused.getAttribute(key):null;
@@ -132,7 +121,7 @@ function refreshGameProfile() {
 const gameProfileEditor=createGameProfileEditor({
  game:()=>game(),globalValues:()=>defaults,preferences:()=>replayPreferences,shortcuts:()=>shortcuts,baselines:()=>savedGameOverrides,
  renderContent:(tab,state)=>withGameProfile(state,()=>tab==='overlay'?globalOverlay():tab==='replay'?globalReplay():globalShortcuts()),
- draw:redrawGameProfile,refresh:refreshGameProfile,changed:updateDirtyActionButtons,
+ settingsContext,draw:redrawGameProfile,refresh:refreshGameProfile,changed:updateDirtyActionButtons,
  locked:scope=>!native||!loaded.global||busy||(scope==='replay'&&!loaded.replayPreferences)||(scope!=='overlay'&&Boolean(activeSession?.launch_locked||active())),
  session:()=>activeSession,notify,
 });
@@ -171,12 +160,8 @@ const moduleClass = value => value==='Enabled'?'green':!value||value==='Disabled
 const shortcutClass = value => value==='Active'?'green':value==='Starting'?'':'red';
 const shortcutText = value => value==='Active'?'Active':value==='Starting'?'Starting…':value||'Inactive';
 function shortcutBadge(){return `<span class="pill ${shortcutClass(shortcutStatus?.state)}" data-shortcut-status>${escape(shortcutText(shortcutStatus?.state))}</span>`;}
-function moduleBadge(key,label='') {
- return `<span class="pill ${moduleClass(modules?.[key])}" data-module-status="${key}" data-module-label="${label}">${escape((label?label+' · ':'')+moduleText(modules?.[key]))}</span>`;
-}
 const workspace = $('#workspace');
 const scrollRoot = $('.window-content');
-scrollRoot.addEventListener('scroll',()=>historyMotion.settle(),{passive:true});
 const clip = () => clips.find(c=>c.id===selectedClip);
 const game = () => games.find(g=>g.id===selectedGame);
 const route = () => location.hash.slice(1) || 'overview';
@@ -188,12 +173,10 @@ const player=replayPlayer({query:$,selected:clip,call,native,applyVolume:video=>
  time,preciseTime,exporting:()=>exporting,notify});
 const {reset:resetPlayback,load:loadVideo,update:updatePlayerUi,seek:seekPlayer}=player;
 window.addEventListener('pagehide',resetPlayback);
-const pill = (text, cls='') => `<span class="pill ${cls}">${text}</span>`;
+
 const button = (text, action, primary=false, extra='') => `<button class="button ${primary?'primary':''}" data-action="${action}" ${extra}>${text}</button>`;
-function heading(_title, action='') {
- // Page names remain in the document title and navigation. The workspace uses
- // its first control row directly so every page starts at the same visual edge.
- return action ? `<div class="page-heading page-heading-actions-only">${action}</div>` : '';
+function heading(title, action='') {
+ return `<div class="workspace-heading"><h1>${escape(title)}</h1>${action}</div>`;
 }
 function stat(label,value,unit='',note='',id='') {
  return `<div class="stat"><span>${label}</span><strong${id?` id="${id}"`:""}>${value}<small>${unit}</small></strong>${note?`<p>${note}</p>`:''}</div>`;
@@ -234,7 +217,7 @@ function hudContent() {
  const shown=effectiveMetrics(preset,draft.metrics);
  const items=overlayMetrics.filter(([name])=>shown.includes(name));
  if(draft.layout==='Ribbon')return `${draft.branding===false?'':'<div class="hud-layout-brand"><span>REDUNAR</span></div>'}${items.map(([name,label,value])=>`<div class="hud-ribbon-metric" style="width:${metricWidth(name)}px"><small>${label}</small><b>${value}</b></div>`).join('')}`;
- return `<div class="hud-telemetry-head">${draft.branding===false?'':'<span>REDUNAR</span>'}<small>FRAME METRICS</small></div>${items.map(([name,label,value])=>`<div class="hud-telemetry-row"><span>${label}</span><b>${value}</b></div>`).join('')}`;
+ return `<div class="hud-telemetry-head">${draft.branding===false?'':'<span>REDUNAR</span>'}<small>FRAME METRICS</small></div>${items.map(([,label,value])=>`<div class="hud-telemetry-row"><span>${label}</span><b>${value}</b></div>`).join('')}`;
 }
 function replaySaveActions() {
  return `<div class="heading-actions replay-save-actions"><label class="replay-duration-label">Save last <select id="save-duration" aria-label="Replay duration">${durations.map(d=>`<option value="${d}" ${d===(selectedSaveDuration??Number(replayPreferences?.initial_save_duration_seconds||30))?'selected':''}>${d<60?d+' seconds':d/60+(d===60?' minute':' minutes')}</option>`).join('')}</select></label>${button(`${icon('plus')} <span class="replay-save-label"><span data-replay-save-label aria-live="polite">Save replay</span></span> <span class="replay-shortcut-slot" hidden><kbd id="save-replay-shortcut" aria-hidden="true" hidden></kbd></span>`,'save-replay',true,`aria-label="Save replay" ${!runtime?.can_save?'disabled':''}`)}</div>`;
@@ -246,17 +229,17 @@ function replay() {
  const c=clip();
  const usedBytes=storageStatus?.used_bytes??clips.reduce((sum,item)=>sum+item.bytes,0);
 
- return `<div class="page-heading page-heading-actions-only replay-page-heading"><a class="button replay-settings-link" href="#global" data-global-tab="replay">${icon('global')} Capture settings</a></div>`+`
+ return `<div class="workspace-heading replay-page-heading"><h1>Instant Replay</h1><a class="button replay-settings-link" href="#global" data-global-tab="replay">${icon('global')} Capture settings</a></div>`+`
  ${replayCaptureBar('replay')}<div class="replay-workspace"><section class="editor${c?'':' replay-empty-editor'}"><div id="replay-selection">${replaySelection(c)}</div>
-</section><aside class="clip-browser"><div class="section-heading"><h3>Saved clips</h3><div class="heading-actions clip-library-actions">${button(icon('folder-open'),'folder',false,'aria-label="Clip folder" title="Clip folder"')}${button(icon('refresh'),'reload-clips',false,'aria-label="Refresh clips" title="Refresh clips"')}${button(icon('trash'),'view-clip-trash',false,'aria-label="Trash bin" title="Trash bin"')}</div></div><label class="search">${icon('search')}<input type="search" id="clip-search" placeholder="Find a clip" aria-label="Find a clip" value="${escape(clipFilters.search)}"></label>${clipFiltersMarkup(clips,clipFilters)}<div id="clip-organizing-controls">${clipSortingControlsMarkup()}</div><div class="clip-trash-feedback" id="clip-trash-feedback" ${lastTrashed.length?'':'hidden'}><span>${lastTrashed.length} ${lastTrashed.length===1?'clip':'clips'} moved to trash bin</span><button class="text-button" data-action="undo-clip-trash">Undo</button></div><div class="clip-list">${clipRows()}</div>${storageSummary({...storageStatus,used_bytes:usedBytes})}</aside></div>`;
+</section><aside class="clip-browser"><div class="section-heading"><h3>Saved clips</h3><div class="heading-actions clip-library-actions">${button(icon('folder-open'),'folder',false,'aria-label="Clip folder" title="Clip folder"')}${button(refreshButtonContent('clips'),'reload-clips',false,'data-refresh-key="clips" aria-label="Refresh clips" title="Refresh clips"')}${button(icon('trash'),'view-clip-trash',false,'aria-label="Trash bin" title="Trash bin"')}</div></div><label class="search">${icon('search')}<input type="search" id="clip-search" placeholder="Find a clip" aria-label="Find a clip" value="${escape(clipFilters.search)}"></label>${clipFiltersMarkup(clips,clipFilters)}<div id="clip-organizing-controls">${clipSortingControlsMarkup()}</div><div class="clip-trash-feedback" id="clip-trash-feedback" ${lastTrashed.length?'':'hidden'}><span>${lastTrashed.length} ${lastTrashed.length===1?'clip':'clips'} moved to trash bin</span><button class="text-button" data-action="undo-clip-trash">Undo</button></div><div class="clip-list">${clipRows()}</div>${storageSummary({...storageStatus,used_bytes:usedBytes})}</aside></div>`;
 }
 
 function replaySelection(c) {
  if(!c){
   const failed=Boolean(errors.clips),loading=!loaded.clips&&!failed;
   const title=failed?'Clips unavailable':loading?'Loading clips…':'No saved clips yet';
-  const note=errors.clips||(loading?'Reading saved clips…':'Save a replay to watch and trim it here.');
-  return `<div class="replay-empty-state"><span class="replay-empty-icon">${icon(failed?'warning':'replay')}</span><div class="replay-empty-copy"><h2>${title}</h2><p>${escape(note)}</p></div>${failed?button('Try again','reload-clips'):''}</div>`;
+  const note=errors.clips||(loading?'':'Save a replay to watch and trim it here.');
+  return `<div class="replay-empty-state"><span class="replay-empty-icon">${loading?clipExportSpinner():icon(failed?'warning':'replay')}</span><div class="replay-empty-copy"><h2>${title}</h2>${note?`<p>${escape(note)}</p>`:''}</div>${failed?button('Try again','reload-clips'):''}</div>`;
  }
  return `<div class="clip-title-tools"><div class="clip-name"><strong data-selected-clip-title>${escape(clipTitle(c))}</strong><small>${escape(c.date)} · ${escape(c.size)} · ${escape(c.file_name.split('.').pop().toUpperCase())}</small></div>${clipActionControls(Boolean(c.favorite),pendingFavorites.has(c.id),c.imported)}</div><div class="player native-player"><div class="native-video-stage"><video id="clip-video" ${c.thumbnail?`poster="${c.thumbnail}"`:""} preload="auto" aria-label="${escape(clipTitle(c))}"></video><div class="native-video-specs" id="clip-video-specs"></div><button class="center-play" id="center-play" data-player="toggle" aria-label="Play clip" hidden>${icon('play')}</button><div class="media-state-overlay" id="media-state-overlay" role="status"><div><strong id="media-state-title">Preparing the clip…</strong><p id="media-state-detail">Getting your local capture ready for playback.</p><div class="heading-actions"><button class="button" id="retry-clip" data-action="retry-clip" hidden>Retry playback</button>${button('Open externally','open-clip-external')}</div></div></div><div class="native-video-caption"><strong>${escape(c.imported?'Imported clip':c.game_name||'Game unknown')}</strong></div></div>
  <div class="player-controls"><button id="clip-play-toggle" class="icon-button player-toggle" type="button" data-player="toggle" aria-label="Play clip" data-tooltip-needed="true">${icon('play')}</button><button class="icon-button transport-jump" type="button" data-player="back" aria-label="Back five seconds">−5</button><button class="icon-button transport-jump" type="button" data-player="forward" aria-label="Forward five seconds">+5</button><input id="player-seek" type="range" min="0" max="0" value="0" step="0.05" aria-label="Seek in selected clip" aria-hidden="true" tabindex="-1" disabled>${listeningVolume.markup()}<span class="timecode" id="clip-time">00:00 / 00:00</span></div>
@@ -343,26 +326,27 @@ function presentClipInventory(){
   gameFilter.innerHTML=`<option value="all">All games</option>`+names.map(name=>`<option value="${escape(name)}">${escape(name)}</option>`).join('');
   gameFilter.value=clipFilters.game;enhancePrecisionSelects(gameFilter.parentElement);
  }
+ refreshClipStorage();
+ const count=$('.nav-link[href="#replay"] .nav-count');if(count)count.textContent=String(clips.length);
+}
+function refreshClipStorage(){
  const storage=$('.clip-storage');
  if(storage)storage.outerHTML=storageSummary({...storageStatus,used_bytes:storageStatus?.used_bytes??clips.reduce((sum,item)=>sum+item.bytes,0)});
- const count=$('.nav-link[href="#replay"] .nav-count');if(count)count.textContent=String(clips.length);
 }
 function syncClipFilterFields(){document.querySelectorAll('[data-clip-filter]').forEach(field=>{field.value=clipFilters[field.dataset.clipFilter];});enhancePrecisionSelects(workspace);}
 
 async function saveClipDetails(item,changes,source){
  if(pendingFavorites.has(item.id)||busy)return;
  const key=item.id,sourceIsRail=Boolean(source?.dataset.favoriteClip),restoreFocus=source===document.activeElement;
- const favoriteOrigin=source?.getBoundingClientRect();
- let saved=false;
- pendingFavorites.add(key);
+ favoriteRevision++;
+ const request=call('set_clip_details',{fileName:item.file_name,...changes});
+ pendingFavorites.set(key,request);
  const controls=()=>Array.from(document.querySelectorAll('[data-favorite-clip],[data-action="favorite-selected-clip"]')).filter(button=>button.dataset.favoriteClip===key||(!button.dataset.favoriteClip&&selectedClip===key));
- if(changes.favorite===false)controls().forEach(button=>cancelFavoriteBurst(button,key));
  const syncPending=()=>controls().forEach(button=>{button.disabled=pendingFavorites.has(key)||busy;if(pendingFavorites.has(key))button.setAttribute('aria-busy','true');else button.removeAttribute('aria-busy');});
  syncPending();
  try {
-  const result=await call('set_clip_details',{fileName:item.file_name,...changes});
+  const result=await request;
   Object.assign(item,result);
-  // Keep the heart and its press spring mounted when row membership is unchanged.
   // The Favorites filter still needs a list refresh when a clip enters/leaves it.
   if(clipFilters.favorites)refreshClipRail();else updateClipBrowserControls();
   for(const button of controls()){
@@ -371,17 +355,10 @@ async function saveClipDetails(item,changes,source){
   }
   const title=$('[data-selected-clip-title]');if(title&&selectedClip===item.id)title.textContent=clipTitle(item);
   const video=$('#clip-video');if(video&&selectedClip===item.id)video.setAttribute('aria-label',clipTitle(item));
-  saved=true;
  } finally {
   pendingFavorites.delete(key);syncPending();
   const feedback=controls().find(button=>Boolean(button.dataset.favoriteClip)===sourceIsRail);
-  if(feedback){
-   if(restoreFocus&&(document.activeElement===source||document.activeElement===document.body))feedback.focus({preventScroll:true});
-   if(saved&&changes.favorite===true&&item.favorite)animateFavorite(feedback,undefined,key);
-  } else if(saved&&changes.favorite===true&&item.favorite&&source&&route()==='replay'){
-   // An acknowledged addition may outlive its originating rail row.
-   animateFavorite(source,favoriteOrigin,key);
-  }
+  if(feedback&&restoreFocus&&(document.activeElement===source||document.activeElement===document.body))feedback.focus({preventScroll:true});
  }
 }
 
@@ -393,7 +370,7 @@ function sessionFeaturesLabel(summary) {
 function overview() {
  const meter=(name)=>`<div class="hardware"><div class="hardware-heading"><span>${name}</span><strong><b id="${name}-load">—</b><small>%</small></strong></div><div class="meter"><i id="${name}-meter"></i></div><p id="${name}-model">Loading hardware details…</p><div class="temperature-heading"><span>Temperature</span><b id="${name}-temp">—</b></div><div class="meter temperature-meter" role="img" aria-label="${name} temperature scale from 0 to 100 degrees Celsius"><i id="${name}-temperature-meter"></i></div></div>`;
  return heading('Overview')+`
- <section class="session-banner status-footer"><div class="session-main"><div class="session-game"><span class="game-mark">${icon('play')}</span><div><small id="session-phase">Loading session…</small><h2 id="session-name">No game running</h2></div></div><div class="session-end"><div class="session-time"><small>Time played</small><time id="session-timer" aria-label="Session elapsed time">—</time></div>${button('End session','end-session',true,active()?'':'hidden')}</div></div><div class="session-footer"><span id="session-profile">Settings unavailable</span><span id="session-captures">Clip count unavailable</span><span id="session-features">Loading session status…</span></div></section>
+ <section class="session-banner status-footer"><div class="session-main"><div class="session-game"><span class="game-mark">${icon('play')}</span><div><small id="session-phase">Loading session…</small><h2 id="session-name"></h2><p id="session-idle-help" hidden>Launch a game from your library to start a session.</p></div></div><div class="session-end"><div class="session-time"><small>Time played</small><time id="session-timer" aria-label="Session elapsed time">—</time></div>${button('End session','end-session',true,active()?'':'hidden')}</div></div><div class="session-footer"><span id="session-profile">Settings unavailable</span><span id="session-captures">Clip count unavailable</span><span id="session-features">Loading session status…</span></div></section>
  <div class="session-feedback"><p id="session-note" role="status"></p></div>${replayCaptureBar('overview')}
  <div id="library-start-guide" class="library-start-guide" ${showLibraryStartGuide()?'':'hidden'}><div><strong>Add your first game</strong><p>Open Library to find installed games or add a game.</p></div><a class="button" href="#library">Open Library</a></div>
  <div class="overview-grid"><section class="panel pacing-panel"><div class="section-heading"><div class="frame-pacing-heading"><h2>Frame pacing</h2></div><div class="history-view-toggle overview-view-toggle">${[['fps','FPS'],['frame','Frame time']].map(([id,label])=>`<button data-overview-view="${id}" class="${overviewMetric===id?'active':''}" aria-pressed="${overviewMetric===id}">${label}</button>`).join('')}</div></div><div class="telemetry-row">${stat('Average frame rate','—','FPS','','live-fps')}${stat('1% low','—','FPS','','live-low')}${stat('0.1% low','—','FPS','','live-lowest')}${stat('Average frame time','—','ms','','live-frame-time')}</div><div id="live-chart">${chart()}</div><div class="panel-footer"><span><i class="legend"></i><span id="overview-chart-label">Frame rate</span></span><a href="#history">Open History ${icon('arrow')}</a></div></section>
@@ -402,55 +379,136 @@ function overview() {
 }
 
 const picker=libraryPicker({
- game,games:()=>games,dirty:gameProfileChanged,escape,mark,
- select:id=>{if(id!==selectedGame){selectedGame=id;render();}},
+ game,games:()=>games,dirty:gameProfileChanged,escape,mark,pinButton,
+ select:id=>{
+  if(id!==selectedGame){selectedGame=id;render();}
+  const active=$('.favorites [data-pinned-game][aria-pressed=true]');
+  active?.closest('.favorite').scrollIntoView({block:'nearest',inline:'nearest'});
+ },
  artwork:()=>loadGameArtwork(workspace,call),
 });
+function orphanedChanges(state){
+ const known=new Set(games.filter(nativeSteam).map(g=>g.steam_app_id));
+ return state.pending.filter(c=>!known.has(c.app));
+}
 let reminderRequest=0;
 async function refreshSteamReminder(){
- const request=++reminderRequest;
- const item=$('.game-more [data-action=steam-options]'),g=game();
- if(!item||!nativeSteam(g))return;
+ const request=++reminderRequest,g=game(),note=$('.game-title small');
+ const recovery=$('[data-action=review-queued]');
+ if(!recovery)return;
  const state=await steamState(call);
- if(request!==reminderRequest||!item.isConnected||game()?.id!==g.id)return;
- const show=needsSteamSetup(g,state);
- const summary=$('.game-more summary');
- if(!show&&document.activeElement===item)summary.focus();
- item.hidden=!show;
- summary.classList.toggle('steam-reminder',show);
- if(show){
-  summary.title='Steam launch options are missing';
-  summary.setAttribute('aria-label','More, Steam launch options are missing');
- }else{
-  summary.removeAttribute('title');
-  summary.removeAttribute('aria-label');
+ if(request!==reminderRequest||!recovery.isConnected)return;
+ recovery.hidden=!orphanedChanges(state).length;
+ if(!g||!note||!nativeSteam(g)||game()?.id!==g.id)return;
+ const ready=configured(g,state);
+ const pending=state.pending?.find(change=>change.game===g.id||change.app===g.steam_app_id);
+ for(const el of document.querySelectorAll('.game-cover-actions [data-action=manage-steam]')){
+  el.textContent=steamLabel(g,state);
+  el.hidden=Boolean(el.closest('.game-more'))!==Boolean(ready||pending);
+ }
+ note.textContent=pending?(pending.enable?'Steam setup pending':'Steam removal pending'):ready?'Steam integration configured':g.launcher;
+}
+const pinsKey='redunar.library.pins';
+function readPins(){
+ try{
+  const ids=JSON.parse(localStorage.getItem(pinsKey));
+  if(Array.isArray(ids))return [...new Set(ids.filter(id=>typeof id==='string'))];
+ }catch{ /* Storage can be unavailable in a restricted webview. */ }
+ return [];
+}
+let pins=readPins();
+function pinButton(g){
+ const active=pins.includes(g.id);
+ const label=(active?'Unpin ':'Pin ')+escape(g.name);
+ return `<button type="button" class="pin-game" data-pin="${escape(g.id)}" aria-label="${label}" title="${label}" aria-pressed="${active}">${icon('star')}</button>`;
+}
+function savePins(){
+ try{localStorage.setItem(pinsKey,JSON.stringify(pins))}catch{notify('Favorites will only last until you reload this page.')}
+}
+function favoriteRows(){
+ const lookup=new Map(games.map(g=>[g.id,g]));
+ return pins.map(id=>lookup.get(id)).filter(Boolean).map(g=>`<div class="favorite"><button data-pinned-game="${escape(g.id)}" class="${gameProfileChanged(g)?'has-draft':''}" aria-pressed="${g.id===game().id}">${mark(g)}<span><strong>${escape(g.name)}</strong><small>${gameProfileChanged(g)?'Unsaved changes':escape(g.launcher)}</small></span></button>${pinButton(g)}</div>`).join('')||'<span class="pin-tip">Star games to pin them here.</span>';
+}
+document.addEventListener('click',event=>{
+ const pin=event.target.closest('[data-pin]');
+ if(!pin)return;
+ const id=pin.dataset.pin,active=pins.includes(id);
+ const item=games.find(g=>g.id===id);
+ if(!item)return;
+ const rail=$('.favorites'),index=Array.from(rail?.querySelectorAll('[data-pin]')||[]).indexOf(pin);
+ pins=active?pins.filter(x=>x!==id):[...pins,id];
+ savePins();
+ for(const b of document.querySelectorAll('[data-pin]')){
+  if(b.dataset.pin!==id)continue;
+  b.setAttribute('aria-pressed',String(!active));
+  b.title=(active?'Pin ':'Unpin ')+item.name;
+  b.setAttribute('aria-label',b.title);
+ }
+ if(rail){
+  rail.innerHTML=favoriteRows();loadGameArtwork(rail,call);
+  if(!active)rail.scrollLeft=rail.scrollWidth;
+  if(index>=0){
+   const others=rail.querySelectorAll('[data-pin]');
+   (others[index]||others[index-1]||$('#choose-game')).focus();
+  }
+ }
+},true);
+const libraryMenus='.game-more,.library-more';
+function closeOtherMenus(target){
+ for(const menu of document.querySelectorAll(':is('+libraryMenus+')[open]')){
+  if(!menu.contains(target))setDisclosureOpen(menu,false);
  }
 }
+document.addEventListener('focusin',event=>closeOtherMenus(event.target));
+document.addEventListener('keydown',event=>{
+ const more=event.target.closest(libraryMenus);
+ if(!more||!['ArrowDown','ArrowUp','Home','End'].includes(event.key))return;
+ event.preventDefault();
+ setDisclosureOpen(more,true);
+ const options=[...more.querySelectorAll('button:not([hidden]):enabled')];
+ const i=options.indexOf(event.target);
+ const index=event.key==='Home'?0:event.key==='End'?options.length-1:event.key==='ArrowDown'?(i+1)%options.length:i<=0?options.length-1:i-1;
+ options[index]?.focus();
+});
+function browseGames(){
+return `<div class="library-switcher" aria-label="Games">${picker.markup(game())}<div class="pinned-list favorites" role="group" aria-label="Pinned games">${favoriteRows()}</div></div>`;
+}
+document.addEventListener('click',event=>{
+ const item=event.target.closest('[data-pinned-game]');
+ if(!item)return;
+ selectedGame=item.dataset.pinnedGame;
+ render();
+ $('.library-switcher [data-pinned-game][aria-pressed=true]')?.focus({preventScroll:true});
+});
 function library() {
  const g=game();
- const header=heading('Library',`<div class="heading-actions library-heading-actions">${button('<span>Scan installed games</span>','scan-games')}${button('<span>Refresh library</span>','reload-games')}${button(`${icon('plus')}<span>Add game</span>`,'add-game',true)}<details class="library-more"><summary class="button" aria-label="Library actions">•••</summary><div>${button('Manage Steam integration','manage-steam')}</div></details></div>`);
- if(!g)return header+`<section class="panel empty-panel"><span class="shortcut-icon">${icon('library')}</span><h2>${errors.catalog?'Library unavailable':'No games yet'}</h2><p>${escape(errors.catalog||'Scan for installed games or add a game yourself. Your settings stay on this computer.')}</p><div class="heading-actions">${button('Scan installed games','scan-games',true)}${button('Add a game','add-game')}</div></section>`;
- return header+(errors.catalog?`<div class="info-note" role="alert">Library could not refresh. Your edits are kept. ${escape(errors.catalog)}</div>`:'')+
- `<div class="library-workspace"><section class="game-detail library-editor"><div class="game-cover ${g.color}"><div class="game-cover-banner" data-banner="${escape(g.id)}"></div><div class="cover-art" aria-hidden="true">${icon('library')}</div><div><h2>${escape(g.name)}</h2><p>Settings for this game</p></div><div class="game-cover-actions"><div class="game-launch-action">${button(`${icon('play')} Launch game`,'launch-game',true,'disabled aria-describedby="game-installation-note"')}<small id="game-installation-note" aria-live="polite"></small></div><details class="game-more"><summary class="button">More ${icon('chevron-down')}</summary><div>${button('Edit launch settings','edit-launch')}${nativeSteam(g)?button('Steam launch options','steam-options',false,'hidden'):''}${button('Reset to Global settings','reset-game')}${button('Remove game','remove-game')}</div></details></div></div><div class="library-navigation"><div class="tabbar">${[['profile','Game settings'],['match','Game detection']].map(([id,label])=>`<button data-library-tab="${id}" class="${libraryTab===id?'active':''}" aria-pressed="${libraryTab===id}">${label}</button>`).join('')}</div>${picker.markup(g)}</div>${libraryTabContent(g)}</section></div>${gameSaveBar(g)}`;
+ const recovery=button('Pending Steam changes','review-queued',false,'hidden');
+ const header=heading('Library',`${g?browseGames():''}<div class="library-tools">${recovery}${button(refreshButtonContent('catalog'),'reload-games',false,'data-refresh-key="catalog" title="Refresh library" aria-label="Refresh library"')}<div class="scan-split">${button(icon('plus')+' Scan installed games','scan-games')}<details class="library-more"><summary class="button" aria-label="More ways to add games">${icon('chevron-down')}</summary><div>${button('Add game manually','add-game')}</div></details></div></div>`);
+ const retry=button('Retry','reload-games');
+ if(!g)return heading('Library',recovery+(errors.catalog?'':button(refreshButtonContent('catalog'),'reload-games',false,'data-refresh-key="catalog" title="Refresh library" aria-label="Refresh library"')))+`<section class="panel empty-panel"><span class="shortcut-icon">${icon('library')}</span><h2>${errors.catalog?'Library unavailable':'No games yet'}</h2><p>${escape(errors.catalog||'Scan for installed games or add a game yourself.')}</p><div class="heading-actions">${errors.catalog?retry:button('Scan installed games','scan-games',true)+button('Add manually','add-game')}</div></section>`;
+ return header+(errors.catalog?`<div class="info-note" role="alert">Library could not refresh. Your edits are kept. ${escape(errors.catalog)} ${retry}</div>`:'')+
+ `<div class="library-workspace with-games"><section class="game-detail library-editor"><div class="game-cover ${g.color}"><div class="game-cover-banner" data-banner="${escape(g.id)}"></div><div class="game-title"><div class="pin-heading"><h2 tabindex="-1">${escape(g.name)}</h2>${pinButton(g)}</div><small>${escape(g.launcher)}</small></div><div class="game-cover-actions"><div class="game-launch-action">${button(`${icon('play')} Launch game`,'launch-game',true,'disabled aria-describedby="game-installation-note"')}<small id="game-installation-note" aria-live="polite"></small></div>${nativeSteam(g)?button('Set up Steam','manage-steam',false,'hidden'):''}${button(icon('settings')+' Launch settings','edit-launch')}<details class="game-more"><summary class="button" aria-label="More game actions">More ${icon('chevron-down')}</summary><div>${nativeSteam(g)?button('Remove Steam integration','manage-steam',false,'hidden'):''}${button('Reset to Global settings','reset-game')}${button('Remove from library','remove-game')}</div></details></div></div>${libraryTabContent(g)}</section></div>${gameSaveBar(g)}`;
 }
 function libraryTabContent(g) {
- return libraryTab==='match'?`<div class="detail-body">${g.steam_app_id?field('Steam App ID','The Steam App ID is the number that identifies this game in Steam.',`<code>${escape(g.steam_app_id)}</code>`):field('Program file','The file that Redunar matches to this game.',`<code class="launch-match-value">${escape(g.exe)}</code>`)}${g.steam_app_id?field('Steam program','This file starts Steam. The App ID identifies the game.',`<code>${escape(g.exe)}</code>`):''}${field('Launcher','Optional. The app used to start the game.',`<span>${escape(g.launcher)}</span>`)}<div class="info-note">If more than one game matches, Redunar cannot choose which settings to use.</div></div>`:gameProfileEditor.markup(g);
+ return gameProfileEditor.markup(g,detectionDetails(g));
+}
+function detectionDetails(g) {
+ return libraryTab==='match'?`<div class="game-detection">${g.steam_app_id?field('Steam App ID','Identifies the game in Steam.',`<code>${escape(g.steam_app_id)}</code>`):field('Program file','The file that Redunar matches to this game.',`<code class="launch-match-value">${escape(g.exe)}</code>`)}${g.steam_app_id?field('Steam program','The file Redunar uses to start Steam.',`<code>${escape(g.exe)}</code>`):''}${field('Launcher','',`<span>${escape(g.launcher)}</span>`)}</div>`:null;
 }
 function showLibraryTab(tab) {
  if(libraryTab===tab||!['profile','match'].includes(tab))return;
- libraryTab=tab;refreshLibraryDetail();
+ libraryTab=tab;refreshLibraryDetail();document.querySelector(".profile-tabs [aria-selected=true]")?.focus({preventScroll:true});
 }
 function refreshLibraryDetail() {
  const body=$('.game-detail > .detail-body'),g=game();
  if(!body||!g)return;
  closePrecisionSelect();
- const template=document.createElement('template');template.innerHTML=libraryTabContent(g);
- // Tabs/profile drafts own only their detail body. Keep Steam evidence, artwork,
- // search and actions mounted; native refreshes belong to entry/focus/retry.
- body.replaceWith(template.content);
- for(const button of document.querySelectorAll('[data-library-tab]')){
-  const selected=button.dataset.libraryTab===libraryTab;
-  button.classList.toggle('active',selected);button.setAttribute('aria-pressed',String(selected));
+ // Keep focus, hover and the moving underline on the same tab nodes.
+ const activeTab=libraryTab==='match'?'match':gameProfileEditor.selectedTab();
+ body.querySelector('.profile-shared-controls').innerHTML=gameProfileEditor.panel(g,detectionDetails(g));
+ for(const button of body.querySelectorAll('.profile-tabs > button')){
+  const selected=(button.dataset.gameSettingsTab||button.dataset.libraryTab)===activeTab;
+  button.classList.toggle('active',selected);button.setAttribute('aria-selected',String(selected));
  }
  updateDirtyActionButtons();
  gameMicrophonePanel.mount($('.game-detail'));
@@ -463,28 +521,55 @@ function gameSaveBar(g) {
 }
 function globalSettings() {
  if(!loaded.global)return heading('Global settings',button('Reload defaults','reload-global'))+emptyPanel('Saved defaults unavailable',errors.global||'Connecting to Redunar…');
- const emptyCustom=globalTab==='overlay'&&draft.preset==='Custom'&&!draft.metrics.length;
+ const emptyCustom=globalTab!=='shortcuts'&&draft.preset==='Custom'&&!draft.metrics.length;
  const profileChanged=globalProfileChanged(),shortcutsChanged=globalShortcutsChanged();
  const anyChanged=profileChanged||shortcutsChanged;
  const currentChanged=globalTab==='shortcuts'?shortcutsChanged:profileChanged;
  const saveBar=`<div class="settings-save-bar change-save-bar" ${anyChanged?'':'hidden'}><span id="global-save-feedback" role="status"></span><div class="heading-actions">${button('Discard changes','discard-global',false,anyChanged?'':'disabled')}${button(globalTab==='shortcuts'?'Save shortcut assignments':'Save changes','save-global',true,(!currentChanged||emptyCustom)?'disabled':'')}</div></div>`;
  return heading('Global settings',defaultsConflict?button('Reload defaults','merge-defaults'):'')+
- `<div class="tabbar global-tabs">${[['overlay','Overlay & metrics'],['replay','Instant replay'],['shortcuts','Keyboard shortcuts']].map(([id,label])=>`<button data-global-tab="${id}" class="${globalTab===id?'active':''}" aria-pressed="${globalTab===id}">${label}<span class="unsaved-tab-marker" aria-hidden="true" hidden>●</span></button>`).join('')}</div>${globalTab==='overlay'?globalOverlay():globalTab==='replay'?globalReplay():globalShortcuts()}${saveBar}`;
+ `<div class="tabbar global-tabs">${[['overlay','Overlay'],['metrics','Metrics'],['replay','Instant Replay'],['shortcuts','Shortcuts']].map(([id,label])=>`<button data-global-tab="${id}" class="${globalTab===id?'active':''}" aria-pressed="${globalTab===id}">${label}</button>`).join('')}</div>${globalTab==='overlay'||globalTab==='metrics'?overlayPage():settingsContext(globalTab,globalTab==='replay'?globalReplay():globalShortcuts())}${saveBar}`;
+}
+function overlayPage(){
+ const template=document.createElement('template');
+ template.innerHTML=globalOverlay();
+ splitOverlay(template,globalTab);
+ return template.innerHTML;
+}
+function settingsContext(tab,content){
+ if(!['shortcuts','match'].includes(tab))return content;
+ return `<div class="context-grid"><div>${content}</div><aside class="context-panel" data-context="${tab}"></aside></div>`;
+}
+function refreshContext(){
+ const panel=$('[data-context]');if(!panel)return;
+ const local=route()==='library',profile=local?gameProfileEditor.effective():null;
+ let title,rows,hint;
+ if(panel.dataset.context==='shortcuts'){
+  title='Assigned shortcuts';
+  const keys=profile?.shortcuts||draftShortcuts;
+  const normalized=keys.map(k=>(k||'').replaceAll(' ','').toLowerCase());
+  const duplicates=normalized.filter((k,i)=>k&&normalized.indexOf(k)!==i);
+  rows=keys.flatMap((k,i)=>k?[[i?'Save '+durations[i-1]+' s':'Replay menu',k]]:[]);
+  hint=duplicates.length?'Resolve duplicate shortcuts before saving.':rows.length?'Press Delete to clear a shortcut.':'No shortcuts assigned.';
+ }else{
+  const g=game();title='Game details';rows=[['Launcher',g.launcher],['Game',g.name]];
+  hint=g.steam_app_id?'Steam identifies this game by its App ID.':'Redunar matches the program file when the game starts.';
+ }
+ const markup=`<h2>${title}</h2><dl>${rows.map(([k,v])=>`<dt>${escape(k)}</dt><dd>${escape(v||'Unavailable')}</dd>`).join('')}</dl><p>${hint}</p>`;
+ if(panel.dataset.content!==markup){panel.innerHTML=markup;panel.dataset.content=markup;}
 }
 function globalOverlay() {
  const swatches=Object.entries(overlayPalettes).map(([name,colors])=>`<button type="button" class="overlay-palette" data-palette="${name}" aria-label="${name} palette" aria-pressed="${draft.palette===name}" style="--swatch:${colors[0]}"></button>`).join('');
  const recording=switchControl('captureMetrics','Record session metrics',draft.captureMetrics);
  const visibility=switchControl('overlay','Show overlay',draft.overlay);
  const sliders=[
-  ['edgeSpacing','Edge spacing',0,overlayEdgeSpacing.maxPixels,overlayEdgeSpacing.stepPixels,'px',overlayEdgeSpacing.defaultPixels,'Distance from both edges. Save to apply it in game.'],
+  ['edgeSpacing','Edge spacing',0,overlayEdgeSpacing.maxPixels,overlayEdgeSpacing.stepPixels,'px',overlayEdgeSpacing.defaultPixels],
   ['scale','Scale',50,200,5,'%',100],
   ['opacity','Opacity',0,100,1,'%',50],
  ];
- const ranges=sliders.map(([key,label,min,max,step,unit,defaultValue,description])=>{
-  const defaultLabel=`<span class="range-default-label" id="${key}-default">Default: ${defaultValue}${unit==='px'?' ':''}${unit}</span>`;
-  const hint=description?`${description} ${defaultLabel}`:defaultLabel;
+ const ranges=sliders.map(([key,label,min,max,step,unit,defaultValue])=>{
+  const defaultLabel=`<span hidden id="${key}-default">Default: ${defaultValue}${unit==='px'?' ':''}${unit}</span>`;
   const defaultPosition=(defaultValue-min)/(max-min);
-  return field(label,hint,`<div class="range-control" data-slider-control><input type="range" data-tactile-range data-global="${key}" aria-label="${label}" aria-describedby="${key}-default" min="${min}" max="${max}" step="${step}" value="${draft[key]}"><span class="range-default-tick" style="--range-default-position:${defaultPosition}" aria-hidden="true"></span>${sliderValueMarkup({id:`${key}-value`,label,value:draft[key],unit})}</div>`);
+  return field(label,'',`<div class="range-control" data-slider-control>${defaultLabel}<input type="range" data-tactile-range data-global="${key}" aria-label="${label}" aria-describedby="${key}-default" min="${min}" max="${max}" step="${step}" value="${draft[key]}"><span class="range-default-tick" style="--range-default-position:${defaultPosition}" aria-hidden="true"></span>${sliderValueMarkup({id:`${key}-value`,label,value:draft[key],unit})}</div>`);
  }).join('');
  const appearance=field('Position','',selectControl('position','Position',['Top left','Top right','Bottom left','Bottom right'],draft.position))+ranges+field('Show Redunar branding','Shows the Redunar label in Ribbon and Telemetry.',switchControl('branding','Show Redunar branding',draft.branding!==false,'global',draft.preset===FPS_ONLY));
  return overlaySettings({preview:overlayPreview(),draft,shown:effectiveMetrics(draft.preset||'Compact',draft.metrics),metricNames,swatches,visibility,recording,appearance,live:active()});
@@ -493,7 +578,7 @@ function globalReplay() {
  if(!loaded.replayPreferences&&!replayPreferences)return emptyPanel('Recording preferences unavailable',errors.replayPreferences||'Loading preferences…')+button('Retry','reload-replay-preferences');
 
  const folder=replayPreferences?.resolved_directory||'Loading replay folder…';
- return `<section class="panel controls-panel"><h2>Capture defaults</h2>${field('Instant replay','Buffers automatically for supported games launched through Redunar or configured Steam launch options. Clear shortcuts to prevent keyboard activation.','<span data-replay-mode>Automatic</span>')}${field('Recording mode','',frameRateControl())}${field('Quality preset','Next game launch',selectControl('quality','Quality preset',['Efficient','Balanced','High'],draft.quality))}${field('File format','Next saved clip',selectControl('format','File format',['MKV','MP4'],draft.format))}${field('Initial save duration <span class="auto-saved-label">Auto-saved</span>','Selected when the replay save control opens','<select aria-label="Replay menu initial duration" data-replay-preference="initial-duration">'+durations.map(d=>`<option value="${d}" ${d===Number(replayPreferences?.initial_save_duration_seconds||30)?'selected':''}>${d<60?d+' seconds':d/60+(d===60?' minute':' minutes')}</option>`).join('')+'</select>')}${field('Microphone <span class="auto-saved-label">Auto-saved</span>','Mix your microphone input with system audio in saved clips. Applies to the next game launch. End the current session before changing this setting.',switchControl('microphone','Capture microphone',replayPreferences?.microphone_mode!=='off','replay-preference',!native||!replayPreferences||busy||Boolean(activeSession?.launch_locked)||active()))}${microphoneInputMarkup()}${microphoneControlsMarkup(replayPreferences?.microphone_gain_db,icon)}${field('Replay folder <span class="auto-saved-label">Auto-saved</span>','Future clips are saved below this directory',`<span class="path-value">${escape(folder)}</span>`)}<div class="replay-pref-actions"><button class="button" data-action="change-replay-folder">Change folder</button>${button('Use default folder','reset-replay-folder',false,replayPreferences?.custom_save_parent?'':'disabled')}</div>${field('Dismiss menu on outside click <span class="auto-saved-label">Auto-saved</span>','Close the in-game Replay menu when you click outside it',switchControl('outside','Dismiss menu on outside click',replayPreferences?.close_overlay_on_outside_click===true,'replay-preference',!native||!replayPreferences||busy))}</section>`;
+ return `<div class="context-grid capture-grid"><div><section class="panel controls-panel"><h2>Capture defaults</h2>${field('Instant replay','Buffers automatically for supported games launched through Redunar or configured Steam launch options. Clear shortcuts to prevent keyboard activation.','<span data-replay-mode>Automatic</span>')}${field('Recording mode','',frameRateControl())}${field('Quality preset','Next game launch',selectControl('quality','Quality preset',['Efficient','Balanced','High'],draft.quality))}${field('File format','Next saved clip',selectControl('format','File format',['MKV','MP4'],draft.format))}${field('Initial save duration <span class="auto-saved-label">Auto-saved</span>','Selected when the replay save control opens','<select aria-label="Replay menu initial duration" data-replay-preference="initial-duration">'+durations.map(d=>`<option value="${d}" ${d===Number(replayPreferences?.initial_save_duration_seconds||30)?'selected':''}>${d<60?d+' seconds':d/60+(d===60?' minute':' minutes')}</option>`).join('')+'</select>')}${field('Replay folder <span class="auto-saved-label">Auto-saved</span>','Future clips are saved below this directory',`<span class="path-value">${escape(folder)}</span>`)}<div class="replay-pref-actions"><button class="button" data-action="change-replay-folder">Change folder</button>${button('Use default folder','reset-replay-folder',false,replayPreferences?.custom_save_parent?'':'disabled')}</div>${field('Dismiss menu on outside click <span class="auto-saved-label">Auto-saved</span>','Close the in-game Replay menu when you click outside it',switchControl('outside','Dismiss menu on outside click',replayPreferences?.close_overlay_on_outside_click===true,'replay-preference',!native||!replayPreferences||busy))}</section></div><section class="context-panel recording-panel"><h2>Microphone recording</h2>${field('Record microphone <span class="auto-saved-label">Auto-saved</span>','Include your voice in saved clips. Applies on the next game launch.',switchControl('microphone','Record microphone',replayPreferences?.microphone_mode!=='off','replay-preference',!native||!replayPreferences||busy||Boolean(activeSession?.launch_locked)||active()))}${microphoneInputMarkup()}${microphoneControlsMarkup(replayPreferences?.microphone_gain_db,icon)}</section></div>`;
 }
 function microphoneInputMarkup() {
  return microphoneSelector(microphoneDevices,replayPreferences,Boolean(activeSession?.launch_locked)||Boolean(active()),errors.microphoneDevices,Boolean(microphoneInputsPending));
@@ -504,11 +589,15 @@ function refreshMicrophoneInputField() {
  const next=template.content.firstElementChild,select=field.querySelector('select'),nextSelect=next.querySelector('select');
  // Discovery owns only the input choices/feedback. Keep the field, focusable
  // controls and surrounding recording draft mounted while it completes.
- select.replaceChildren(...nextSelect.childNodes);select.disabled=nextSelect.disabled;
+ if(select.innerHTML!==nextSelect.innerHTML)select.replaceChildren(...nextSelect.childNodes);
+ select.disabled=nextSelect.disabled;
+ field.toggleAttribute('data-refreshing',Boolean(microphoneInputsPending&&microphoneInputsLoaded));
  field.querySelector('[data-action="reload-microphone-devices"]').disabled=next.querySelector('[data-action="reload-microphone-devices"]').disabled;
  const help=field.querySelector('p'),nextHelp=next.querySelector('p');if(help.textContent!==nextHelp.textContent)help.textContent=nextHelp.textContent;help.hidden=nextHelp.hidden;
- field.querySelector('.microphone-device-status')?.remove();
- const status=next.querySelector('.microphone-device-status');if(status)field.append(status);
+ if(!microphoneInputsPending||!microphoneInputsLoaded){
+  const previous=field.querySelector('.microphone-device-status'),status=next.querySelector('.microphone-device-status');
+  if(previous?.outerHTML!==status?.outerHTML){previous?.remove();if(status)field.append(status);}
+ }
  enhancePrecisionSelects(field);updateObservedElements();
 }
 function reloadMicrophoneInputs() {
@@ -530,20 +619,6 @@ function globalShortcuts() {
  const labels=['Open replay menu',...durations.map(d=>`Save last ${d<60?`${d} seconds`:`${d/60} minute${d===60?'':'s'}`}`)];
  return `<section class="panel shortcuts-panel"><div class="section-heading"><div><h2>Replay shortcuts</h2><p>Keyboard shortcuts work while Redunar is running, even when its window is hidden.</p></div><div class="heading-actions">${shortcutBadge()}${button('Retry activation','retry-shortcuts',false,'hidden')}${button('Clear all shortcuts','clear-shortcuts')}</div></div><div class="shortcut-rows">${labels.map((label,i)=>field(label,'',`<input readonly title="Click or press Enter to record. Escape cancels. Delete clears." class="shortcut-input" aria-label="${label}" data-shortcut="${i}" value="${escape(draftShortcuts[i])}" spellcheck="false">`)).join('')}</div><p class="small-note" id="shortcut-feedback">${escape(shortcutStatus?.message||shortcutStatus?.last_action||'')}</p></section>`;
 }
-function historyPeer(selected) {
- return sessions.find((candidate,index)=>index!==selectedSession&&candidate.game===selected.game&&String(candidate.id)===historyPeerId) || null;
-}
-function momentValue(value,digits,unit='') {
- return Number.isFinite(value)?`${value.toFixed(digits)}${unit}`:'—';
-}
-function historySampleStatus(sample,legacy) {
- if(!sample)return 'No reading was saved at this time.';
- return legacy?'Calculated from saved frame times.':'';
-}
-function loadValue(value) { return Number.isFinite(value)?`${Number(value.toFixed(4))}%`:'—'; }
-function historyMoment(sample,legacy=false,cursor=0) {
- return `<section class="panel history-moment" aria-label="Selected readings"><div class="history-moment-heading"><h3>Selected readings</h3><strong id="history-cursor-time">${historyTime(cursor)} into session</strong></div><div class="history-moment-grid"><section class="history-reading-group"><h4>Frame performance</h4><div class="history-reading-row"><span>FPS</span><b id="history-moment-fps">${momentValue(sample?.fps,1)}</b></div><div class="history-reading-row"><span>Frame time</span><b id="history-moment-frame">${momentValue(sample?.frameTime,1,' ms')}</b></div></section><section class="history-reading-group"><h4>CPU</h4><div class="history-reading-row"><span>Temperature</span><b id="history-moment-cpu-temp">${momentValue(sample?.cpuTemperature,1,'°C')}</b></div><div class="history-reading-row"><span>Usage</span><b id="history-moment-cpu-load">${loadValue(sample?.cpuUtilization)}</b></div></section><section class="history-reading-group"><h4>GPU</h4><div class="history-reading-row"><span>Temperature</span><b id="history-moment-gpu-temp">${momentValue(sample?.gpuTemperature,1,'°C')}</b></div><div class="history-reading-row"><span>Usage</span><b id="history-moment-gpu-load">${loadValue(sample?.gpuUtilization)}</b></div></section></div><p id="history-sample-status">${historySampleStatus(sample,legacy)}</p>${legacy?'<p>This older session has no temperature or usage readings.</p>':''}</section>`;
-}
 function aggregateTimelinePoints(points,duration) {
  if(points.length<3)return points;
  const bucketCount=Math.min(96,Math.max(24,Math.round(Math.sqrt(points.length)*2)));
@@ -559,121 +634,11 @@ function aggregateTimelinePoints(points,duration) {
   return {x:bucket.reduce((sum,point)=>sum+point.x,0)/bucket.length,value};
  });
 }
-function historyScrubber(samples,cursor,duration) {
- return `<div class="history-scrubber-wrap"><div class="history-scrubber-heading"><label for="history-scrubber">Selected time <output id="history-slider-time">${historyTime(cursor)}</output></label><span>Drag or use the arrow keys to view readings.</span></div><input id="history-scrubber" class="history-scrubber" type="range" data-history-cursor min="0" max="${duration}" step="any" value="${cursor}" aria-valuetext="${historyTime(cursor)} into session" ${!samples.length||!duration?'disabled':''}></div>`;
+function sessionHistory(){
+ return historyPage.markup(sessions,{loaded:loaded.history,error:errors.history});
 }
-function historyTimelineChart(samples,metric,cursor,duration) {
- const definition=historyMetrics[metric]||historyMetrics.fps;
- const lines=definition.series.map(([key,label,kind])=>({label,kind,segments:historySeries(samples,key)}));
- const scale=historyScale(lines.flatMap(line=>line.segments.flatMap(segment=>segment.map(point=>point.value))),metric);
- const scrubber=historyScrubber(samples,cursor,duration);
- if(!scale)return `<div class="chart empty-chart"><p>${samples.length?'No readings are available for this graph.':'No readings were saved for this session.'}</p></div>${scrubber}`;
- const traces=lines.map(line=>line.segments.map(segment=>{
-  const points=segment.map(point=>`${historyX(point.x,duration)},${historyY(point.value,scale)}`).join(' ');
-  const first=historyX(segment[0].x,duration),last=historyX(segment.at(-1).x,duration);
-  if(segment.length===1)return `<circle cx="${first}" cy="${historyY(segment[0].value,scale)}" r="3" class="timeline-trace timeline-observation ${line.kind}"/>`;
-  const area=line.kind==='primary'?`<polygon points="${first},210 ${points} ${last},210" class="timeline-area"/>`:'';
-  return `${area}<polyline points="${points}" class="timeline-trace ${line.kind}" aria-label="${line.label}"/>`;
- }).join('')).join('');
- const marker=historyX(cursor,duration);
- return `<div class="history-chart-legend">${lines.map(line=>`<span class="${line.kind}"><i></i>${line.label}</span>`).join('')}</div><div class="chart history-timeline-chart"><div class="y-axis">${scale.ticks.map(value=>`<span data-axis-value="${value}" style="top:${historyY(value,scale)/220*100}%">${value.toFixed(scale.digits)} ${scale.unit}</span>`).join('')}</div><svg viewBox="0 0 900 220" preserveAspectRatio="none" role="img" aria-label="Session ${escape(metric)} timeline"><defs><linearGradient id="history-area-gradient" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f15c6c" stop-opacity=".2"/><stop offset="1" stop-color="#f15c6c" stop-opacity="0"/></linearGradient></defs>${scale.ticks.map(value=>`<path d="M0 ${historyY(value,scale)}H900" class="gridline" data-axis-value="${value}"/>`).join('')}${traces}<line id="history-cursor-line" x1="${marker}" x2="${marker}" y1="12" y2="214" class="history-cursor-line"/></svg></div><div class="chart-axis history-time-axis"><span>${historyTime(0)}</span><span>${historyTime(duration/2)}</span><span>${historyTime(duration)}</span></div>${scrubber}`;
-}
-function showHistoryMetric(metric) {
- const container=$('#history-timeline'),session=sessions[selectedSession];
- if(!container||!session||!historyMetrics[metric]||historyMetric===metric)return;
- const animate=!reducedHistoryMotion.matches&&!document.hidden;
- const from=animate?captureHistoryGraph($('svg',container)):null;
- historyMotion.settle();
- historyMetric=metric;
- const {samples}=historyTimeline(session),duration=historyDuration(session,samples);
- container.innerHTML=historyTimelineChart(samples,metric,historyCursor,duration);
- updatePrecisionSliders(container);
- for(const button of document.querySelectorAll('[data-history-view]')){
-  const selected=button.dataset.historyView===metric;
-  button.classList.toggle('active',selected);button.setAttribute('aria-pressed',String(selected));
- }
- refreshWorkspacePresentation();
- if(animate)historyMotion.start(from,$('svg',container));
-}
-function updateHistoryCursor(value) {
- // Inspection always uses exact final geometry, even during metric entry.
- historyMotion.settle();
- const session=sessions[selectedSession];if(!session)return;
- const timeline=historyTimeline(session),duration=historyDuration(session,timeline.samples);
- const selection=historySelection(timeline.samples,value,duration),sample=selection.sample;
- historyCursor=selection.seconds;
- const marker=$('#history-cursor-line');if(marker){const x=historyX(historyCursor,duration);marker.setAttribute('x1',x);marker.setAttribute('x2',x);}
- const slider=$('[data-history-cursor]');if(slider){slider.value=historyCursor;slider.setAttribute('aria-valuetext',`${historyTime(historyCursor)} into session`);updatePrecisionSlider(slider);}
- const values={
-  '#history-cursor-time':`${historyTime(historyCursor)} into session`,
-  '#history-slider-time':historyTime(historyCursor),
-  '#history-sample-status':historySampleStatus(sample,timeline.legacy),
-  '#history-moment-fps':momentValue(sample?.fps,1),
-  '#history-moment-frame':momentValue(sample?.frameTime,1,' ms'),
-  '#history-moment-cpu-temp':momentValue(sample?.cpuTemperature,1,'°C'),
-  '#history-moment-gpu-temp':momentValue(sample?.gpuTemperature,1,'°C'),
-  '#history-moment-cpu-load':loadValue(sample?.cpuUtilization),
-  '#history-moment-gpu-load':loadValue(sample?.gpuUtilization)
- };
- for(const [selector,text] of Object.entries(values)){const element=$(selector);if(element)element.textContent=text;}
-}
-// Native range steps are uniform; journal timestamps are not (especially after
-// retention compaction). Move by observations so keyboard users cannot get stuck.
-document.addEventListener('keydown',event=>{
- if(!event.target.matches('[data-history-cursor]')||event.target.disabled)return;
- const session=sessions[selectedSession];if(!session)return;
- const {samples}=historyTimeline(session),duration=historyDuration(session,samples);
- const value=historyKeyboardTime(samples,Number(event.target.value),event.key,duration);
- if(value===null)return;
- event.preventDefault();updateHistoryCursor(value);
-});
-function average(values) {
- return values.length ? values.reduce((sum,value)=>sum+value,0)/values.length : null;
-}
-function deltaText(current,previous,unit='') {
- if(!Number.isFinite(current)||!Number.isFinite(previous))return '—';
- const delta=current-previous;
- return `${delta>=0?'+':''}${delta.toFixed(1)}${unit}`;
-}
-function historyComparison(selected,peer) {
- if(!historyCompare||!peer)return '';
- const selectedFrame=selected.averageFrameTime,peerFrame=peer.averageFrameTime;
- return `<section class="panel history-comparison"><div class="section-heading"><div><h3>Session comparison</h3><p>Compared with ${escape(peer.date)} at ${escape(peer.time)}</p></div>${pill('Same game')}</div><div class="comparison-grid"><div><span>Average FPS</span><b>${deltaText(selected.averageFps,peer.averageFps,' FPS')}</b></div><div><span>1% low</span><b>${deltaText(selected.onePercentLowFps,peer.onePercentLowFps,' FPS')}</b></div><div><span>0.1% low</span><b>${deltaText(selected.pointOnePercentLowFps,peer.pointOnePercentLowFps,' FPS')}</b></div><div><span>Saved frame time</span><b>${deltaText(selectedFrame,peerFrame,' ms')}</b></div></div></section>`;
-}
-function historyCatalog() {
- return `<aside class="history-catalog" aria-label="Saved sessions"><div class="history-catalog-heading"><h2>Sessions</h2><button type="button" class="icon-button" data-action="reload-history" data-refresh-key="history" aria-label="Refresh history" title="Refresh history">${refreshButtonContent('history')}</button></div><label class="search">${icon('search')}<input id="history-search" type="search" placeholder="Find a session" aria-label="Find a session" value="${escape(historyFilters.search)}"></label>${historyFiltersMarkup(sessions,historyFilters)}<div class="catalog-label" id="history-result-count">${errors.history?'Sessions unavailable':!loaded.history?'Loading…':`${filterSessions(sessions,historyFilters).length} of ${sessions.length} ${sessions.length===1?'session':'sessions'}`}</div><div id="session-list">${historyRows()}</div><div class="catalog-note">${icon('info')}<p>Saved on this computer.</p></div></aside>`;
-}
-function history() {
- const visible=filterSessions(sessions,historyFilters),s=visible.length?sessions[selectedSession]:null;
- if(!s){
-  const title=errors.history?'History unavailable':!loaded.history?'Loading sessions…':sessions.length?'No matching sessions':'No saved sessions yet';
-  const note=errors.history||(!loaded.history?'':sessions.length?'Change the search, game, or date to see more sessions.':'Start a game from Library or a game set up for Redunar in Steam. Its readings appear here after the session ends.');
-  return `<div class="history-workspace">${historyCatalog()}<section class="history-detail"><section class="panel empty-panel history-empty"><span class="shortcut-icon">${icon('history')}</span><h2>${title}</h2>${note?`<p>${escape(note)}</p>`:''}${sessions.length&&!errors.history?button('Clear filters','clear-history-filters'):''}</section></section></div>`;
- }
- const peer=historyPeer(s),timeline=historyTimeline(s),duration=historyDuration(s,timeline.samples);
- if(historyCursor===null||historyCursor>duration)historyCursor=timeline.samples.at(-1)?.elapsed??0;
- const selection=historySelection(timeline.samples,historyCursor,duration),moment=selection.sample;
- historyCursor=selection.seconds;
- return `<div class="history-workspace">${historyCatalog()}<section class="history-detail"><section class="panel history-summary"><div class="history-summary-heading"><div><h2>${escape(s.game)}</h2><p>${escape(s.date)} at ${escape(s.time)}</p></div>${pill('Finished')}</div><div class="telemetry-row history-stats">${stat('Duration',s.duration)}${stat('Average FPS',s.fps,'FPS')}${stat('1% low',s.low,'FPS')}${stat('0.1% low',s.lowest,'FPS')}</div></section><section class="panel history-timeline-card"><div class="history-timeline-heading"><div><h3>Session timeline</h3><p>${timeline.legacy?'Built from older frame data':'Readings from the full session'}</p></div><span>${timeline.samples.length} ${timeline.samples.length===1?'reading':'readings'}</span></div><div class="history-controls"><div class="history-view-toggle" role="group" aria-label="History chart metric">${[['fps','FPS'],['frame-time','Frame time'],['temperature','Temperatures'],['utilization','Usage']].map(([value,label])=>`<button class="${historyMetric===value?'active':''}" data-history-view="${value}" aria-pressed="${historyMetric===value}">${label}</button>`).join('')}</div>${comparisonSelector(sessions,selectedSession,historyPeerId)}</div><div id="history-timeline">${historyTimelineChart(timeline.samples,historyMetric,historyCursor,duration)}</div></section>${historyMoment(moment,timeline.legacy,historyCursor)}${historyComparison(s,peer)}</section></div>`;
-}
-function historyRows() {
- if(errors.history)return '<p class="history-list-empty">Sessions unavailable</p>';
- if(!loaded.history)return '';
- return filterSessions(sessions,historyFilters).map(s=>`<button class="history-row ${s.index===selectedSession?'selected':''}" data-session="${s.index}" aria-pressed="${s.index===selectedSession}"><strong>${escape(s.game)}</strong><small>${escape(s.date)} · ${escape(s.time)}</small><span>${s.duration}<b>${s.fps} FPS</b></span></button>`).join('') || `<p class="history-list-empty">${sessions.length?'No matching sessions':'No sessions yet'}</p>`;
-}
-function refreshHistoryRail() {
- const visible=filterSessions(sessions,historyFilters);
- if(!visible.some(s=>s.index===selectedSession)||!$('.history-detail')){
-  const input=$('#history-search'),focused=document.activeElement===input,caret=input?.selectionStart;
-  if(visible.length){selectedSession=visible[0].index;historyCursor=null;historyPeerId='';historyCompare=false;}
-  render();if(focused){const search=$('#history-search');search?.focus();if(search&&caret!==null)search.setSelectionRange(caret,caret);}return true;
- }
- const list=$('#session-list');if(list)list.innerHTML=historyRows();
- const count=$('#history-result-count');if(count)count.textContent=`${filterSessions(sessions,historyFilters).length} of ${sessions.length} ${sessions.length===1?'session':'sessions'}`;
-}
-
 function updateCardMarkup() {
- return updateCard(updateStatus,{native,busy,restartBlocked:Boolean(active()||activeSession?.launch_locked),pending:pendingUpdateAction});
+ return updateCard(updateStatus,{native,busy,restartBlocked:Boolean(active()||activeSession?.launch_locked),pending:refreshFeedback.pending('updates')?null:pendingUpdateAction});
 }
 function refreshUpdateCard() {
  runningVersion=updateStatus?.current_version||runningVersion;
@@ -737,6 +702,7 @@ async function saveGameProfileDraft(gameId) {
  return saved;
 }
 const hasRestartDrafts=()=>globalProfileChanged()||globalShortcutsChanged()||games.some(gameProfileChanged);
+
 function requestUpdateRestart() {
  if(busy||active()||activeSession?.launch_locked||updateStatus?.state!=='restart-needed')return;
  if(!hasRestartDrafts()){performUpdate('restart_redunar','restarting');return;}
@@ -774,11 +740,27 @@ function settings() {
 </div>`;
 }
 
+// Size the filter controls against the clip rail, which also changes when
+// the sidebar collapses or the player moves above it.
+const filterLayout=new ResizeObserver(entries=>requestAnimationFrame(()=>{
+ for(const {target,contentRect} of entries){
+  if(!target.isConnected)continue;
+  const panel=target.querySelector('.clip-filter-panel');
+  if(!panel)continue;
+  const wide=contentRect.width>=320;
+  if(wide===panel.hasAttribute('data-wide'))continue;
+  panel.toggleAttribute('data-wide',wide);
+  panel.querySelector('summary').hidden=wide;
+  setDisclosureOpen(panel,wide||clipFilters.game!=='all'||clipFilters.date!=='all',{immediate:true});
+ }
+}));
 function render() {
- historyMotion.settle();
+ const favoritesLeft=$('.favorites')?.scrollLeft||0;
+
+ historyPage.dispose();
  const samePage=document.body.dataset.page===route();
  const filters=samePage?['clip-search'].map(id=>[id,document.getElementById(id)?.value]).filter(([,value])=>value):[];
- const rails=samePage?['#session-list','.clip-list'].map(selector=>[selector,$(selector)?.scrollTop??0]):[];
+ const rails=samePage?['.clip-list'].map(selector=>[selector,$(selector)?.scrollTop??0]):[];
  closePrecisionSelect();
  resetPlayback();
  const current=route();
@@ -786,8 +768,7 @@ function render() {
  const valid=[...navigationPages.map(p=>p[0]),'settings'].includes(current)?current:'overview';
  if(current==='replay'&&valid==='overview')history.replaceState(null,'','#overview');
  const navigation=$('#navigation'),navigationSignature=JSON.stringify(navigationPages);
- // Keep mounted icons during route and draft updates so a hover gesture can
- // finish on the visible control instead of disappearing with an old node.
+ // Keep keyboard focus in navigation when the workspace updates.
  if(navigation.dataset.pages!==navigationSignature){
   navigation.innerHTML=navigationPages.map(([id,label])=>`<a href="#${id}" aria-label="${label}" class="nav-link ${valid===id?'active':''}" ${valid===id?'aria-current="page"':''}>${icon(id)}<span>${label}</span>${id==='global'?'<i class="nav-unsaved-marker" aria-hidden="true" hidden></i>':''}${id==='replay'?`<span class="nav-count">${clips.length}</span>`:''}</a>`).join('');
   navigation.dataset.pages=navigationSignature;
@@ -800,11 +781,16 @@ function render() {
  const clipCount=navigation.querySelector('.nav-count');if(clipCount)clipCount.textContent=String(clips.length);
  $('.settings-link').classList.toggle('active',valid==='settings');
  const restoreControls=retainControlGroups(workspace,samePage);
- workspace.innerHTML=({overview,library,global:globalSettings,replay,history,settings}[valid])();
- restoreControls();
- document.title=`Redunar — ${pages.find(p=>p[0]===valid)?.[1] || 'Settings'}`;
  document.body.dataset.page=valid;
  document.documentElement.dataset.page=valid;
+ workspace.innerHTML=({overview,library,global:globalSettings,replay,history:sessionHistory,settings}[valid])();
+ restoreControls();
+ const favorites=$('.favorites');
+ if(favorites)favorites.scrollLeft=favoritesLeft;
+ document.title=`Redunar — ${pages.find(p=>p[0]===valid)?.[1] || 'Settings'}`;
+ if(valid==='history')historyPage.mount(workspace);
+ filterLayout.disconnect();
+ if(valid==='replay'&&$('.clip-browser'))filterLayout.observe($('.clip-browser'));
  visibleClips.bind(valid==='replay'?$('.clip-list'):null);
  microphonePanel.mount(valid==='library'?document.createDocumentFragment():workspace);
  gameMicrophonePanel.mount(valid==='library'?workspace:document.createDocumentFragment());
@@ -844,24 +830,42 @@ function submitSteam(form,changes,when){
   }finally{form.inert=false;submit.textContent=label;refreshSteamReminder();}
  });
 }
+async function launchSelectedGame(target){
+ const g=game();
+ if(!g)return;
+ const skip=target.dataset.action==='launch-without-integration';
+ if(skip){
+  $('#dialog').close();
+  if(target.dataset.gameId!==g.id||Number(target.dataset.appId)!==g.steam_app_id)return;
+ }else if(nativeSteam(g)){
+  const state=await steamState(call);
+  if(!target.isConnected||game()?.id!==g.id||$('#dialog').open)return;
+  if(state.error&&!new Map(state.saved).has(g.steam_app_id)){
+   modal('Could not check Steam launch options',`<p>${escape(state.error)}</p><div class="dialog-actions"><button class="button" type="button" data-close>Close</button></div>`,'warning');
+   return;
+  }
+  if(needsSteamSetup(g,state)){
+   modal('Set up Steam integration?',`<p>Enable the overlay, performance metrics and Instant Replay for ${escape(g.name)}.</p>
+    <div class="dialog-actions">
+     <button class="button" type="button" data-close>Cancel</button>
+     <button class="button" type="button" data-action="launch-without-integration" data-game-id="${escape(g.id)}" data-app-id="${escape(g.steam_app_id)}">Launch without Redunar</button>
+     <button class="button primary" type="button" data-action="manage-steam" data-game-id="${escape(g.id)}">Set up Steam</button>
+    </div>`);
+   return;
+  }
+ }
+ try { await call('launch_game',{gameId:g.id,withoutIntegration:skip?g.steam_app_id:null}); }
+ catch(error){installation.refresh();modal('Game could not start',`<p class="small-note">${escape(message(error))}</p><div class="dialog-actions"><button class="button" type="button" data-close>Done</button></div>`,'warning');return;}
+ await refreshRuntime();render();
+ notify(skip?'Launch requested without capture.':'Launch requested. Waiting for capture and Replay status.');
+}
 function openSteamManager(target){
- const origin=target.closest('form');
- const only=origin?.elements.gameId?.value??null;
+ const only=game()?.id;
+ if(!only||target.dataset.gameId&&target.dataset.gameId!==only)return;
  perform(async()=>{
   const state=await steamState(call);
-  if(!target.isConnected||(origin&&!$('#dialog').open))return;
-  // Preserve the actual form and its draft while managing Steam separately.
-  const dialog=$('#dialog'),title=$('#dialog-title')?.textContent;
-  if(origin){
-   origin.remove();
-   dialog.addEventListener('close',()=>{
-    if(dialog.open||route()!=='library')return;
-    modal(title,'');$('#dialog-body').append(origin);
-    if(only)refreshSteamSetup($('.steam-setup-card'),only,call);
-    target.focus();
-   },{once:true});
-  }
-  manageSteam(games,state,modal,submitSteam,only);
+  if(!target.isConnected||game()?.id!==only||target.dataset.gameId&&!$('#dialog').open)return;
+  await manageSteam(games,state,modal,submitSteam,only,{call,playing:Boolean(active()||activeSession?.launch_locked)});
  });
 }
 function selectClip(id){
@@ -966,7 +970,11 @@ function acceptClips(records) {
  const previous=new Map(clips.map(item=>[item.id,item]));
  clips=mapClips(records).map(item=>{
   const cached=previous.get(item.id);
-  if(cached&&item.identity&&cached.identity===item.identity&&cached.bytes===item.bytes&&cached.modified_unix_ns===item.modified_unix_ns){item.thumbnail=cached.thumbnail;item.duration=cached.duration;item.metadata=cached.metadata;item.metadataDetailed=cached.metadataDetailed;}
+  if(cached&&item.identity&&cached.identity===item.identity&&cached.bytes===item.bytes&&cached.modified_unix_ns===item.modified_unix_ns){
+   for(const key of ['thumbnail','duration','metadata','metadataDetailed'])if(Object.hasOwn(cached,key))item[key]=cached[key];
+   // In-flight thumbnail and metadata callbacks retain the original object.
+   if(sameData(cached,item))return cached;
+  }
   return item;
  });
  arrivingClipIds=new Set(clipInventorySeen?clips.filter(item=>!previous.has(item.id)).map(item=>item.id):[]);
@@ -1012,9 +1020,19 @@ function updateClipThumbnail(item){
  mountClipThumbnail(thumbnail,item.thumbnail,`Thumbnail for ${clipTitle(item)}`,failed);
 }
 
-async function readSection(section, command, accept) {
- try { const result=await call(command); accept(result); delete errors[section]; return true; }
+// Compare normalized data before replacing a live panel. Shared thumbnails
+// and metadata compare by identity without serializing media or timelines.
+function sameData(a,b){
+ if(a===b)return true;
+ if(!a||!b||typeof a!=='object'||typeof b!=='object')return false;
+ if(Array.isArray(a))return Array.isArray(b)&&a.length===b.length&&a.every((value,i)=>sameData(value,b[i]));
+ const keys=Object.keys(a);
+ return !Array.isArray(b)&&keys.length===Object.keys(b).length&&keys.every(key=>Object.hasOwn(b,key)&&sameData(a[key],b[key]));
+}
+async function readSection(section, command, accept, current=()=>true) {
+ try { const result=await call(command); if(!current())return false;accept(result); delete errors[section]; return true; }
  catch(error) {
+  if(!current())return false;
   errors[section]=message(error); loaded[section]=false;
   // Retain the last inventory and selection through a transient read failure.
   if(section==='history')sessions=[];
@@ -1024,8 +1042,7 @@ async function readSection(section, command, accept) {
 
 function controlState(element,name,value){const next=Boolean(value);if(element[name]!==next)element[name]=next;}
 function updateHistoryRefreshButton() {
- const button=$('[data-action="reload-history"]');
- if(button)controlState(button,'disabled',!native||busy||Boolean(historyRead)||refreshFeedback.pending('history'));
+ for(const button of workspace.querySelectorAll('[data-action="reload-history"]'))controlState(button,'disabled',!native||busy||Boolean(historyRead)||refreshFeedback.pending('history'));
 }
 
 function updateDirtyActionButtons() {
@@ -1040,8 +1057,12 @@ function updateDirtyActionButtons() {
   const label='Global settings'+(changed?', unsaved changes':'');
   if(globalLink.getAttribute('aria-label')!==label)globalLink.setAttribute('aria-label',label);setControlHint(globalLink,label);
  }
+ refreshContext();
  const dirtyTabs=dirtyGlobalTabs(draft,defaults,shortcutsChanged);
- document.querySelectorAll('.global-tabs [data-global-tab]').forEach(tab=>{const dirty=dirtyTabs[tab.dataset.globalTab];const marker=tab.querySelector('.unsaved-tab-marker');if(marker&&marker.hidden!==!dirty)controlState(marker,'hidden',!dirty);const label=tab.textContent.replace('●','').trim()+(dirty?', unsaved changes':'');if(tab.getAttribute('aria-label')!==label)tab.setAttribute('aria-label',label);tab.removeAttribute('title');});
+ const changedKey=k=>draftFieldChanged(draft,defaults,k);
+ dirtyTabs.metrics=['preset','metrics','captureMetrics'].some(changedKey);
+ dirtyTabs.overlay=['overlay','layout','palette','branding','position','edgeSpacing','scale','opacity'].some(changedKey)||selectedOverlayLayout(draft)!==selectedOverlayLayout(defaults);
+ document.querySelectorAll('.global-tabs [data-global-tab]').forEach(tab=>markTabChanges(tab,dirtyTabs[tab.dataset.globalTab]));
  const feedback=$('#global-save-feedback');if(feedback){const text=globalDraftFeedback(draft,defaults,shortcutsChanged,globalTab);if(feedback.textContent!==text)feedback.textContent=text;}
  if(discard)controlState(discard,'disabled',busy||!(profileChanged||shortcutsChanged));
  if(saveGlobal){
@@ -1051,6 +1072,9 @@ function updateDirtyActionButtons() {
  }
  const saveGame=$('[data-action="save-game"]');
  const gameChanged=gameProfileChanged(game());
+ const currentRow=$('.pinned-list [data-pinned-game][aria-pressed=true] small');
+ if(currentRow&&game())currentRow.textContent=gameChanged?'Unsaved changes':game().launcher;
+ for(const row of document.querySelectorAll('[data-pinned-game]'))row.classList.toggle('has-draft',row.querySelector('small').textContent==='Unsaved changes');
  const reset=$('[data-action="reset-game"]');
  if(reset)controlState(reset,'disabled',!gameProfileEditor.canReset());
  if(saveGame)controlState(saveGame,'disabled',busy||!gameChanged||!gameProfileEditor.valid());
@@ -1099,6 +1123,9 @@ function updateObservedElements() {
  const refreshInputs=$('[data-action="reload-microphone-devices"]');
  if(refreshInputs)controlState(refreshInputs,'disabled',!native||!replayPreferences||busy||replayPreferences.microphone_mode==='off'||Boolean(activeSession?.launch_locked)||Boolean(active())||Boolean(microphoneInputsPending)||refreshFeedback.pending('inputs'));
  updateHistoryRefreshButton();
+ for(const button of workspace.querySelectorAll('[data-refresh-key=catalog],[data-refresh-key=clips]')){
+  controlState(button,'disabled',!native||busy||refreshFeedback.pending(button.dataset.refreshKey));
+ }
  refreshFeedback.sync(workspace);
  const logStatus=$('#diagnostic-log-status');
  if(logStatus){const text=diagnosticDisplayStatus();if(logStatus.textContent!==text)logStatus.textContent=text;if(logStatus.hidden!==!text)controlState(logStatus,'hidden',!text);}
@@ -1111,7 +1138,17 @@ function updateObservedElements() {
  for(const updateAction of document.querySelectorAll('[data-action="check-for-updates"], [data-action="install-update"]'))controlState(updateAction,'disabled',!native||busy||Boolean(pendingUpdateAction));
  const restart=$('[data-action="restart-redunar"]');if(restart)controlState(restart,'disabled',!native||busy||Boolean(pendingUpdateAction)||Boolean(active())||Boolean(activeSession?.launch_locked));
 
+ const idle=sessionStatusKnown&&(!activeSession||activeSession.phase==='Idle'&&!activeSession.can_end&&!activeSession.launch_locked);
+ const banner=$('.session-banner');
+ if(banner){
+  for(const node of banner.querySelectorAll('#session-phase,.session-end,.session-footer'))controlState(node,'hidden',idle);
+  controlState($('#session-idle-help'),'hidden',!idle||showLibraryStartGuide());
+ }
  const replayCopy=replayStatusCopy(runtime);
+ if(banner&&idle&&runtime?.phase==='Inactive'&&!runtime.pending_reason&&replayCopy.statusClass==='pending'){
+  replayCopy.title='Instant Replay';
+  replayCopy.detail='Starts automatically with supported games.';
+ }
  const values={
   'session-timer':time(activeSession?.elapsed_seconds),
   'session-profile':activeSession?.profile_label==='Session profile'?'Session settings':activeSession?.profile_label||'Settings unavailable',
@@ -1131,7 +1168,7 @@ function updateObservedElements() {
   'CPU-clock':'Clock —',
   'vram-used':hardware?.vram_used_bytes==null?'—':(hardware.vram_used_bytes/1073741824).toFixed(1)+' GiB',
   'session-note':activeSession?.message||'',
-  'session-name':activeSession?.game||'No game running', 'session-phase':({Idle:'No session running',Launching:'Starting game',Running:'Running',Ending:'Ending session',Ended:'Session ended'})[activeSession?.phase]||activeSession?.phase||(sessionStatusKnown?'No session running':'Session status unavailable'),
+  'session-name':idle?'No active game':activeSession?.game||'', 'session-phase':({Idle:'No session running',Launching:'Starting game',Running:'Running',Ending:'Ending session',Ended:'Session ended'})[activeSession?.phase]||activeSession?.phase||(sessionStatusKnown?'No session running':'Session status unavailable'),
   'replay-status-title':replayCopy.title, 'replay-phase':runtime?.can_save?'':replayCopy.detail, 'replay-buffer':runtime?measurement(runtime.buffered_seconds)+' s buffered':'—', 'replay-frame-count':runtime?`${runtime.received_frame_count||0} received · ${runtime.encoded_packet_count||0} encoded · ${['Buffering','Saving'].includes(runtime.phase)?runtime.audio_active?'audio active':runtime.audio_packet_count>0?'audio stalled':'audio waiting':'audio inactive'}`:'—',
   'overview-replay-status':replayCopy.statusClass==='ready'?replayCopy.detail:replayCopy.title,
  };
@@ -1156,7 +1193,7 @@ function updateObservedElements() {
  }
  // Compare source markup with the last source markup, not serialized DOM:
  // WebKit normalizes SVG and would otherwise replace unchanged status nodes.
- const summary=$('#session-capture-summary');if(summary){const content=captureSummary(runtime);if(summary.captureMarkup!==content){summary.innerHTML=content;summary.captureMarkup=content;}}
+ const summary=$('#session-capture-summary');if(summary){const content=captureSummary(runtime,{idle:banner&&idle});if(summary.captureMarkup!==content){summary.innerHTML=content;summary.captureMarkup=content;}}
  const end=$('[data-action="end-session"]');if(end){const hidden=!active();if(end.hidden!==hidden)controlState(end,'hidden',hidden);}
  const save=$('[data-action="save-replay"]');if(save){
   controlState(save,'disabled',!native||busy||!runtime?.can_save);
@@ -1273,9 +1310,11 @@ async function restoreTrashedClips(fileNames) {
  perform(async()=>{await call('restore_replay_clips',{fileNames});lastTrashed=lastTrashed.filter(id=>!fileNames.includes(id));if(!lastTrashed.length){clearTimeout(clipTrashFeedbackTimer);clipTrashFeedbackTimer=null;}await reloaders['reload-clips']();if($('#dialog').open)$('#dialog').close();render();notify('Clips restored.');});
 }
 
+// A late manual read must never overwrite a newer write.
+let writeRevision=0;
 async function perform(action) {
  if(busy)return;
- busy=true;document.body.classList.add('native-busy');updateObservedElements();
+ writeRevision++;busy=true;document.body.classList.add('native-busy');updateObservedElements();
  $('#dialog-error').hidden=true;$('#dialog-error').textContent='';
  try { await action(); }
  catch(error){ reportActionError(error); }
@@ -1373,39 +1412,42 @@ async function runClipExport(request,destination) {
 }
 const reloaders={
  'reload-games':()=>readSection('catalog','catalog_games',acceptGames),
- 'reload-clips':async()=>{
+ 'reload-clips':async(current=()=>true)=>{
   // Acknowledge only the revision known before the read. A save committed
   // during this request must still trigger a subsequent inventory refresh.
   const revision=observedSaveRevision;
   const generation=clipFolderGeneration;
-  let refreshed=false;
-  try{
-   const records=await call('replay_clips');
-   if(generation!==clipFolderGeneration)return false;
-   acceptClips(records);delete errors.clips;refreshed=true;
-  }catch(error){
-   if(generation!==clipFolderGeneration)return false;
-   errors.clips=message(error);loaded.clips=false;
+  // Wait for both reads before changing the selected clip. The displayed
+  // player must still own any action taken while storage status is pending.
+  let favorites=pendingFavorites.size?-1:favoriteRevision;
+  let [inventory,storage]=await Promise.allSettled([call('replay_clips'),call('replay_storage_status')]);
+  // A favorite can finish while either read is pending. Re-read only the
+  // inventory after the write so a stale row cannot undo the confirmed star.
+  while(favorites!==favoriteRevision){
+   favorites=favoriteRevision;
+   await Promise.allSettled(pendingFavorites.values());
+   if(generation!==clipFolderGeneration||!current())return false;
+   [inventory]=await Promise.allSettled([call('replay_clips')]);
   }
-  if(refreshed)loadedClipRevision=revision;
+  if(generation!==clipFolderGeneration||!current())return false;
+  if(storage.status==='fulfilled'){storageStatus=storage.value;delete errors.storage;}
+  else{storageStatus=null;errors.storage=message(storage.reason);}
   try{
-   const status=await call('replay_storage_status');
-   if(generation!==clipFolderGeneration)return false;
-   storageStatus=status;delete errors.storage;
-  }catch(error){if(generation!==clipFolderGeneration)return false;storageStatus=null;errors.storage=message(error);}
-  return refreshed;
+   if(inventory.status==='rejected')throw inventory.reason;
+   acceptClips(inventory.value);
+   delete errors.clips;loadedClipRevision=revision;
+   return true;
+  }catch(error){
+   errors.clips=message(error);loaded.clips=false;
+   return false;
+  }
  },
- 'reload-history':({preserveSelection=false}={})=>{
+ 'reload-history':()=>{
   if(historyRead)return historyRead;
   // Acknowledge only the revision observed before requesting the inventory.
   const revision=observedHistoryRevision;
   historyRead=readSection('history','session_history',data=>{
-   // Read the current selection at acceptance, including changes made while
-   // the request was pending. Automatic revision reloads retain their policy.
-   const selectedId=preserveSelection?sessions[selectedSession]?.id:null,cursor=historyCursor;
-   sessions=mapSessions(data);
-   const retained=preserveSelection?sessions.findIndex(session=>session.id===selectedId):-1;
-   selectedSession=retained>=0?retained:0;historyCursor=retained>=0?cursor:null;loaded.history=true;
+   sessions=mapSessions(data);loaded.history=true;
   }).then(success=>{if(success)lastLoadedHistoryRevision=revision;return success;})
     .finally(()=>{historyRead=null;updateHistoryRefreshButton();});
   updateHistoryRefreshButton();
@@ -1432,11 +1474,10 @@ document.addEventListener('click',event=>{
   return;
  }
  if(player.timelineClick(event))return;
- const menu=$('.library-more[open]');
- if(menu&&(!menu.contains(event.target)||event.target.closest('button')))menu.open=false;
- const more=event.target.closest('.game-more');document.querySelectorAll('.game-more[open]').forEach(el=>{if(el!==more)setDisclosureOpen(el,false);});
+ closeOtherMenus(event.target);
  const target=event.target.closest('button,a');if(!target)return;
- if(more&&target.matches('button'))setDisclosureOpen(more,false,{immediate:true});
+ const menu=target.closest(libraryMenus);
+ if(menu){menu.querySelector('summary').focus({preventScroll:true});setDisclosureOpen(menu,false);}
  if(target.classList.contains('skip-link')){event.preventDefault();workspace.focus();return;}
  if(target.hasAttribute('data-export-cancel')){void cancelClipExport();return;}
  if(target.hasAttribute('data-close')){if(exporting||$('#dialog form[inert]'))return;closePrecisionSelect();$('#dialog').close();return;}
@@ -1446,18 +1487,6 @@ document.addEventListener('click',event=>{
   const input=target.closest('form')?.elements?.namedItem(target.dataset.pickExecutable);
   target.disabled=true;
   call('pick_executable').then(path=>{if(path&&input)input.value=path;}).catch(error=>notify(message(error),{type:'error'})).finally(()=>{target.disabled=false;});
-  return;
- }
- if(target.dataset.copySteamOptions){
-  const value=target.dataset.copySteamOptions;
-  if(!value)return;
-  const copy=async()=>{
-   if(navigator.clipboard?.writeText){await navigator.clipboard.writeText(value);return;}
-   const helper=document.createElement('textarea');helper.value=value;helper.setAttribute('readonly','');helper.style.position='fixed';helper.style.opacity='0';document.body.appendChild(helper);helper.select();
-   try{if(!document.execCommand('copy'))throw new Error('Clipboard unavailable. Select the text and copy it manually.');}
-   finally{helper.remove();}
-  };
-  copyFeedback(target,copy).catch(error=>notify(message(error),{type:'error'}));
   return;
  }
  if(target.dataset.deleteClip||target.dataset.action==='delete-selected-clip'){
@@ -1474,11 +1503,13 @@ document.addEventListener('click',event=>{
   if(!native||busy||historyRead)return;
   let focused=document.activeElement===target;
   void refreshFeedback.run('history',async()=>{
-   const success=await reloaders['reload-history']({preserveSelection:true});
+   const previous=sessions,ready=loaded.history;
+   const success=await reloaders['reload-history']();
    if(route()==='history'){
-    const active=document.activeElement,rowFocused=active?.matches('[data-session]');
+    const active=document.activeElement,rowFocused=active?.matches('[data-session-index]');
     focused=focused&&(active===document.body||active?.dataset.action==='reload-history');
-    render();if(rowFocused)$('[data-session="'+selectedSession+'"]')?.focus({preventScroll:true});
+    if(!success||!ready||!sameData(previous,sessions))render();
+    if(rowFocused)$('[data-session-index][aria-pressed=true]')?.focus({preventScroll:true});
    }
    return success;
   },{settled:()=>{if(focused&&route()==='history'&&document.activeElement===document.body)$('[data-action=reload-history]:not(:disabled)')?.focus({preventScroll:true});}}).catch(reportActionError);return;
@@ -1491,10 +1522,7 @@ document.addEventListener('click',event=>{
  if(target.dataset.clip){selectClip(target.dataset.clip);return;}
  if(target.dataset.action==='retry-clip'){reloadSelectedClip();return;}
 
- if(target.dataset.session!==undefined){selectedSession=Number(target.dataset.session);historyCursor=null;historyCompare=false;historyPeerId='';render();return;}
  if(target.dataset.overviewView){overviewMetric=target.dataset.overviewView;document.querySelectorAll('[data-overview-view]').forEach(el=>{const selected=el.dataset.overviewView===overviewMetric;el.classList.toggle('active',selected);el.setAttribute('aria-pressed',String(selected));});updateObservedElements();refreshWorkspacePresentation();return;}
- if(target.dataset.historyView){showHistoryMetric(target.dataset.historyView);return;}
- if(target.dataset.action==='history-compare'){historyCompare=!historyCompare;render();return;}
  if(target.dataset.preset){if(!busy&&loaded.global)selectInformationPreset(target.dataset.preset);return;}
  if(target.matches('button[data-layout]')){
   if(busy||!loaded.global)return;
@@ -1502,12 +1530,16 @@ document.addEventListener('click',event=>{
   syncMetricToggles();updateHud();return;
  }
  if(target.dataset.palette){if(busy||!loaded.global)return;draft.palette=target.dataset.palette;updateHud();return;}
- if(target.dataset.globalTab){globalTab=target.dataset.globalTab;if(route()==='global')render();return;}
+ if(target.dataset.globalTab){if(globalTab===target.dataset.globalTab)return;globalTab=target.dataset.globalTab;if(route()==='global')render();return;}
  if(target.dataset.libraryTab){showLibraryTab(target.dataset.libraryTab);return;}
  if(target.dataset.action==='reset-trim'){player.resetTrim();return;}
  if(target.dataset.player){player.transport(target.dataset.player);return;}
  const action=target.dataset.action;
- if(action==='clear-history-filters'){historyFilters={search:'',game:'all',date:'all'};render();return;}
+ const editor=target.closest('.change-save-bar')&&document.activeElement===target?route():null;
+ function restoreEditorFocus(){
+  if(!editor||route()!==editor||![target,document.body].includes(document.activeElement))return;
+  workspace.querySelector('.profile-tabs .active,.global-tabs .active')?.focus({preventScroll:true});
+ }
  if(action==='undo-clip-trash'){restoreTrashedClips(lastTrashed);return;}
  if(action==='view-clip-trash'){perform(async()=>{const items=await call('trashed_replay_clips');modal('Trash bin',trashBinMarkup(items));});return;}
  if(action==='delete-trash-clip'||action==='clear-trash-bin'){perform(async()=>{const preview=await call('prepare_trash_deletion',{fileName:action==='clear-trash-bin'?null:target.dataset.fileName});modal('Delete permanently?',trashDeletionMarkup(preview));});return;}
@@ -1529,7 +1561,18 @@ document.addEventListener('click',event=>{
   perform(async()=>{try{shortcutStatus=await call('activate_shortcuts');notify('Shortcut activation requested.');}finally{shortcutStatus=await call('shortcut_status').catch(()=>shortcutStatus);updateObservedElements();}});return;
  }
  if(action==='check-for-updates'){
-  performUpdate('check_for_updates','checking',{refreshPending:true});return;
+  const check=()=>performUpdate('check_for_updates','checking',{refreshPending:true});
+  if(target.dataset.refreshKey==='updates'){
+   if(busy||pendingUpdateAction)return;
+   void refreshFeedback.run('updates',async()=>{
+    pendingUpdateAction='checking';
+    updateObservedElements();
+    await executeUpdate('check_for_updates',{refreshPending:true});
+    return updateStatus?.state!=='error';
+   }).catch(reportActionError);
+  }
+  else void check();
+  return;
  }
  if(action==='install-update'){
   performUpdate('install_update','installing');return;
@@ -1547,11 +1590,11 @@ document.addEventListener('click',event=>{
    defaultsConflict=false;render();notify('Defaults reloaded. Review your unsaved changes.');
   });return;
  }
- if(action==='discard-global'){if(!globalProfileChanged()&&!globalShortcutsChanged())return;discardGlobalDraft();render();return;}
- if(action==='discard-game'){gameProfileEditor.discard(game().id);game().overrides={...savedGameOverrides.get(game().id)};game().revision=game().savedRevision??game().revision;refreshLibraryDetail();return;}
+ if(action==='discard-global'){if(!globalProfileChanged()&&!globalShortcutsChanged())return;discardGlobalDraft();render();restoreEditorFocus();return;}
+ if(action==='discard-game'){gameProfileEditor.discard(game().id);game().overrides={...savedGameOverrides.get(game().id)};game().revision=game().savedRevision??game().revision;refreshLibraryDetail();restoreEditorFocus();return;}
  if(action==='reset-game'){
   const g=game();if(!g||target.disabled)return;
-  modal('Reset to Global settings?',`<p>This clears custom settings and unsaved edits for <strong>${escape(g.name)}</strong> across all three tabs. Launch settings stay the same.</p><div class="dialog-actions"><button class="button" data-close>Cancel</button>${button('Reset settings','confirm-profile-reset',true,`data-game-id="${escape(g.id)}"`)}</div>`);return;
+  modal('Reset all game settings?',`<p>This restores global settings and clears unsaved edits for <strong>${escape(g.name)}</strong>. Launch settings stay the same.</p><div class="dialog-actions"><button class="button" data-close>Cancel</button>${button('Reset all settings','confirm-profile-reset',true,`data-game-id="${escape(g.id)}"`)}</div>`);return;
  }
  if(action==='confirm-profile-reset'){
   $('#dialog').close();
@@ -1562,28 +1605,26 @@ document.addEventListener('click',event=>{
  if(action==='add-game'){
   modal('Add a game','<form id="add-game-form"><label class="form-label">Game name<input name="name" required maxlength="70" placeholder="Game name"></label><label class="form-label">Program file<div class="picker-field"><input name="exe" required maxlength="4096" placeholder="/absolute/path/to/game"><button class="button" type="button" data-pick-executable="exe">Choose file</button></div></label><p class="small-note">Choose the file that starts the game. Redunar adds it to your library without starting it.</p><div class="dialog-actions"><button class="button" type="button" data-close>Cancel</button><button class="button primary" type="submit">Add game</button></div></form>');return;
  }
- if(action==='steam-options'){
-  const g=game();if(!nativeSteam(g)||target.hidden)return;
-  modal('Steam launch options',`<form id="steam-options-form"><input type="hidden" name="gameId" value="${escape(g.id)}">
-   <strong>${escape(g.name)}</strong>
-   <section class="steam-setup-card" data-compact><div data-steam-setup-content>Checking Steam setup…</div></section>
-   <div class="dialog-actions"><button type="button" class="button" data-close>Close</button><button type="button" class="button primary" data-action="manage-steam">Set up automatically…</button></div></form>`);
-  refreshSteamSetup($('#steam-options-form .steam-setup-card'),g.id,call);
-  return;
- }
  if(action==='edit-launch'){
   const g=game(); if(!g)return;
    const args=launchArguments(g.args||[]);
-   modal('Edit launch settings',`<form id="edit-launch-form"><input type="hidden" name="gameId" value="${escape(g.id)}"><input type="hidden" name="expectedRevision" value="${escape(g.launch_revision)}"><label class="form-label">Program file<div class="picker-field"><input name="executable" required maxlength="4096" value="${escape(g.exe)}"><button class="button" type="button" data-pick-executable="executable">Choose file</button></div></label><label class="form-label">Launch arguments <span class="small-note">${args.json?'Keep the JSON array to preserve empty or multiline values.':'Enter one value per line. Spaces are preserved.'}</span><textarea name="arguments" data-json="${args.json}" rows="4" maxlength="8192">${escape(args.text)}</textarea></label><label class="form-label">Start folder <span class="small-note">The folder that the game uses when it starts.</span><input name="workingDirectory" maxlength="4096" value="${escape(g.workdir||'')}"></label>${nativeSteam(g)?steamSetupPanel()+'<button type="button" class="button manage-saved" data-action="manage-steam">Manage Steam integration</button>':g.steam_app_id?'<p class="small-note">Steam launch options require the native Steam client.</p>':''}<div class="dialog-actions"><button class="button" type="button" data-close>Cancel</button><button class="button primary" type="submit">Save launch settings</button></div></form>`);
-   if(nativeSteam(g))refreshSteamSetup($('.steam-setup-card'),g.id,call);
+   modal('Edit launch settings',`<form id="edit-launch-form"><input type="hidden" name="gameId" value="${escape(g.id)}"><input type="hidden" name="expectedRevision" value="${escape(g.launch_revision)}"><label class="form-label">Program file<div class="picker-field"><input name="executable" required maxlength="4096" value="${escape(g.exe)}"><button class="button" type="button" data-pick-executable="executable">Choose file</button></div></label><label class="form-label">Launch arguments <span class="small-note">${args.json?'Keep the JSON array to preserve empty or multiline values.':'One argument per line. Spaces are preserved.'}</span><textarea name="arguments" data-json="${args.json}" rows="4" maxlength="8192">${escape(args.text)}</textarea></label><label class="form-label">Start folder <span class="small-note">Optional working directory.</span><input name="workingDirectory" maxlength="4096" value="${escape(g.workdir||'')}"></label>${!nativeSteam(g)&&g.steam_app_id?'<p class="small-note">Steam launch options require the native Steam client.</p>':''}<div class="dialog-actions"><button class="button" type="button" data-close>Cancel</button><button class="button primary" type="submit">Save launch settings</button></div></form>`);
+
    return;
  }
  if(action==='remove-game'){
   const g=game(); if(!g)return;
   modal('Remove game from library',`<p>Remove <strong>${escape(g.name)}</strong> from the library?</p><p class="small-note">This removes the saved settings and the details that Redunar uses to identify this game. Your clips and session history stay saved.</p><form id="remove-game-form"><input type="hidden" name="gameId" value="${escape(g.id)}"><div class="dialog-actions"><button class="button" type="button" data-close>Cancel</button><button class="button primary" type="submit">Remove game</button></div></form>`,'warning');return;
  }
- if(action==='check-steam-setup'){
-  if(!native)return;refreshSteamSetup($('#dialog[open] .steam-setup-card'),$('#dialog [name=gameId]')?.value,call);return;
+ if(action==='review-queued'){
+  perform(async()=>{
+   const state=await steamState(call);
+   if(!target.isConnected)return;
+   const pending=orphanedChanges(state);
+   if(!pending.length&&state.error)throw Error(state.error);
+   if(pending.length)manageSteam([],{...state,pending},modal,submitSteam,null);
+   else refreshSteamReminder();
+  });return;
  }
  if(action==='manage-steam'){openSteamManager(target);return;}
  if(action==='scan-games'){
@@ -1606,14 +1647,35 @@ document.addEventListener('click',event=>{
    bindClipExportForm($('#trim-export-form'),updatePrecisionSlider);
   });return;
  }
+ if(action==='reload-games'&&target.dataset.refreshKey==='catalog'){
+  if(busy)return;
+  void refreshFeedback.run('catalog',async()=>{
+   const previous=games,ready=loaded.catalog,revision=writeRevision;
+   const ok=await readSection('catalog','catalog_games',acceptGames,()=>revision===writeRevision&&previous===games);
+   if(route()==='library'&&revision===writeRevision){
+    if(!ok||!ready||!sameData(previous,games))render();
+    else{installation.refresh();refreshSteamReminder();}
+   }
+   return ok;
+  }).catch(reportActionError);
+  return;
+ }
+ if(action==='reload-clips'){
+  if(busy||pendingFavorites.size)return;
+  void refreshFeedback.run('clips',async()=>{
+   const previous=clips,storage=storageStatus,ready=loaded.clips,revision=writeRevision;
+   const ok=await reloaders[action](()=>revision===writeRevision&&previous===clips);
+   if(revision===writeRevision){
+    if(!ok||!ready||!sameData(previous,clips))presentClipInventory();
+    else if(!sameData(storage,storageStatus))refreshClipStorage();
+   }
+   return ok;
+  }).catch(reportActionError);
+  return;
+ }
  perform(async()=>{
-  if(reloaders[action]){await reloaders[action]();if(action==='reload-clips')presentClipInventory();else render();return;}
-  if(action==='launch-game'){
-   try { await call('launch_game',{gameId:game().id}); }
-   catch(error){installation.refresh();modal('Game could not start',`<p class="small-note">${escape(message(error))}</p><div class="dialog-actions"><button class="button" type="button" data-close>Done</button></div>`,'warning');return;}
-   await refreshRuntime();render();
-   notify('Launch requested. Waiting for capture and Replay status.');
-  }
+  if(reloaders[action]){await reloaders[action]();render();return;}
+  if(action==='launch-game'||action==='launch-without-integration')return launchSelectedGame(target);
   if(action==='folder')await call('open_replay_folder');
   if(action==='open-clip-external'){if(!clip())throw new Error('Select a clip first.');await call('open_clip_external',{fileName:clip().file_name});notify('Clip opened in your video player.');}
   if(action==='open-diagnostic-log-folder')await call('open_diagnostic_log_folder');
@@ -1625,7 +1687,7 @@ document.addEventListener('click',event=>{
   }
   if(action==='save-game'){
    const saved=await saveGameProfileDraft(game()?.id);if(!saved)return;
-   refreshLibraryDetail();notify(saved.liveNotice||'Game settings saved.');
+   refreshLibraryDetail();restoreEditorFocus();notify(saved.liveNotice||'Game settings saved.');
   }
   if(action==='save-global'){
    if(globalTab==='shortcuts'){
@@ -1633,7 +1695,7 @@ document.addEventListener('click',event=>{
    }else{
     const saved=await saveGlobalProfileDraft();if(saved)notify(saved.liveNotice||'Global defaults saved.');
    }
-   render();
+   render();restoreEditorFocus();
   }
   if(action==='save-replay'){
    replaySavePending=true;replaySavedUntil=0;clearTimeout(replaySavedTimer);updateObservedElements();
@@ -1650,8 +1712,6 @@ document.addEventListener('input',event=>{
  if(t.id==='player-seek'){seekPlayer(Number(t.value));return;}
  if(t.id==='clip-search'){clipFilters.search=t.value;refreshClipRail();}
 
- if(t.id==='history-search'){historyFilters.search=t.value;refreshHistoryRail();}
- if(t.dataset.historyCursor!==undefined)updateHistoryCursor(t.value);
  if(t.dataset.global){draft[t.dataset.global]=t.type==='checkbox'?t.checked:['fps','edgeSpacing','scale','opacity'].includes(t.dataset.global)?Number(t.value):t.value;updateHud();}
  if(t.dataset.metric){if(busy||!loaded.global||draft.preset!=='Custom')return;draft.metrics=t.checked?[...new Set([...draft.metrics,t.dataset.metric])]:draft.metrics.filter(m=>m!==t.dataset.metric);draft.preset='Custom';const preset=$('[data-global="preset"]');if(preset){preset.value='Custom';enhancePrecisionSelects(workspace);}syncMetricToggles();updateHud();}
  if(t.dataset.shortcut!==undefined){draftShortcuts[Number(t.dataset.shortcut)]=t.value;updateDirtyActionButtons();}
@@ -1665,8 +1725,6 @@ installShortcutCapture(reportActionError);
 document.addEventListener('keydown',event=>{if(!event.target.closest('.shortcut-input'))player.keyDown(event);});
 document.addEventListener('change',event=>{
  const t=event.target;
- if(t.dataset.historyFilter){historyFilters[t.dataset.historyFilter]=t.value;if(refreshHistoryRail())focusPrecisionSelect($(`[data-history-filter="${t.dataset.historyFilter}"]`));return;}
- if(t.id==='comparison-session'){historyPeerId=t.value;historyCompare=Boolean(t.value);render();return;}
  if(t.dataset.clipFilter){clipFilters[t.dataset.clipFilter]=t.type==='checkbox'?t.checked:t.value;refreshClipRail();focusPrecisionSelect($(`[data-clip-filter="${t.dataset.clipFilter}"]`));return;}
  if(t.hasAttribute('data-microphone-source')){if(!native||!replayPreferences||replayPreferences.microphone_mode==='off'||busy||activeSession?.launch_locked||active())return;const source=t.value;t.value=replayPreferences?.microphone_mode==='selected'?replayPreferences.microphone_source:'default';enhancePrecisionSelects(workspace);perform(async()=>{replayPreferences=await call('set_replay_microphone',{mode:source==='default'?'default':'selected',source:source==='default'?null:source});await microphonePanel.suspend();refreshMicrophoneInputField();microphonePanel.resume();notify('Microphone input saved for the next game.');});return;}
  if(t.id==='save-duration'){selectedSaveDuration=Number(t.value);updateObservedElements();return;}
@@ -1745,7 +1803,7 @@ document.addEventListener('submit',event=>{
  if(event.target.id==='trash-clips-form'){event.preventDefault();const fileNames=JSON.parse(String(new FormData(event.target).get('fileNames')));perform(async()=>{await call('move_replay_clips_to_trash',{fileNames});await reloaders['reload-clips']();showClipTrashFeedback(fileNames);$('#dialog').close();render();});return;}
  if(event.target.id==='discovery-form'){
   event.preventDefault();if(busy)return;
-  const form=event.target,{selected,when}=form.selection.read();
+  const form=event.target,{selected}=form.selection.read();
   const candidateIds=selected.map(row=>row.value);
   if(!candidateIds.length){reportActionError('Select at least one game to add.');return;}
   const submit=form.querySelector('[type=submit]');
@@ -1754,25 +1812,13 @@ document.addEventListener('submit',event=>{
    acceptGames(await call('import_discovered_games',{candidateIds}));
    selectedGame=games.at(-1)?.id||selectedGame;
    const n=candidateIds.length,added=n+' game'+(n===1?'':'s')+' added to Library.';
-   let result=added,failed=false;
-   try{
-    if(when!=='skip'){
-     submit.textContent=when==='restart'?'Restarting Steam…':'Applying…';
-     const {eligible,custom}=setupPlan(importedChanges(selected,games),await steamState(call));
-     if(eligible.length){
-      const pending=await call('change_steam_integration',{changes:eligible,when});
-      result+=pending?' Steam changes queued.':' Steam launch options updated.';
-     }
-     if(custom.length)result+=' Custom launch options kept.';
-    }
-   }catch(error){failed=true;result+=' Steam setup needs attention. '+message(error);}
    if(form.isConnected)$('#dialog').close();
-   render();notify(result,failed?{type:'error'}:undefined);
+   render();notify(added);
   }).finally(()=>{form.inert=false;form.selection.update();});
   return;
  }
  if(event.target.id==='edit-launch-form'){event.preventDefault();const form=new FormData(event.target);let args;try{args=readLaunchArguments(String(form.get('arguments')||''),event.target.elements.arguments.dataset.json==='true');}catch(error){reportActionError(error);return;}const workingDirectory=String(form.get('workingDirectory')||'')||null;perform(async()=>{acceptGames(await call('update_game_launch',{gameId:String(form.get('gameId')),executable:String(form.get('executable')),arguments:args,workingDirectory,expectedRevision:String(form.get('expectedRevision'))}));$('#dialog').close();render();notify('Launch settings saved.');});return;}
- if(event.target.id==='remove-game-form'){event.preventDefault();const gameId=String(new FormData(event.target).get('gameId'));perform(async()=>{acceptGames(await call('remove_game',{gameId}));selectedGame=games[0]?.id||null;$('#dialog').close();render();notify('Game removed from Library.');});return;}
+ if(event.target.id==='remove-game-form'){event.preventDefault();const gameId=String(new FormData(event.target).get('gameId'));perform(async()=>{acceptGames(await call('remove_game',{gameId}));pins=pins.filter(id=>id!==gameId);savePins();selectedGame=games[0]?.id||null;$('#dialog').close();render();notify('Game removed from Library.');});return;}
  if(event.target.id==='replay-folder-form'){event.preventDefault();const parent=String(new FormData(event.target).get('parent')).trim();perform(async()=>{await switchReplayFolder(parent);$('#dialog').close();});return;}
  if(event.target.id!=='add-game-form')return;event.preventDefault();
  const form=new FormData(event.target),name=String(form.get('name')).trim(),executable=String(form.get('exe')).trim();
@@ -1781,8 +1827,8 @@ document.addEventListener('submit',event=>{
 $('#dialog').addEventListener('cancel',event=>{if(exporting||$('#dialog form[inert]'))event.preventDefault();});
 document.addEventListener('keydown',event=>{
  if(event.key!=='Escape')return;
- const menu=$('.library-more[open]');
- if(menu){menu.open=false;menu.querySelector('summary').focus();}
+ const menu=$(':is('+libraryMenus+')[open]:not([data-expanded=false])');
+ if(menu){menu.querySelector('summary').focus({preventScroll:true});setDisclosureOpen(menu,false);}
 });
 window.addEventListener('native-error',event=>{
  if(pendingUpdateAction==='restarting'){
@@ -1791,7 +1837,7 @@ window.addEventListener('native-error',event=>{
  }
  notify(event.detail);
 });
-window.addEventListener('focus',()=>{if(native&&route()==='library'&&loaded.catalog){installation.refresh();refreshSteamReminder();refreshSteamSetup($('#dialog[open] .steam-setup-card'),$('#dialog [name=gameId]')?.value,call);}});
+window.addEventListener('focus',()=>{if(native&&route()==='library'&&loaded.catalog){installation.refresh();refreshSteamReminder();}});
 window.addEventListener('hashchange',()=>{
  const focusUpdates=focusUpdatesOnRender;render();
  if(!focusUpdates){workspace.focus({preventScroll:true});scrollRoot.scrollTo(0,0);}

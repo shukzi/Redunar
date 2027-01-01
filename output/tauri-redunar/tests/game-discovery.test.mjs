@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {needsSteamSetup,scanContent,importedChanges,scanRows} from '../ui/steam-integration.mjs';
+import {needsSteamSetup,scanContent,importedChanges,scanRows,showScan} from '../ui/steam-integration.mjs';
 function renderDiscovery(games,candidates){
  return scanContent(candidates,games,{running:true}).html;
 }
@@ -8,13 +8,8 @@ function candidate(source,source_id,launch_executable){
  return {candidate_id:'candidate',name:'Discovered game',source,source_id,launch_executable,install_directory:'/games/example',importable:Boolean(launch_executable)};
 }
 function assertSelectable(html,selectable){
- const checkbox=html.match(/<input[^>]*name="candidateId"[^>]*>/)?.[0];
- assert.ok(checkbox);
- assert.equal(/\bchecked\b/.test(checkbox),selectable);
- assert.equal(/\bdisabled\b/.test(checkbox),!selectable);
- const submit=html.match(/<button[^>]*type="submit"[^>]*>/)?.[0];
- assert.ok(submit);
-
+ assert.equal(html.includes('type="submit"'),selectable);
+ assert.doesNotMatch(html,/data-when|steam-timing/);
 }
 
 test('unimported Steam games remain selectable when another game shares their launcher',()=>{
@@ -33,7 +28,7 @@ test('an imported Steam app stays disabled even when its launcher changes or is 
  for(const executable of ['/usr/bin/steam','/usr/bin/flatpak',null]){
   const html=renderDiscovery(games,[candidate('Steam',949230,executable)]);
   assertSelectable(html,false);
-  assert.match(html,/Already in your library/);
+  assert.match(html,/Add manually/);
  }
 });
 
@@ -41,7 +36,7 @@ test('non-Steam discovery still matches imported executables',()=>{
  const games=[{steam_app_id:null,executable:'/usr/bin/prismlauncher'}];
  const existing=renderDiscovery(games,[candidate('Desktop entry',null,'/usr/bin/prismlauncher')]);
  assertSelectable(existing,false);
- assert.match(existing,/Already in your library/);
+ assert.match(existing,/Add manually/);
  assertSelectable(renderDiscovery(games,[candidate('Desktop entry',null,'/usr/bin/other-game')]),true);
 });
 
@@ -56,7 +51,10 @@ test('the reminder requires confirmed empty native launch options',()=>{
  const g={exe:'/usr/bin/steam',steam_app_id:42},state={pending:[],saved:[[42,false]],running:true};
  assert.ok(needsSteamSetup(g,state));
  for(const saved of [[],[[42,true]],[[42,null]]])assert.ok(!needsSteamSetup(g,{...state,saved}));
- for(const change of [{running:null},{pending:[{app:42}]},{error:'Unavailable'}])assert.ok(!needsSteamSetup(g,{...state,...change}));
+ assert.ok(!needsSteamSetup(g,{...state,pending:[{app:42}]}));
+ assert.ok(needsSteamSetup(g,{...state,running:null}));
+ assert.ok(needsSteamSetup(g,{...state,pending:[{app:43}],error:'Queue failed'}));
+ assert.ok(!needsSteamSetup(g,{...state,saved:[],error:'Unavailable'}));
  assert.ok(!needsSteamSetup({...g,exe:'/usr/bin/flatpak'},state));
  const html=renderDiscovery([],[42,43].map(id=>candidate('Steam',id,'/usr/bin/flatpak')));
  assert.match(html,/Steam ID 43/);
@@ -70,19 +68,40 @@ test('only imported native Steam games with one matching profile reach setup',()
  assert.throws(()=>importedChanges(rows,[game,game]));
 });
 test('untrusted titles stay text and an unknown Steam state cannot request restart',()=>{
- const {html}=scanContent([{...candidate('Steam',7,'/usr/bin/steam'),name:'<img src=x>'}],[],{running:null});
- assert.doesNotMatch(html,/<img|data-when="restart"/);
- assert.match(html,/Steam status unavailable/);
- assert.doesNotMatch(html,/data-when=/);
+ const {html}=scanContent([{...candidate('Steam',7,'/usr/bin/steam'),name:'<img src=x>'},candidate('Steam',8,'/usr/bin/steam')],[],{running:null});
+ assert.doesNotMatch(html,/<img|data-when/);
+ assert.match(html,/&lt;img src=x&gt;/);
 });
-test('scan offers only Yes and No and never schedules a change',()=>{
- for(const running of [true,false]){
-  const {html}=scanContent([candidate('Steam',7,'/usr/bin/steam')],[],{running});
-  assert.match(html,running?/Restart Steam to apply launch options/:/Set up Steam launch options/);
-  assert.match(html,running?/data-when="restart">Yes/:/data-when="now">Yes/);
-  assert.match(html,/data-when="skip">No/);
-  assert.doesNotMatch(html,/data-when="closed"/);
+
+test('one eligible game opens a direct confirmation and retries without Steam changes',t=>{
+ const submit={},form={querySelector:()=>submit};
+ const previous=globalThis.document;
+ globalThis.document={querySelector:()=>form};
+ t.after(()=>{globalThis.document=previous;});
+ for(const running of [true,false,null]){
+  const game=candidate('Steam',7,'/usr/bin/steam');
+  showScan([candidate('Steam',8,null),game],[],{running},(title,html)=>{
+   assert.equal(title,'Add Discovered game to your library?');
+   assert.match(html,/Launch options stay unchanged/);
+   assert.doesNotMatch(html,/data-when|checkbox|restart/i);
+  });
+  assert.equal(form.selection.read().when,'skip');
+  assert.deepEqual(form.selection.read().selected.map(r=>r.value),[game.candidate_id]);
+  submit.disabled=true;
+  form.selection.update();
+  assert.equal(submit.disabled,false);
+  assert.equal(submit.textContent,'Add game');
  }
+});
+
+test('empty scans, unavailable launchers and a full library offer only valid actions',()=>{
+ assert.equal(scanContent([],[]).title,'No games found');
+ assert.match(scanContent([candidate('Steam',7,null)],[]).html,/available launcher/);
+ const full=scanContent([candidate('Steam',7,'/usr/bin/steam')],Array.from({length:256},()=>({})));
+ assert.equal(full.title,'Library full');
+ assert.doesNotMatch(full.html,/submit|add-game/);
+ assert.match(scanContent([candidate('Steam',7,'/usr/bin/flatpak')],[]).html,/Flatpak Steam/);
+ assert.match(scanContent([candidate('Desktop entry',null,'/game')],[]).html,/desktop entry/);
 });
 
 test('respect native launcher identity and preserve existing commands in mixed batches',async()=>{
@@ -95,4 +114,33 @@ test('respect native launcher identity and preserve existing commands in mixed b
  assert.equal(selectionLimit(0),64);
  assert.equal(selectionLimit(250),6);
  assert.equal(selectionLimit(256),0);
+});
+
+test('multi-game import submits only checked eligible IDs within the catalog limit',t=>{
+ const all={parentElement:{childNodes:[{},{}]}},submit={};
+ const boxes=[0,1,2].map(index=>({checked:true,dataset:{index}}));
+ const form={
+  querySelector:selector=>selector==='[data-all]'?all:selector==='[type=submit]'?submit:null,
+  querySelectorAll:selector=>selector.includes('data-index')?boxes:[]
+ };
+ const previous=globalThis.document;
+ globalThis.document={querySelector:()=>form};
+ t.after(()=>{globalThis.document=previous;});
+ const games=Array.from({length:254},()=>({steam_app_id:1}));
+ const items=[1,2,3,4].map(id=>({...candidate('Steam',id,'/usr/bin/steam'),candidate_id:String(id)}));
+ showScan(items,games,{running:true},(_,html)=>assert.doesNotMatch(html,/data-when|steam-timing/));
+ const ids=()=>form.selection.read().selected.map(r=>r.value);
+ assert.deepEqual(ids(),['2','3']);
+ assert.ok(boxes[2].disabled);
+ boxes[0].checked=false;
+ boxes[0].onchange();
+ assert.ok(!boxes[2].disabled);
+ boxes[2].checked=true;
+ boxes[2].onchange();
+ assert.deepEqual(ids(),['3','4']);
+ assert.equal(form.selection.read().when,'skip');
+ all.checked=false;
+ all.onchange();
+ assert.ok(submit.disabled);
+ assert.deepEqual(ids(),[]);
 });

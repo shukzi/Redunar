@@ -10,11 +10,38 @@ export const gameSettingGroups={
  replay:['fps','quality','initialDuration','microphone','microphoneGain'],
  shortcuts:saveDurations.map(seconds=>`save${seconds}`),
 };
-const tabs=[['overlay','Overlay & metrics'],['replay','Instant replay'],['shortcuts','Keyboard shortcuts']];
+const tabs=[['overlay','Overlay'],['metrics','Metrics'],['replay','Instant Replay'],['shortcuts','Shortcuts']];
 const owns=(object,key)=>Object.hasOwn(object||{},key);
 
-export function createGameProfileEditor({game,globalValues,preferences,shortcuts,baselines,renderContent,draw,refresh,changed,locked,session}) {
- let tab='overlay';
+export function markTabChanges(tab,dirty){
+ tab.toggleAttribute('data-unsaved',dirty);
+ const label=tab.textContent.trim()+(dirty?', unsaved changes':'');
+ if(tab.getAttribute('aria-label')!==label)tab.setAttribute('aria-label',label);
+}
+
+export function splitOverlay(template,selected){
+   const find=selector=>template.content.querySelector(selector);
+   const metrics=selected==='metrics';
+   const panel=find(metrics?'.overlay-information':'.overlay-style');
+   find(metrics?'.overlay-style':'.overlay-information').remove();
+   panel.removeAttribute('data-editor-inactive');
+   panel.removeAttribute('inert');
+   panel.removeAttribute('aria-labelledby');
+   panel.setAttribute('aria-hidden','false');
+   panel.setAttribute('role','group');
+   panel.setAttribute('aria-label',metrics?'Metrics':'Overlay appearance');
+   const title=document.createElement('h2');
+   title.textContent=metrics?'Session metrics':'Overlay appearance';
+   find('.overlay-editor-tabs').replaceWith(title);
+   const toggle=find(metrics?'.session-metrics-panel':'.live-overlay-panel');
+   find('.overlay-runtime-section').remove();
+   panel.prepend(toggle);
+   const right=find('.overlay-settings-panel');
+   right.insertAdjacentHTML('afterbegin','<div class="overlay-preview-heading"><h2>Overlay preview</h2></div>');
+   return right;
+}
+export function createGameProfileEditor({settingsContext,game,globalValues,preferences,shortcuts,baselines,renderContent,draw,refresh,changed,locked,session}) {
+ let tab='overlay',selected=tab;
  const previousPanelPresets=new Map();
  const seededMetrics=new Map();
  function inheritedValues(){
@@ -31,8 +58,13 @@ export function createGameProfileEditor({game,globalValues,preferences,shortcuts
  function customized(key){return owns(game()?.overrides,key);}
  function editable(scope=tab){return Boolean(game())&&!locked(scope);}
  function dirty(scope){
+  const keys=scope==='metrics'?['captureMetrics','preset','metrics']:scope==='overlay'?gameSettingGroups.overlay.filter(k=>!['captureMetrics','preset','metrics'].includes(k)):gameSettingGroups[scope];
   const current=game()?.overrides,saved=baselines().get(game()?.id);
-  return gameSettingGroups[scope].some(key=>owns(current,key)!==owns(saved,key)||draftFieldChanged(current,saved,key));
+  const inherited=inheritedValues().preset;
+  const fpsChange=((current?.preset??inherited)==='FPS only')!==((saved?.preset??inherited)==='FPS only');
+  if(fpsChange&&scope==='overlay')return true;
+  if(fpsChange&&scope==='metrics')return keys.some(key=>key!=='preset'&&(owns(current,key)!==owns(saved,key)||draftFieldChanged(current,saved,key)));
+  return keys.some(key=>owns(current,key)!==owns(saved,key)||draftFieldChanged(current,saved,key));
  }
  function keyFor(control){
   if(control.dataset.gameField)return control.dataset.gameField;
@@ -42,7 +74,9 @@ export function createGameProfileEditor({game,globalValues,preferences,shortcuts
   if(control.id==='microphone-gain')return 'microphoneGain';
   return ['preset','layout','palette'].find(key=>control.hasAttribute(`data-game-${key}`))||null;
  }
- function markup(g){
+ function panel(g,detection){
+  if(detection)return settingsContext('match',detection);
+  if(tab==='replay'&&!preferences())return '<p role="status">Recording preferences unavailable. <button class="button" data-action="reload-replay-preferences">Retry</button></p>';
   const canEdit=editable(),state=effective();
   const template=document.createElement('template');
   template.innerHTML=renderContent(tab,state);
@@ -63,6 +97,7 @@ export function createGameProfileEditor({game,globalValues,preferences,shortcuts
    addWarning(template.content.querySelector('.live-overlay-panel .overlay-field-row > div'),'in_game_overlay');
    addWarning(template.content.querySelector('.session-metrics-panel .overlay-field-row > div'),'frame_metrics');
   }
+  if(tab==='overlay')splitOverlay(template,selected);
   // Only form controls dispatch edits. The HUD uses its layout attributes for styling.
   const fields={global:'field','replay-preference':'preference',preset:'preset',layout:'layout',palette:'palette',metric:'metric',shortcut:'shortcut',action:'action'};
   for(const control of template.content.querySelectorAll('button,input,select')){
@@ -82,13 +117,17 @@ export function createGameProfileEditor({game,globalValues,preferences,shortcuts
    template.content.querySelector('[data-game-shortcut="0"]')?.closest('.field').remove();
    template.content.querySelector('.section-heading p').textContent='Save shortcuts apply while this game is active. The replay-menu shortcut is set in Global settings.';
    const badge=template.content.querySelector('[data-shortcut-status]');
-   if(badge&&String(session()?.game_id)!==String(g.id)){badge.removeAttribute('data-shortcut-status');badge.className='pill';badge.textContent='Next launch';}
+   if(badge&&String(session()?.game_id)!==String(g.id))badge.remove();
   }
   if(!canEdit)for(const control of template.content.querySelectorAll('input,select,button'))if(!control.hasAttribute('data-overlay-editor-tab'))control.disabled=true;
-  return `<div class="detail-body game-profile-editor" id="game-profile-editor"><div class="tabbar profile-tabs" role="tablist" aria-label="Game profile settings">${tabs.map(([key,label])=>`<button role="tab" data-game-settings-tab="${key}" aria-selected="${tab===key}" class="${tab===key?'active':''}">${label}${dirty(key)?' <span class="profile-dirty-dot" aria-label="Unsaved changes">●</span>':''}</button>`).join('')}</div><div class="profile-shared-controls">${tab==='replay'&&!preferences()?'<p role="status">Recording preferences unavailable. <button class="button" data-action="reload-replay-preferences">Retry</button></p>':template.innerHTML}</div></div>`;
+  return settingsContext(tab,template.innerHTML);
+ }
+ function markup(g,detection){
+  return `<div class="detail-body game-profile-editor" id="game-profile-editor"><div class="tabbar profile-tabs" role="tablist" aria-label="Game profile settings">${tabs.map(([key,label])=>`<button role="tab" data-game-settings-tab="${key}" aria-selected="${!detection&&selected===key}" class="${!detection&&selected===key?'active':''}">${label}</button>`).join('')}<button role="tab" data-library-tab="match" aria-selected="${!!detection}" class="${detection?'active':''}">Game detection</button></div><div class="profile-shared-controls">${panel(g,detection)}</div></div>`;
  }
  function update(modules){
   const root=document.querySelector('#game-profile-editor');if(!root)return;
+  updateTabLabels(root);
   for(const note of root.querySelectorAll('[data-game-availability]')){
    const state=modules?.[note.dataset.gameAvailability];
    const unavailable=Boolean(state?.startsWith('Unavailable')||state?.startsWith('PlannedUnavailable'));
@@ -101,18 +140,61 @@ export function createGameProfileEditor({game,globalValues,preferences,shortcuts
    const disabled=!canEdit||(metric&&values.preset!=='Custom')||((preset||control.dataset.gameField==='branding')&&values.preset==='FPS only');
    if(control.disabled!==disabled)control.disabled=disabled;
   }
+  for(const reset of root.querySelectorAll('[data-inherit]'))reset.disabled=!canEdit;
   enhancePrecisionSelects(root);
   updatePrecisionSliders(root);
+ }
+ function inheritance(root){
+  const values=effective().values;
+  const inherited=inheritedValues();
+  function describe(reset){
+   const key=reset.dataset.inherit,value=inherited[key];
+   const unit={edgeSpacing:' px',scale:'%',opacity:'%',microphoneGain:' dB',initialDuration:' s'}[key]||'';
+   const display=typeof value==='boolean'?(value?'On':'Off'):Array.isArray(value)?value.join(', '):value;
+   const name=reset.dataset.setting;
+   reset.title='Use global '+name+(display==null?'':' · '+(display===''?'Unassigned':display+unit));
+   reset.setAttribute('aria-label','Reset '+name+' to global setting');
+  }
+  const keys=new Set(Object.keys(game().overrides));
+  if(keys.has('preset')&&(values.preset==='FPS only'||inheritedValues().preset==='FPS only'))keys.add('layout');
+  for(const node of root.querySelectorAll('[data-inherit]')){
+   describe(node);
+   node.hidden=!keys.has(node.dataset.inherit);
+   node.disabled=!editable();
+  }
+  for(const control of root.querySelectorAll('[data-game-field],[data-game-preference],[data-game-shortcut],[data-game-layout],[data-game-palette],[data-game-preset],#microphone-gain')){
+   const key=keyFor(control);
+   if(!key||root.querySelector('[data-inherit="'+key+'"]'))continue;
+   const row=control.closest('.field,.overlay-setting-row,.overlay-field-row,.microphone-controls');
+   const label=row?.querySelector('h3,label,.microphone-gain-label');
+   if(!label)continue;
+   addReset(label,key);
+  }
+  if(!root.querySelector('[data-inherit="metrics"]'))addReset(root.querySelector('.metrics-title'),'metrics');
+  function addReset(label,key){
+   if(!label)return;
+   const reset=document.createElement('button');
+   reset.type='button';reset.dataset.inherit=key;
+   reset.hidden=!keys.has(key);
+   reset.dataset.setting=label.textContent.trim().toLowerCase();
+   describe(reset);
+   reset.innerHTML='Reset <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 4v6h6M3 10a9 9 0 1 1 2 8"/></svg>';
+   reset.disabled=!editable();
+   label.after(reset);
+  }
  }
  function feedback(){
   changed();
   const root=document.querySelector('#game-profile-editor');if(!root)return;
+  inheritance(root);
   const values=effective().values,invalid=values.preset==='Custom'&&!values.metrics?.length;
   const validation=root.querySelector('#metric-validation');if(validation)validation.textContent=invalid?'Select at least one metric to save a Custom layout.':'';
   const save=document.querySelector('[data-action="save-game"]');if(save&&invalid)save.disabled=true;
+  updateTabLabels(root);
+ }
+ function updateTabLabels(root){
   for(const button of root.querySelectorAll('[data-game-settings-tab]')){
-   const marker=button.querySelector('.profile-dirty-dot'),pending=dirty(button.dataset.gameSettingsTab);
-   if(!pending)marker?.remove();else if(!marker)button.insertAdjacentHTML('beforeend',' <span class="profile-dirty-dot" aria-label="Unsaved changes">●</span>');
+   markTabChanges(button,dirty(button.dataset.gameSettingsTab));
   }
  }
  function redraw(){draw(effective());feedback();}
@@ -130,7 +212,29 @@ export function createGameProfileEditor({game,globalValues,preferences,shortcuts
  function discard(id){previousPanelPresets.delete(id);seededMetrics.delete(id);}
  document.addEventListener('click',event=>{
   const target=event.target.closest('button,input,select');if(!target?.closest('#game-profile-editor'))return;
-  if(target.dataset.gameSettingsTab){event.preventDefault();event.stopImmediatePropagation();tab=target.dataset.gameSettingsTab;refresh();return;}
+  if(target.dataset.inherit){
+   event.preventDefault();event.stopImmediatePropagation();
+   if(!editable())return;
+   const key=target.dataset.inherit,g=game(),values=effective().values;
+   delete g.overrides[key];
+   if(key==='layout'){
+    if(inheritedValues().preset==='FPS only')delete g.overrides.preset;
+    else if(values.preset==='FPS only'){
+     const previous=previousPanelPresets.get(g.id);
+     if(previous&&previous!=='FPS only')g.overrides.preset=previous;
+     else delete g.overrides.preset;
+    }
+   }
+   if(key==='preset'||key==='layout')previousPanelPresets.delete(g.id);
+   // A saved Custom preset has no temporary seed. Restore its saved
+   // selection too if the draft briefly had no metrics checked.
+   if(key==='preset'||(key==='layout'&&values.preset!==effective().values.preset))leaveCustomMetrics();
+   if(key==='metrics')seededMetrics.delete(g.id);
+   refresh();
+   document.querySelector('#game-profile-editor .profile-tabs .active')?.focus({preventScroll:true});
+   return;
+  }
+  if(target.dataset.gameSettingsTab){event.preventDefault();event.stopImmediatePropagation();if(target.classList.contains('active'))return;selected=target.dataset.gameSettingsTab;tab=selected==='metrics'?'overlay':selected;refresh();return;}
   const action=target.dataset.gameAction;
   const choice=['preset','layout','palette'].find(name=>target.hasAttribute(`data-game-${name}`));
   if(!action&&!choice)return;
@@ -182,5 +286,5 @@ export function createGameProfileEditor({game,globalValues,preferences,shortcuts
   const bindings=effective().shortcuts.filter(Boolean).map(value=>value.replaceAll(' ','').toLowerCase());
   if(new Set(bindings).size!==bindings.length)throw Error('Use a different shortcut for each action.');
  }
- return {markup,effective,editable,canReset,discard,saved:id=>seededMetrics.delete(id),tab:()=>tab,redraw,feedback,update,set,valid,validate};
+ return {markup,panel,selectedTab:()=>selected,effective,editable,canReset,discard,saved:id=>seededMetrics.delete(id),tab:()=>tab,redraw,feedback,update,set,valid,validate};
 }

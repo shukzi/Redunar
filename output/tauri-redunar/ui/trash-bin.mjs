@@ -1,8 +1,9 @@
+import {icon} from './icons.mjs';
 const escape = value => String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const size = bytes => `${(bytes/1000000).toFixed(1)} MB`;
 export function trashBinMarkup(items) {
- const rows=items.map(item=>`<div class="trash-bin-row"><div><strong>${escape(item.file_name)}</strong><small>${size(item.bytes)}</small></div><div class="trash-bin-actions"><button class="button" data-action="restore-trash-clip" data-file-name="${escape(item.file_name)}">Restore</button><button class="button" data-action="delete-trash-clip" data-file-name="${escape(item.file_name)}">Delete permanently</button></div></div>`).join('');
- return `${items.length?`<p>Trashed clips still use disk space. Permanent deletion cannot be undone.</p><div class="trashed-clip-list">${rows}</div>`:'<p>The trash bin is empty.</p>'}<div class="dialog-actions">${items.length?'<button class="button" data-action="clear-trash-bin">Clear bin</button>':''}<button class="button" type="button" data-close>Done</button></div>`;
+ const rows=items.map(item=>`<div class="trash-bin-row">${icon("video")}<div class="trash-file"><strong>${escape(item.file_name)}</strong><small>${size(item.bytes)}</small></div><div class="trash-bin-actions"><button class="button" aria-label="Restore ${escape(item.file_name)}" data-action="restore-trash-clip" data-file-name="${escape(item.file_name)}">Restore</button><button class="button trash-delete" aria-label="Delete ${escape(item.file_name)} permanently" title="Delete permanently" data-action="delete-trash-clip" data-file-name="${escape(item.file_name)}">${icon("trash")}</button></div></div>`).join('');
+ return `${items.length?`<p>Clips in the trash still use disk space.</p><div class="trashed-clip-list">${rows}</div>`:'<p>The trash bin is empty.</p>'}<div class="dialog-actions">${items.length?'<button class="button" data-action="clear-trash-bin">Clear bin</button>':''}<button class="button primary" type="button" data-close>Done</button></div>`;
 }
 export function trashDeletionMarkup(preview) {
  const total=preview.entries.reduce((sum,item)=>sum+item.bytes,0);

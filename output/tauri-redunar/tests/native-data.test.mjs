@@ -45,32 +45,23 @@ test('history presents the newest recorded sessions first',()=>{
  assert.deepEqual(records.map(record=>record.game),['Newer','Older']);
 });
 test('History renders a scrubber with FPS, temperatures, and hardware load',()=>{
- const source=readFileSync(new URL('../ui/app.js',import.meta.url),'utf8');
- const css=readFileSync(new URL('../ui/native.css',import.meta.url),'utf8');
- assert.match(source,/from '.\/history-timeline.mjs'/);
- assert.match(source,/data-history-cursor/);
+ const source=readFileSync(new URL('../ui/history-page.mjs',import.meta.url),'utf8');
+ const graph=readFileSync(new URL('../ui/history-page-graph.mjs',import.meta.url),'utf8');
+ assert.match(graph,/from '.\/history-timeline.mjs'/);
+ assert.match(source,/id="session-time" type="range"/);
  assert.ok(metricNames.includes('CPU temperature'));
  assert.ok(metricNames.includes('GPU temperature'));
- assert.match(source,/Calculated from saved frame times/);
- assert.match(css,/\.history-moment-grid/);
- assert.match(css,/\.history-cursor-line/);
+ assert.match(graph,/cpuTemperature.*cpuUtilization/);
+ assert.match(graph,/gpuTemperature.*gpuUtilization/);
+ assert.match(graph,/historyKeyboardTime/);
 });
-test('History timeline uses a stable primary trace and bounds the area to recorded samples',()=>{
- const source=readFileSync(new URL('../ui/app.js',import.meta.url),'utf8');
- const layout=readFileSync(new URL('../ui/app.css',import.meta.url),'utf8');
- const css=readFileSync(new URL('../ui/native.css',import.meta.url),'utf8');
- assert.match(source,/history-area-gradient/);
- assert.match(source,/function aggregateTimelinePoints\(/);
- assert.match(source,/Math\.sqrt\(points\.length\)\*2/);
- assert.match(source,/const middle=Math\.floor\(values\.length\/2\)/);
- assert.doesNotMatch(source,/history-trace-gradient/);
- assert.doesNotMatch(css,/history-glow/);
- assert.match(css,/\.timeline-area\{fill:url\(#history-area-gradient\)/);
- assert.match(layout,/\.history-workspace\{align-items:stretch;min-height:0\}/);
- assert.match(css,/\.history-catalog\{align-self:stretch;display:flex;height:100%;min-height:0;overflow:hidden;flex-direction:column;justify-content:flex-start\}/);
- assert.match(css,/\.history-catalog #session-list\{flex:0 0 auto;align-self:stretch;width:100%;height:min\(930px,calc\(100vh - 220px\)\);max-height:min\(930px,calc\(100vh - 220px\)\);min-height:0;overflow-y:auto;padding-right:14px;scrollbar-gutter:stable/);
- assert.match(css,/\.history-row\{height:94px;min-height:94px;box-sizing:border-box;padding:13px 16px;margin-bottom:7px;overflow:hidden\}/);
- assert.match(css,/@media\(max-width:980px\)\{\.history-catalog #session-list\{height:auto;max-height:none;overflow:visible\}/);
+test('History bounds the shaded area to each continuous segment and keeps the catalog scrollable',()=>{
+ const graph=readFileSync(new URL('../ui/history-page-graph.mjs',import.meta.url),'utf8');
+ const css=readFileSync(new URL('../ui/history-page.css',import.meta.url),'utf8');
+ assert.match(graph,/segment\.at\(-1\)\.x.*bottom.*first.*session-shade/);
+ assert.match(graph,/stroke="\$\{line.color\}"/);
+ assert.match(css,/\.hp-sessions\s*\{[^}]*scrollbar-gutter: stable/);
+ assert.match(css,/@container history \(max-width: 920px\)/);
 });
 test('Overview timeline shares the stable trace and baseline-anchored area treatment',()=>{
  const source=readFileSync(new URL('../ui/app.js',import.meta.url),'utf8');
@@ -185,7 +176,7 @@ test('global preview applies select changes and keeps FPS only on one row',()=>{
  assert.match(source,/if\(next==='Custom' && draft\.preset!=='Custom'\)draft\.metrics=effectiveMetrics\(/);
  assert.match(source,/input\.checked=shown\.has\(input\.dataset\.metric\);input\.disabled=!custom/);
  assert.match(source,/draft\.metrics=t\.checked\?\[\.\.\.new Set\(\[\.\.\.draft\.metrics,t\.dataset\.metric\]\)\]/);
- assert.match(source,/const emptyCustom=globalTab==='overlay'&&draft\.preset==='Custom'&&!draft\.metrics\.length/);
+ assert.match(source,/const emptyCustom=globalTab!=='shortcuts'&&draft\.preset==='Custom'&&!draft\.metrics\.length/);
  assert.match(source,/Select at least one metric to save a Custom layout/);
  assert.match(readFileSync(new URL('../ui/overlay-settings.mjs',import.meta.url),'utf8'),/Use Custom to choose individual metrics/);
  assert.match(css,/\.hud\[data-preset='FPS only'\] \.hud-fps-only\{display:flex;flex-direction:row/);

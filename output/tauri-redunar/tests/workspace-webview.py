@@ -68,115 +68,182 @@ with WebviewFixture(__file__) as harness:
         snap('overview-library-configured')
         js('bridge.idle=false');wait_for("!q('[data-action=end-session]').hidden")
         route('library');pump(300)
-        test('Library uses independent landscape and portrait artwork',"const banner=q('.game-cover-banner img'),poster=q('#choose-game img');check(banner?.naturalWidth===1200&&banner.naturalHeight===350,'wide banner received');check(poster?.naturalWidth===300&&poster.naturalHeight===450,'portrait retained in catalog');check(banner.src!==poster.src,'separate artwork caches');check(getComputedStyle(q('.game-cover-banner')).position==='absolute','banner is outside layout flow');const card=q('.game-cover').getBoundingClientRect();check(card.height<260,'image does not expand header');check(Math.abs(banner.getBoundingClientRect().width-card.width)<2,'banner spans header');")
+        js("click('#choose-game')")
+        wait_for("q('.game-cover-banner img')?.naturalWidth&&q('#library-list .selected img')?.naturalWidth")
+        test('Library uses independent landscape and portrait artwork',"const banner=q('.game-cover-banner img'),poster=q('#library-list .selected img');check(banner?.naturalWidth===1200&&banner.naturalHeight===350,'wide banner received');check(poster?.naturalWidth===300&&poster.naturalHeight===450,'portrait retained in catalog');check(banner.src!==poster.src,'separate artwork caches');check(getComputedStyle(q('.game-cover-banner')).position==='absolute','banner is outside layout flow');const card=q('.game-cover').getBoundingClientRect();check(card.height<260,'image does not expand header');check(Math.abs(banner.getBoundingClientRect().width-card.width)<2,'banner spans header');")
+        js("click('#choose-game')")
         test('Library inheritance uses the shared settings layout',"check(q('[data-action=reset-game]').disabled,'inheritance heading');check(!q('.profile-inheritance,.readiness-strip,.game-cover .pill'),'no duplicate status rows or launcher badge');check(!q('.game-setting-source'),'no row labels');check(q('.game-save-bar').hidden,'clean library has no action bar');check(!q('.detail-body .game-save-bar'),'bar outside settings panel');check(q('.overlay-settings-page'),'shared Global overlay controls');")
         # Geometry checks use the settled position; motion-webview covers entry.
         test('Library drafts use viewport actions and discard hides them',"setGameField('overlay','Off');const bar=q('.game-save-bar');bar.getAnimations().forEach(a=>a.finish());check(!bar.hidden,'dirty library bar visible');check(getComputedStyle(bar).position==='fixed','viewport bar');check(Math.abs(innerHeight-bar.getBoundingClientRect().bottom-16)<1,'bottom aligned');check(bar.getBoundingClientRect().left>=q('.sidebar').getBoundingClientRect().right,'sidebar stays usable');click('[data-action=discard-game]');check(q('.game-save-bar').hidden,'discard hides bar');")
         snap('library-banner')
         test('Dirty Library actions follow both sidebar widths without losing the draft',"setGameField('overlay','Off');window.draftBar=q('.game-save-bar');click('[data-sidebar-toggle]');")
         pump(300)
-        test('Collapsed sidebar expands the save bar to the workspace edge',"check(Math.abs(draftBar.getBoundingClientRect().left-q('.sidebar').getBoundingClientRect().right-20)<1,'bar follows collapsed sidebar');check(q('[data-game-field=overlay]').checked===false&&!draftBar.hidden,'draft retained');check(getComputedStyle(q('.sidebar-collapse-icon')).transform==='none','panel glyph stays fixed');check(getComputedStyle(q('.sidebar-chevron')).transform.startsWith('matrix(-1'),'expand chevron faces right');click('[data-sidebar-toggle]');")
+        test('Collapsed sidebar expands the save bar to the workspace edge',"check(Math.abs(draftBar.getBoundingClientRect().left-q('.workspace-heading').getBoundingClientRect().left)<1,'bar follows collapsed sidebar');check(q('[data-game-field=overlay]').checked===false&&!draftBar.hidden,'draft retained');check(getComputedStyle(q('.sidebar-collapse-icon')).transform==='none','panel glyph stays fixed');check(getComputedStyle(q('.sidebar-chevron')).transform.startsWith('matrix(-1'),'expand chevron faces right');click('[data-sidebar-toggle]');")
         pump(300)
-        test('Expanded sidebar restores the save bar alignment',"check(Math.abs(draftBar.getBoundingClientRect().left-q('.sidebar').getBoundingClientRect().right-20)<1,'bar follows expanded sidebar');click('[data-action=discard-game]');")
-        test('Library loads without a Steam panel or setup request', """
-            check(q('[data-library-tab=profile]').classList.contains('active'),'default game tab');
+        test('Expanded sidebar restores the save bar alignment',"check(Math.abs(draftBar.getBoundingClientRect().left-q('.workspace-heading').getBoundingClientRect().left)<1,'bar follows expanded sidebar');click('[data-action=discard-game]');")
+        wait_for("q('.game-cover-actions > [data-action=manage-steam]:not([hidden])')")
+        test('Library keeps launch settings separate from Steam setup', """
+            check(q('[data-game-settings-tab=overlay][aria-selected=true]'),'Overlay selected');
             check(!q('.steam-setup-card')&&!q('#dialog').open,'no setup panel or modal');
             window.setupCount=()=>bridge.calls.filter(c=>c.command==='steam_setup_status').length;
-            check(!setupCount(),'no automatic Steam check');
-            window.openLaunch=()=>{click('.game-more summary');click('[data-action=edit-launch]');};
+            window.openLaunch=()=>click('[data-action=edit-launch]');
+            window.openSteam=()=>click('.game-cover-actions > [data-action=manage-steam]:not([hidden])');
+            window.closeSteam=()=>click('#dialog [data-close]');
+            window.steamCommand='/usr/bin/redunar-steam-launch --app-id 42 -- %command%';
             openLaunch();
+            check(q('#edit-launch-form')&&!q('#steam-launch-options'),'launch fields only');
+            check(!setupCount(),'no automatic launch command request');
+            click('#edit-launch-form [data-close]');
+            openSteam();
         """)
-        wait_for("q('#edit-launch-form #steam-launch-options')")
-        test('Steam launch settings show a copyable command without launching the game',"check(q('#dialog').open&&q('#edit-launch-form .steam-setup-card'),'panel inside launch settings');check(!q('.steam-setup-status')&&!q('[data-action=check-steam-setup]'),'no routine status or retry');check(q('.steam-setup-card').textContent.includes('Paste this into the Launch Options for this game in Steam. Then press Play.'),'paste instruction');check(!q('.steam-setup-caption'),'redundant caption removed');check(q('#steam-launch-options').value==='/usr/bin/redunar-steam-launch --app-id 42 -- %command%','native option');check(q('#steam-launch-options').readOnly&&q('#steam-launch-options').getAttribute('aria-label')==='Steam Launch Options','accessible readonly option');check(q('[data-copy-steam-options] .copy-button-label').textContent==='Copy','short action');check(setupCount()===1&&!bridge.calls.some(c=>c.command==='launch_game'),'one check without launching');")
-        test('Missing Steam setup explains metrics in a collapsed banner', "check(q('[data-steam-missing]')&&!q('.steam-configured-details').open,'compact missing banner');check(q('.steam-configured-copy').textContent.includes('Add it to show in-game metrics.'),'metrics hint');window.missingHeight=q('.steam-setup-card').offsetHeight;")
-        js("qa('#toast .toast-dismiss').forEach(button=>button.click())");snap('steam-play-setup')
-        js("click('.steam-configured-details summary')");pump(300)
-        test('Steam option copy preserves the exact native value',"Object.defineProperty(navigator,'clipboard',{value:{writeText:async value=>{bridge.copied=value}},configurable:true});click('[data-copy-steam-options]');")
-        pump()
-        test('Steam copy completed',"check(bridge.copied===q('#steam-launch-options').value,'literal copy');check(q('[data-copy-steam-options] .copy-button-label').textContent==='Copy','action label stays stable');check(q('[data-copy-steam-options] .copy-button-status').textContent==='Copied','copy announcement');check(q('[data-copy-steam-options] [data-lucide=check]'),'success icon');check(!q('[data-copy-steam-options]').disabled,'copy available again');click('#edit-launch-form [data-close]');click('[data-library-tab=match]');")
-        pump()
+        wait_for("q('#dialog[open] [data-steam-manual]:enabled')")
+        test('Active sessions allow manual setup without restarting Steam', """
+            check(q('#dialog-title').textContent.includes('Test game'),'selected game');
+            check(!q('#manage-steam [type=submit]'),'no automatic restart');
+            check(q('#dialog-body').textContent.includes('End the current session'),'session lock explained');
+            check(setupCount()===1&&!bridge.calls.some(c=>c.command==='launch_game'),'one check without launching');
+            Object.defineProperty(navigator,'clipboard',{value:{writeText:async value=>{bridge.copied=value}},configurable:true});
+        """)
+        snap('steam-play-setup')
+        js("click('[data-steam-manual]')")
+        wait_for("q('[data-steam-copy-status]')?.textContent.includes('copied')")
+        test('Manual copy preserves the exact native value and warns about existing options', """
+            const field=q('#steam-launch-options');
+            check(q('[data-copy-command] [data-lucide=check]')&&q('[data-steam-copy-status]').offsetHeight<=1,'inline copy confirmation');
+            bridge.copied=null;click('[data-copy-command]');
+            check(field.value===steamCommand&&bridge.copied===steamCommand,'literal command copied');
+            check(field.readOnly&&field.getAttribute('aria-label'),'accessible readonly option');
+            check(q('#dialog-body').textContent.includes('only if Launch Options is empty'),'safe paste instruction');
+            closeSteam();click('[data-library-tab=match]');
+        """)
         test('Game detection does not request or display Steam setup', """
+            check(q('.game-detection code').textContent==='42','Steam app ID');
             check(!q('#dialog').open&&!q('#workspace .steam-setup-card'),'no panel on Game detection');
             check(setupCount()===1,'switching tabs did not recheck');
             pickGame('2');openLaunch();
         """)
-        pump()
         test('Direct games omit Steam setup', """
-            check(q('#dialog').open&&q('#edit-launch-form')&&!q('.steam-setup-card'),'direct launch form only');
+            check(q('#dialog').open&&q('#edit-launch-form'),'direct launch form');
+            check(!q('.game-cover-actions [data-action=manage-steam],.steam-setup-card'),'no Steam controls');
             check(setupCount()===1,'no direct game check');
-            click('#edit-launch-form [data-close]');pickGame('1');click('[data-library-tab=profile]');
+            click('#edit-launch-form [data-close]');pickGame('1');click('[data-game-settings-tab=overlay]');
         """)
+        wait_for("q('.game-cover-actions > [data-action=manage-steam]:not([hidden])')")
+        js("setGameField('overlay','Off');openSteam()")
+        wait_for("q('#dialog[open] [data-steam-manual]:enabled')")
+        js("click('[data-steam-manual]');window.steamField=q('#steam-launch-options');steamField.focus();steamField.setSelectionRange(10,20);window.dispatchEvent(new Event('focus'))")
         pump()
-        js("setGameField('overlay','Off');openLaunch();")
-        wait_for("q('#edit-launch-form #steam-launch-options')")
-        js("click('.steam-configured-details summary')");pump(300)
-        js("window.steamField=q('#steam-launch-options');steamField.focus();steamField.setSelectionRange(10,20);window.dispatchEvent(new Event('focus'))");pump()
-        test('Unchanged setup focus refresh preserves selection and profile drafts',"check(q('#steam-launch-options')===steamField&&document.activeElement===steamField,'same focused field');check(steamField.selectionStart===10&&steamField.selectionEnd===20,'selection preserved');check(q('[data-game-field=overlay]').checked===false&&!q('.game-save-bar').hidden,'draft preserved');")
-        js("bridge.steamSetup={available:true,configured:true,app_id:42,configuration_state:'configured',status:'Configured',launch_options:'/usr/bin/redunar-steam-launch --app-id 42 -- %command%'};window.dispatchEvent(new Event('focus'))");pump()
-        test('Configured Steam games retain their copyable option and unrelated drafts',"check(q('[data-steam-configured]'),'verified setup');check(q('.steam-setup-card').offsetHeight===missingHeight,'same height for either Steam result');check(q('.steam-setup-card').textContent.includes('Start this game in Steam or Redunar.'),'launch instruction');check(q('.steam-configured-details')&&!q('.steam-configured-details').open&&!q('[data-action=check-steam-setup]'),'compact configured status');q('.steam-configured-details').open=true;check(q('#steam-launch-options'),'configured option retained');check(q('[data-game-field=overlay]').checked===false&&!q('.game-save-bar').hidden,'draft preserved after changed evidence');")
+        test('Focus refresh preserves launch option selection and profile drafts', """
+            check(q('#steam-launch-options')===steamField&&document.activeElement===steamField,'same focused field');
+            check(steamField.selectionStart===10&&steamField.selectionEnd===20,'selection preserved');
+            check(!q('[data-game-field=overlay]').checked&&!q('.game-save-bar').hidden,'draft retained');
+            closeSteam();
+            window.setSteamState=(saved,error=null)=>{
+                bridge.steamState={running:true,pending:[],saved,error};
+                window.dispatchEvent(new Event('focus'));
+            };
+            setSteamState([[42,true]]);
+        """)
+        wait_for("q('.game-more [data-action=manage-steam]:not([hidden])')")
+        test('Configured games offer removal under More without losing drafts', """
+            check(q('.game-title small').textContent==='Steam integration configured','configured status');
+            check(!q('[data-game-field=overlay]').checked&&!q('.game-save-bar').hidden,'unrelated draft retained');
+            click('.game-more summary');click('.game-more [data-action=manage-steam]');
+        """)
+        wait_for("q('#dialog[open] [data-steam-manual]:enabled')")
+        test('Manual removal identifies the exact option to clear', """
+            check(q('#manage-steam').dataset.operation==='remove','removal action');
+            click('[data-steam-manual]');
+            check(q('#steam-launch-options').value===steamCommand,'command for comparison');
+            check(q('#dialog-body').textContent.includes('entire field matches'),'protect custom options');
+        """)
         snap('steam-play-configured')
-        js("bridge.steamSetup.configuration_state='steam-running';bridge.steamSetup.configured=false;bridge.steamSetup.status='Needs attention: Steam is running, so its in-memory Launch Options may differ from the saved file';window.dispatchEvent(new Event('focus'))");pump()
-        test('Running Steam keeps compact setup without claiming setup success',"const text=q('.steam-setup-card').textContent;check(q('[data-steam-running]')&&q('.steam-setup-card').offsetHeight===missingHeight,'same compact Steam banner');check(!q('.steam-setup-status')&&!q('[data-action=check-steam-setup]'),'no routine status or retry');check(text.includes('Only paste this command if the field is empty.'),'clear next step');check(!text.includes('Needs attention')&&!text.includes('in-memory')&&!text.includes('before it is saved')&&!text.includes('configured'),'no technical warning or false confirmation');check(q('#steam-launch-options'),'actionable value retained');")
+        js("closeSteam();setSteamState([[42,null]])")
+        wait_for("q('.game-cover-actions > [data-action=manage-steam]')?.textContent==='Review Steam options'")
+        js("openSteam()")
+        wait_for("q('#dialog[open] [data-steam-manual]:enabled')")
+        test('Custom Steam options stay available for manual review only', """
+            check(q('#dialog-body').textContent.includes('Keep your existing launch options'),'custom warning');
+            check(!q('#manage-steam [type=submit]'),'no automatic replacement');
+            check(!q('.game-title small').textContent.includes('configured'),'no success claim');
+        """)
         snap('steam-play-running')
-        js("bridge.steamSetup.configuration_state='needs-attention';bridge.steamSetup.status='Steam user accounts do not agree on this game’s Launch Options';window.dispatchEvent(new Event('focus'))");pump()
-        test('Other ambiguous Steam reasons remain visible and retryable',"check(q('.steam-setup-status').textContent==='Steam setup needs attention','other ambiguity');check(q('.steam-setup-card').textContent.includes('Steam user accounts do not agree'),'other explanation retained');check(!q('[data-action=check-steam-setup]').disabled,'ambiguity retry available');")
-        js("bridge.steamSetup.available=false;bridge.steamSetup.status='Wrapper missing';click('[data-action=check-steam-setup]')");pump()
-        test('Unavailable Steam setup has no unusable copy action',"check(q('.steam-setup-card').textContent.includes('Wrapper missing'),'unavailable reason');check(!q('[data-copy-steam-options]'),'no copy');check(!q('[data-action=check-steam-setup]').disabled,'unavailable retry available');")
-        js("bridge.failSteamSetup=true;click('[data-action=check-steam-setup]')");pump()
-        test('Steam setup errors retain a retry action',"check(q('.steam-setup-card').textContent.includes('Fixture Steam setup unavailable'),'check error');check(!q('[data-action=check-steam-setup]').disabled,'retry available');")
-        js("bridge.failSteamSetup=false;delete bridge.steamSetup;click('[data-action=check-steam-setup]')");pump()
+        js("closeSteam();setSteamState([], 'Steam user accounts do not agree on this game’s Launch Options');openSteam()")
+        wait_for("q('#dialog[open] [data-steam-manual]:enabled')")
+        test('Ambiguous Steam state explains why automatic setup is unavailable', """
+            check(q('#dialog-body [role=alert]').textContent.includes('Steam user accounts do not agree'),'reason visible');
+            check(!q('#manage-steam [type=submit]'),'manual review only');
+            closeSteam();setSteamState([[42,false]]);
+            bridge.steamSetup={available:false,app_id:42,status:'Wrapper missing'};
+            openSteam();
+        """)
+        wait_for("q('#dialog[open] [data-steam-unavailable]:not([hidden])')")
+        test('Unavailable Steam setup blocks unusable actions', """
+            check(q('[data-steam-unavailable]').textContent.includes('Wrapper missing'),'unavailable reason');
+            check(q('[data-steam-manual]').disabled,'copy disabled');
+            closeSteam();bridge.failSteamSetup=true;openSteam();
+        """)
+        wait_for("q('#dialog[open] [data-steam-unavailable]')?.textContent.includes('Fixture Steam setup unavailable')")
+        test('Reopening Steam setup retries a failed check', """
+            check(q('[data-steam-manual]').disabled,'failed command cannot be copied');
+            closeSteam();bridge.failSteamSetup=false;delete bridge.steamSetup;openSteam();
+        """)
+        wait_for("q('#dialog[open] [data-steam-manual]:enabled')")
         window.resize(640,950);pump()
-        js("click('.steam-configured-details summary')");pump(300)
-        test('Steam launch option fits a compact workspace after retry recovery',"const card=q('.steam-setup-card').getBoundingClientRect(),field=q('#steam-launch-options').getBoundingClientRect(),copy=q('[data-copy-steam-options]').getBoundingClientRect();check(field.left>=card.left&&field.right<=card.right,'field fits');check(copy.left>=card.left&&copy.right<=card.right,'copy fits');check(document.documentElement.scrollWidth<=innerWidth&&q('#dialog').scrollWidth<=q('#dialog').clientWidth,'no horizontal overflow');check(!q('.steam-setup-status')&&!q('[data-action=check-steam-setup]'),'retry disappears after success');q('#steam-launch-options').focus();check(document.activeElement===q('#steam-launch-options'),'keyboard selection available');")
-        js("qa('#toast .toast-dismiss').forEach(button=>button.click());q('.steam-setup-card').scrollIntoView({block:'start'})");pump();snap('steam-play-compact')
-        test('Closing launch settings leaves the unsaved profile intact', """
+        test('Steam launch option fits a compact workspace after retry recovery', """
+            const dialog=q('#dialog').getBoundingClientRect(),copy=q('[data-steam-manual]').getBoundingClientRect();
+            check(dialog.left>=0&&dialog.right<=innerWidth&&copy.left>=dialog.left&&copy.right<=dialog.right,'copy fits');
+            click('[data-steam-manual]');
+            const field=q('#steam-launch-options').getBoundingClientRect(),card=q('#dialog').getBoundingClientRect();
+            check(field.width>0&&field.left>=card.left&&field.right<=card.right,'command fits');
+        """)
+        pump();snap('steam-play-compact')
+        test('Closing Steam setup leaves the unsaved profile intact', """
             const requests=setupCount();
-            click('#edit-launch-form [data-close]');window.dispatchEvent(new Event('focus'));
-            check(setupCount()===requests,'no focus check after closing');
+            closeSteam();window.dispatchEvent(new Event('focus'));
+            check(setupCount()===requests,'no command request after closing');
             check(!q('[data-game-field=overlay]').checked&&!q('.game-save-bar').hidden,'draft still editable');
             click('[data-action=discard-game]');
         """)
         window.resize(1440,1000);pump()
         js("click('[data-action=scan-games]')");pump()
-        test('Discovery empty state and dialog initial focus',"check(q('#dialog-title').textContent==='Add games to library','installed title');check(q('#dialog').textContent.includes('No installed games were found.'),'installed empty message');check(q('#discovery-form [type=submit]').disabled,'empty import disabled');check(!bridge.calls.some(c=>c.command==='running_game_candidates'),'no process discovery request');check(document.activeElement===q('#dialog-title'),'focus starts at title');check(!q('#dialog [data-close]').matches(':focus-visible'),'close not highlighted');click('#dialog [data-close]');")
+        test('Discovery empty state and dialog initial focus',"check(q('#dialog-title').textContent==='No games found','installed title');check(q('#dialog [data-action=add-game]'),'manual fallback');check(!q('#discovery-form'),'no empty submission');check(!bridge.calls.some(c=>c.command==='running_game_candidates'),'no process discovery request');check(document.activeElement===q('#dialog-title'),'focus starts at title');check(!q('#dialog [data-close]').matches(':focus-visible'),'close not highlighted');click('#dialog [data-close]');")
         js("bridge.discovered=[{candidate_id:'steam:42',name:'Already saved game',source:'Steam',source_id:42,install_directory:'/fixture/steam/existing',launch_executable:'/usr/bin/steam',importable:true},{candidate_id:'steam:730',name:'Installed game',source:'Steam',source_id:730,install_directory:'/fixture/steam/new',launch_executable:'/usr/bin/steam',importable:true},{candidate_id:'desktop:fixture',name:'Unavailable launcher',source:'Desktop entry',install_directory:'/fixture/missing',importable:false}];click('[data-action=scan-games]')");pump()
-        test('Installed discovery distinguishes Steam apps sharing a launcher and retains import validation',"const boxes=[...document.querySelectorAll('#discovery-form input[name=candidateId]')];check(boxes.length===3,'installed candidates only');check(boxes[0].disabled&&!boxes[0].checked,'existing game excluded');check(!boxes[1].disabled&&boxes[1].checked,'new installed game selected');check(boxes[2].disabled,'unverified launch excluded');check(!q('#dialog').textContent.includes('Running entries'),'no process section');check(!q('#dialog [name=pid]'),'no PID imports');")
+        test('One new game gets a direct confirmation',"""
+            check(q('#dialog-title').textContent==='Add Installed game to your library?','eligible game');
+            check(!q('#discovery-form input')&&!q('#dialog [data-when]'),'no other candidates or timing');
+            check(q('#discovery-form [type=submit]').textContent==='Add game','single import');
+        """)
         snap('installed-game-discovery')
-        test('A single eligible game needs no bulk control and empty selection disables import', """
+        js("click('#dialog [data-close]');bridge.discovered.push({...bridge.discovered[1],candidate_id:'steam:731',source_id:731});click('[data-action=scan-games]')")
+        wait_for("q('#discovery-form [data-all]')")
+        test('Multiple games support clearing and reselecting eligible entries', """
             const all=q('#discovery-form [data-all]'),submit=q('#discovery-form [type=submit]');
             const eligible=q('[value="steam:730"]');
-            check(!all.getClientRects().length&&eligible.checked,'only the eligible row is needed');
-            eligible.closest('label').click();
+            check(all.checked&&eligible.checked&&qa('[name=candidateId]').length===2,'new games selected');
+            all.click();
             check(!eligible.checked&&!all.checked&&submit.disabled,'empty selection disables import');
-            submit.click();
-            check(!bridge.calls.some(c=>c.command==='import_discovered_games'),'empty selection not submitted');
-            eligible.click();
-            check(eligible.checked&&!submit.disabled&&!q('#discovery-form input[name=candidateId]:disabled:checked'),'only eligible games selected');
-            eligible.click();
-            check(!eligible.checked&&submit.disabled,'deselecting the game disables import');
             q('#discovery-form').dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));
             const error=q('#dialog-error');
             check(!error.hidden&&error.textContent.includes('Select at least one game'),'submit handler also rejects empty selection');
             check(document.activeElement===error&&!bridge.calls.some(c=>c.command==='import_discovered_games'),'validation stays local and receives focus');
             click('#dialog [data-close]');click('[data-action=scan-games]');
         """)
-        wait_for("q('#dialog').open&&q('#discovery-form [data-when=skip]')")
-        test('Reopening discovery restores selection and defaults to adding games only', """
+        wait_for("q('#dialog').open&&q('#discovery-form [data-all]')")
+        test('Reopening discovery restores selection and only offers import', """
             check(q('#dialog-error').hidden&&!q('#dialog-error').textContent,'no stale error');
             check(q('[value="steam:730"]').checked,'eligible game selected again');
-            check(!q('[data-when=closed]')&&q('[data-when=skip]').getAttribute('aria-pressed')==='true','no setup by default');
-            click('[data-when=restart]');
-            click('[data-when=skip]');
-            check(q('[data-when=skip]').getAttribute('aria-pressed')==='true','import without setup');
+            click('[value="steam:731"]');
+            check(!q('[data-when]'),'no Steam timing');
         """)
         js("bridge.failImport=true;click('#discovery-form [type=submit]')");pump(400)
-        test('Failed import exposes the backend error inside the open dialog and retains selection',"check(q('#dialog').open,'dialog remains open');const error=q('#dialog-error');check(error&&!error.hidden&&error.textContent.includes('Another Redunar app owns'),'visible owner error');check(q('#dialog').contains(error)&&error.getAttribute('role')==='alert','error inside modal and announced');check(document.activeElement===error,'error receives focus');check(q('[value=\"steam:730\"]').checked,'selection retained');check(!q('#discovery-form [type=submit]').disabled,'retry available');check(q('[data-when=skip]').getAttribute('aria-pressed')==='true','skip retained for retry');")
+        test('Failed import exposes the backend error inside the open dialog and retains selection',"check(q('#dialog').open,'dialog remains open');const error=q('#dialog-error');check(error&&!error.hidden&&error.textContent.includes('Another Redunar app owns'),'visible owner error');check(q('#dialog').contains(error)&&error.getAttribute('role')==='alert','error inside modal and announced');check(document.activeElement===error,'error receives focus');check(q('[value=\"steam:730\"]').checked,'selection retained');check(!q('#discovery-form [type=submit]').disabled,'retry available');check(!q('[data-when]'),'no Steam changes on retry');")
         snap('installed-game-import-error')
         js("bridge.failImport=false;click('#discovery-form [type=submit]')")
         test('Import exposes pending state and suppresses repeat submission',"check(q('#discovery-form [type=submit]').disabled,'pending submit disabled');check(q('#discovery-form [type=submit]').textContent==='Adding…','pending label');check(q('#dialog-error').hidden,'old error cleared');q('#discovery-form').dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));check(bridge.calls.filter(c=>c.command==='import_discovered_games').length===2,'no duplicate request');")
         pump(400)
         test('Installed import submits only selected installed entries',"const imports=bridge.calls.filter(c=>c.command==='import_discovered_games');check(imports.length===2&&imports.every(c=>JSON.stringify(c.args.candidateIds)===JSON.stringify(['steam:730']))&&JSON.stringify(imports[1].args.candidateIds)==='[\"steam:730\"]','installed identity submitted');check(!bridge.calls.some(c=>c.command==='import_running_games'||c.command==='running_game_candidates'),'no process commands');check(!q('#dialog').open,'import closes dialog');check(!bridge.calls.some(c=>c.command==='change_steam_integration'),'skip did not request Steam changes');check(qa('#toast .toast-message').some(message=>message.textContent==='1 game added to Library.'),'import feedback');pickGame('1');")
-        test('Catalog detail and launch locking',"check(q('[data-action=launch-game]').disabled,'active session launch gate');check(q('#choose-game').textContent.includes('Test game'),'catalog');click('.game-more summary');click('[data-action=edit-launch]');check(q('[name=arguments]').value==='--one\\n--two','arguments displayed on separate lines');const a=q('.picker-field input').getBoundingClientRect(),b=q('.picker-field button').getBoundingClientRect();check(Math.abs(a.top-b.top)<1&&Math.abs(a.height-b.height)<1,'file picker alignment');")
+        test('Catalog detail and launch locking',"check(q('[data-action=launch-game]').disabled,'active session launch gate');check(q('.game-title h2').textContent.includes('Test game'),'catalog');openLaunch();check(q('[name=arguments]').value==='--one\\n--two','arguments displayed on separate lines');const a=q('.picker-field input').getBoundingClientRect(),b=q('.picker-field button').getBoundingClientRect();check(Math.abs(a.top-b.top)<1&&Math.abs(a.height-b.height)<1,'file picker alignment');")
         snap('launch-dialog')
         js("click('#dialog [type=submit]')");pump()
         test('Launch arguments round-trip',"check(bridge.launchArgs.length===2&&bridge.launchArgs[1]==='--two','separate args preserved');const update=bridge.calls.findLast(c=>c.command==='update_game_launch');check(update.args.expectedRevision==='launch-1','launch revision submitted')")
@@ -184,7 +251,7 @@ with WebviewFixture(__file__) as harness:
         test('Per-game saved reply refreshes the catalog',"check(q('[data-game-field=overlay]').checked===false,'saved off retained');check(q('#toast').textContent.includes('Current game overlay set to hide'),'live feedback');resetGame();click('[data-action=save-game]');",350)
         test('Reset to global restores visibility inheritance',"check(q('[data-action=reset-game]').disabled,'inheritance restored');")
         test('Library has no retired replay override',"check(!q('[data-game-field=replay]'),'automatic replay has no off selector');setGameField('overlay','Off');pickGame('2');setGameField('overlay','On');click('[data-action=save-game]');",350)
-        test('Saving another game preserves the first pending draft',"pickGame('1');check(q('[data-game-field=overlay]').checked===false,'first draft retained');check(!q('.game-save-bar').hidden,'still unsaved');click('.game-more summary');click('[data-action=edit-launch]');click('#dialog [type=submit]');",350)
+        test('Saving another game preserves the first pending draft',"pickGame('1');check(q('[data-game-field=overlay]').checked===false,'first draft retained');check(!q('.game-save-bar').hidden,'still unsaved');openLaunch();click('#dialog [type=submit]');",350)
         test('Saving launch details preserves pending profile settings',"check(q('[data-game-field=overlay]').checked===false,'launch refresh keeps draft');check(!q('.game-save-bar').hidden,'launch save does not commit profile');click('[data-action=discard-game]');check(q('[data-action=reset-game]').disabled,'discard uses saved baseline');")
         test('Game switches remain keyboard focusable and preserve discard',"q('[data-game-field=overlay]').focus();check(document.activeElement===q('[data-game-field=overlay]'),'switch focus');setGameField('overlay','Off');check(q('[data-game-field=overlay]').checked===false,'selected override');check(!q('[data-action=save-game]').disabled,'dirty save');click('[data-action=discard-game]');check(q('[data-action=reset-game]').disabled,'discard restored inheritance');")
         test('Selecting a search result returns focus and clears the next search', "click('#choose-game');const search=q('#game-search');search.value='Second local';search.dispatchEvent(new Event('input',{bubbles:true}));check(qa('[data-pick-game]').length===1,'filtered games');pickGame('2');check(q('#game-picker').hidden&&document.activeElement===q('#choose-game')&&q('#choose-game').dataset.gameId==='2','selected game');click('#choose-game');check(!q('#game-search').value,'fresh search');click('#choose-game');")
@@ -192,9 +259,12 @@ with WebviewFixture(__file__) as harness:
         test('Missing banner keeps neutral header without poster fallback',"check(!q('.game-cover-banner img'),'no portrait substituted for missing banner');check(q('.game-cover').getBoundingClientRect().height<260,'missing art keeps header compact');")
         snap('library')
         js("pickGame('1');bridge.idle=true;window.dispatchEvent(new Event('focus'));");pump(2800)
-        test('Installed game is launchable when no session owns the runtime',"check(!q('[data-action=launch-game]').disabled,'installed launch enabled');check(q('#game-installation-note').hidden,'no installed warning');setGameField('overlay','Off');window.retainedBanner=q('.game-cover-banner img');window.retainedPoster=q('#choose-game img');window.retainedDraft=q('[data-game-field=overlay]');bridge.installation={'1':'not_installed','2':'installed'};window.dispatchEvent(new Event('focus'));")
+        js("click('#choose-game')")
+        wait_for("q('#library-list .selected img')?.naturalWidth&&q('.game-cover-banner img')?.naturalWidth")
+        js("click('#choose-game')")
+        test('Installed game is launchable when no session owns the runtime',"check(!q('[data-action=launch-game]').disabled,'installed launch enabled');check(q('#game-installation-note').hidden,'no installed warning');setGameField('overlay','Off');window.retainedBanner=q('.game-cover-banner img');window.retainedPoster=q('#library-list .selected img');window.retainedDraft=q('[data-game-field=overlay]');bridge.installation={'1':'not_installed','2':'installed'};window.dispatchEvent(new Event('focus'));")
         pump(1600)
-        test('Uninstall changes only launch availability and preserves draft and artwork',"const launch=q('[data-action=launch-game]'),note=q('#game-installation-note');check(launch.disabled,'launch stays disabled through runtime updates');check(note.textContent==='Not installed'&&!note.hidden,'not installed label');check(launch.getAttribute('aria-describedby')===note.id,'accessible explanation');check(note.getBoundingClientRect().top>launch.getBoundingClientRect().bottom,'note below launch');check(q('.game-cover-banner img')===retainedBanner&&q('#choose-game img')===retainedPoster,'artwork nodes retained');check(q('[data-game-field=overlay]')===retainedDraft&&retainedDraft.checked===false,'draft retained');check(!q('[data-action=save-game]').disabled,'profile remains editable');check(getComputedStyle(q('.game-detail')).opacity==='1','entry is not dimmed');")
+        test('Uninstall changes only launch availability and preserves draft and artwork',"const launch=q('[data-action=launch-game]'),note=q('#game-installation-note');check(launch.disabled,'launch stays disabled through runtime updates');check(note.textContent==='Not installed'&&!note.hidden,'not installed label');check(launch.getAttribute('aria-describedby')===note.id,'accessible explanation');check(note.getBoundingClientRect().top>launch.getBoundingClientRect().bottom,'note below launch');check(q('.game-cover-banner img')===retainedBanner&&q('#library-list .selected img')===retainedPoster,'artwork nodes retained');check(q('[data-game-field=overlay]')===retainedDraft&&retainedDraft.checked===false,'draft retained');check(!q('[data-action=save-game]').disabled,'profile remains editable');check(getComputedStyle(q('.game-detail')).opacity==='1','entry is not dimmed');")
         snap('library-not-installed')
         js("bridge.installationFailure=true;window.dispatchEvent(new Event('focus'))");pump(300)
         test('Unreadable installation evidence is not mislabeled as uninstalled',"check(q('[data-action=launch-game]').disabled,'unknown launch blocked');check(q('#game-installation-note').textContent==='Installation status unavailable','accurate unknown label');bridge.installationFailure=false;bridge.installation={'1':'installed','2':'installed'};window.dispatchEvent(new Event('focus'));")
@@ -228,7 +298,7 @@ with WebviewFixture(__file__) as harness:
             check(q('[data-global=edgeSpacing]').value==='12'&&q('.settings-save-bar').hidden,'discard restores saved spacing');
         """)
         snap('global-overlay')
-        test('Layout and palette change structure and color without changing selected metrics',"const metrics=[...document.querySelectorAll('[data-metric]:checked')].map(input=>input.dataset.metric).join('|');click('[data-layout=Ribbon]');click('[data-palette=Glacier]');const hud=q('#hud'),brand=q('.hud-layout-brand'),brandText=q('.hud-layout-brand span'),hudBounds=hud.getBoundingClientRect(),textBounds=brandText.getBoundingClientRect();check(hud.dataset.layout==='Ribbon','ribbon preview');check(getComputedStyle(hud).width==='628px','ribbon fits six visible metrics');check(getComputedStyle(brand).flexDirection==='row','generic HUD rule does not top-align brand');check(Math.abs((textBounds.top+textBounds.bottom-hudBounds.top-hudBounds.bottom)/2)<1,'brand text vertically centered');check(hud.style.getPropertyValue('--hud-accent')===window.fixturePalettes.Glacier[0],'glacier accent');check([...document.querySelectorAll('[data-metric]:checked')].map(input=>input.dataset.metric).join('|')===metrics,'metrics unchanged');check(q('.layout-grid [data-layout=Ribbon]').getAttribute('aria-pressed')==='true','layout card selected');check(q('[data-palette=Glacier]').getAttribute('aria-pressed')==='true','palette swatch selected');")
+        test('Layout and palette change structure and color without changing selected metrics',"click('[data-global-tab=metrics]');const metrics=qa('[data-metric]:checked').map(input=>input.dataset.metric).join('|');check(metrics,'Compact selects metrics');click('[data-global-tab=overlay]');click('[data-layout=Ribbon]');click('[data-palette=Glacier]');const hud=q('#hud'),brand=q('.hud-layout-brand'),brandText=q('.hud-layout-brand span'),hudBounds=hud.getBoundingClientRect(),textBounds=brandText.getBoundingClientRect();check(hud.dataset.layout==='Ribbon','ribbon preview');check(getComputedStyle(hud).width==='628px','ribbon fits six visible metrics');check(getComputedStyle(brand).flexDirection==='row','generic HUD rule does not top-align brand');check(Math.abs((textBounds.top+textBounds.bottom-hudBounds.top-hudBounds.bottom)/2)<1,'brand text vertically centered');check(hud.style.getPropertyValue('--hud-accent')===window.fixturePalettes.Glacier[0],'glacier accent');check(q('.layout-grid [data-layout=Ribbon]').getAttribute('aria-pressed')==='true','layout card selected');check(q('[data-palette=Glacier]').getAttribute('aria-pressed')==='true','palette swatch selected');click('[data-global-tab=metrics]');check(qa('[data-metric]:checked').map(input=>input.dataset.metric).join('|')===metrics,'metrics unchanged');click('[data-global-tab=overlay]');")
         test('Every overlay palette controls both preview borders',"const expected=Object.fromEntries(Object.entries(window.fixturePalettes).map(([name,colors])=>[name,[colors[0],colors[4]].map(hex=>'rgb('+[1,3,5].map(offset=>parseInt(hex.slice(offset,offset+2),16)).join(', ')+')')]));const hud=q('#hud');for(const [name,[accent,border]] of Object.entries(expected)){click('[data-palette='+name+']');const style=getComputedStyle(hud);check(style.borderLeftColor===accent,name+' accent border');check(style.borderTopColor===border,name+' panel border');}click('[data-palette=Glacier]');")
         snap('global-overlay-ribbon-glacier')
         test('Telemetry and Rose produce the dense preview',"click('[data-layout=Telemetry]');click('[data-palette=Rose]');check(q('#hud').dataset.layout==='Telemetry','telemetry preview');check(q('.hud-telemetry-row'),'dense metric row');check(q('#hud').style.getPropertyValue('--hud-accent')==='#ff82ad','rose accent');")
@@ -243,7 +313,7 @@ with WebviewFixture(__file__) as harness:
         test('Conflict feedback and retry state',"check(q('#toast').textContent.includes('changed elsewhere'),'conflict surfaced');check(!q('[data-action=save-global]').disabled,'draft preserved');bridge.conflict=false;click('[data-action=merge-defaults]');")
         pump()
         test('Reload defaults keeps the draft until discard',"check(q('[data-global=overlay]').checked&&!q('[data-action=merge-defaults]'),'draft rebased');click('[data-action=discard-global]');check(!q('[data-global=overlay]').checked,'discard uses saved false');check(q('.settings-save-bar').hidden,'discard hides bar');")
-        test('Preset and range update native preview',"click('[data-preset=Custom]');check(!q('[data-metric=FPS]').disabled,'custom metrics enabled');const range=q('[data-global=scale]');range.value='150';range.dispatchEvent(new Event('input',{bubbles:true}));check(q('#hud').style.getPropertyValue('--hud-scale')==='1.5','native geometry scale');check(range.style.getPropertyValue('--range-fill')!=='','precision fill');")
+        test('Preset and range update native preview',"click('[data-global-tab=metrics]');click('[data-preset=Custom]');check(!q('[data-metric=FPS]').disabled,'custom metrics enabled');click('[data-global-tab=overlay]');const range=q('[data-global=scale]');range.value='150';range.dispatchEvent(new Event('input',{bubbles:true}));check(q('#hud').style.getPropertyValue('--hud-scale')==='1.5','native geometry scale');check(range.style.getPropertyValue('--range-fill')!=='','precision fill');")
         js("click('[data-global-tab=replay]')");pump()
         test('Draft survives global tab switch with the current recording modes',"check(!q('[data-action=save-global]').disabled,'draft retained across tabs');check([...q('[data-global=fps]').options].map(option=>option.value).join(',')==='60,240','60 and Variable modes');check(!q('.global-grid'),'removed replay card leaves no empty grid column');const a=q('.replay-pref-actions').getBoundingClientRect(),above=q('.replay-pref-actions').previousElementSibling.getBoundingClientRect();check(a.top-above.bottom>=15,'folder action divider spacing')")
         test('Global draft actions remain at viewport bottom while scrolling',"const bar=q('.settings-save-bar'),root=q('.window-content');bar.getAnimations().forEach(a=>a.finish());check(!bar.hidden,'dirty bar shown');root.scrollTo(0,root.scrollHeight);check(Math.abs(innerHeight-bar.getBoundingClientRect().bottom-16)<1,'fixed while scrolled');root.scrollTo(0,0);check(Math.abs(innerHeight-bar.getBoundingClientRect().bottom-16)<1,'fixed at page start');")
@@ -274,7 +344,7 @@ with WebviewFixture(__file__) as harness:
         test('Outside click preference does not resend a stale shortcut',"const write=bridge.calls.findLast(c=>c.command==='set_replay_overlay_behavior');check(Object.keys(write.args).length===1&&Object.hasOwn(write.args,'closeOnOutsideClick'),'only changed preference sent');check(values.shortcuts.overlay==='Ctrl+Shift+T','new menu shortcut retained');")
         js("bridge.idle=false;window.dispatchEvent(new Event('focus'))")
         wait_for("q('[data-replay-preference=microphone]').disabled")
-        test('Microphone mode is locked during the current game session',"check(q('[data-replay-preference=microphone]').disabled,'active-session lock');check(q('#workspace').textContent.includes('End the current session'),'honest microphone timing');check(q('#workspace').textContent.includes('/fixture/Videos/Redunar Replays'),'visible save directory');bridge.idle=true;")
+        test('Microphone mode is locked during the current game session',"check(q('[data-replay-preference=microphone]').disabled,'active-session lock');check(q('[data-replay-preference=microphone]').closest('.field').innerText.includes('next game launch')&&q('#microphone-input-help').textContent.includes('game must be closed'),'honest microphone timing');check(q('#workspace').textContent.includes('/fixture/Videos/Redunar Replays'),'visible save directory');bridge.idle=true;")
         wait_for("!q('[data-replay-preference=microphone]').disabled")
         test('Microphone toggle is busy until the native write completes',"q('[data-replay-preference=microphone]').click();check(q('[data-replay-preference=microphone]').disabled,'pending write disabled');check(!q('[data-replay-preference=microphone]').checked,'saved state retained while pending');",250)
         test('Microphone toggle recovers after success without changing tabs',"const input=q('[data-replay-preference=microphone]');check(input.checked&&!input.disabled,'success checked and interactive');input.focus();check(document.activeElement===input,'keyboard focus');check(q('#toast').textContent.includes('new sessions'),'next-session notice');input.click();",250)
@@ -286,80 +356,202 @@ with WebviewFixture(__file__) as harness:
         snap('microphone-compact')
         window.resize(1440,1000);pump()
         js("bridge.idle=true")
-        route('history');snap('history')
-        js("bridge.historyFixture=Array.from({length:20},(_,i)=>({id:i+1,game:'Scroll test '+i,started_unix:1789300000-i*86400,duration_seconds:1800,average_fps:60,timeline:[{elapsed_seconds:0,fps:60},{elapsed_seconds:1800,fps:60}]}));click('[data-action=reload-history]')");wait_for("!q('[data-action=reload-history]').disabled")
-        test('History scrolling stays inside the bordered session browser',"const rail=q('.history-catalog').getBoundingClientRect(),list=q('#session-list'),viewport=list.getBoundingClientRect(),card=q('.history-row').getBoundingClientRect(),detail=q('.history-detail').getBoundingClientRect();check(list.scrollHeight>list.clientHeight,'overflow fixture');check(viewport.left>rail.left&&viewport.right<rail.right,'scroll box stays inside the card');check(viewport.right<detail.left-2,'scrollbar stays clear of detail');check(card.right<viewport.right-8,'scrollbar cannot overlay the session content');")
+        route('history')
+        wait_for("q('.hp-chart')&&!q('[data-action=reload-history]').disabled")
+        snap('history')
+
+        def history_fixture(records):
+            js("bridge.historyFixture="+records+";click('[data-action=reload-history]')")
+            wait_for("q('[data-refresh-key=history]')?.dataset.refreshState==='success'&&!q('[data-action=reload-history]').disabled")
+
+        def history_check(name, source):
+            test(name, r"""
+              const slider=q('#session-time'), chart=q('.hp-chart');
+              const inspect=time=>{
+                slider.value=time;
+                slider.dispatchEvent(new Event('input',{bubbles:true}));
+              };
+              const key=key=>slider.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}));
+              const metric=name=>click('[data-plot-metric='+name+']');
+              const lines=()=>qa('.hp-chart > path[fill=none]');
+              const points=line=>line.getAttribute('d').slice(1).split('L').map(pair=>pair.split(' ').map(Number));
+              const readings=()=>qa('.hp-now b').map(el=>el.textContent);
+              const dots=()=>qa('.hp-chart > g > circle');
+              const marker=()=>q('.hp-chart > g > path').getPointAtLength(0).x;
+              const axis=()=>{
+                const grid=qa('.hp-chart > path:not([fill])');
+                const labels=qa('.hp-chart > text').filter(el=>!el.textContent.includes(':'));
+                check(grid.length>=2&&grid.length===labels.length,'one label per grid line');
+                const ticks=labels.map(el=>parseFloat(el.textContent));
+                const start=grid[0].getPointAtLength(0),end=grid[0].getPointAtLength(grid[0].getTotalLength());
+                const top=grid.at(-1).getPointAtLength(0).y;
+                const value=y=>ticks[0]+(start.y-y)/(start.y-top)*(ticks.at(-1)-ticks[0]);
+                const x=time=>start.x+(end.x-start.x)*time/Number(slider.max);
+                return {grid,labels,ticks,value,x};
+              };
+            """+source)
+
+        history_fixture("""Array.from({length:20},(_,i)=>({id:i+1,game:'Scroll test '+i,
+          started_unix:1789300000-i*86400,duration_seconds:1800,average_fps:60,
+          timeline:[{elapsed_seconds:0,fps:60},{elapsed_seconds:1800,fps:60}]}))""")
+        test('History scrolling stays inside the bordered session browser', """
+          const rail=q('.history-page aside').getBoundingClientRect(),list=q('.hp-sessions');
+          const viewport=list.getBoundingClientRect(),card=q('.hp-row').getBoundingClientRect();
+          check(list.scrollHeight>list.clientHeight,'overflow fixture');
+          check(viewport.left>rail.left&&viewport.right<rail.right,'scroll box stays inside card');
+          check(viewport.right<q('.hp-right').getBoundingClientRect().left-2,'scrollbar stays clear of detail');
+          check(card.right<=viewport.right-16&&list.scrollWidth===list.clientWidth,'scrollbar cannot overlay session content');
+        """)
         snap('history-scrollbar-gap')
-        js("bridge.historyFixture=null;click('[data-action=reload-history]')");wait_for("!q('[data-action=reload-history]').disabled")
-        test('History chart and inspector retain recorded data',"click('[data-history-view=temperature]');const slider=q('[data-history-cursor]');slider.value='1200';slider.dispatchEvent(new Event('input',{bubbles:true}));check(q('#history-moment-cpu-temp').textContent==='61.0°C','CPU sample');check(q('#history-moment-gpu-temp').textContent==='67.0°C','GPU sample');check(document.querySelectorAll('.timeline-trace').length===2,'both traces');")
+        history_fixture('null')
+        history_check('History chart and inspector retain recorded data', """
+          metric('temperature');inspect(1200);
+          check(readings()[2]==='61 °C / 32%','CPU sample');
+          check(readings()[3]==='67 °C / 81%','GPU sample');
+          check(lines().length===2&&dots().length===2,'both traces and selected samples');
+        """)
         snap('history-temperatures')
-        test('History labels align with grid lines and include units',"const svg=q('.history-timeline-chart svg');for(const label of document.querySelectorAll('.history-timeline-chart .y-axis span')){const grid=q('.gridline[data-axis-value=\"'+label.dataset.axisValue+'\"]');const y=Number(grid.getAttribute('d').split(' ')[1].split('H')[0]);const pt=new DOMPoint(0,y).matrixTransform(svg.getScreenCTM());const rect=label.getBoundingClientRect();check(Math.abs(rect.top+rect.height/2-pt.y)<1,'tick/grid mismatch');check(label.textContent.includes('°C'),'temperature unit');}check(q('.history-timeline-chart .y-axis').getBoundingClientRect().width>=45,'compact readable axis gutter');")
-        test('History thumb, marker, output and selected observation agree',"const slider=q('[data-history-cursor]');for(const value of [0,900,1800]){slider.value=value;slider.dispatchEvent(new Event('input',{bubbles:true}));const cursor=Number(slider.value),svg=q('.history-timeline-chart svg'),marker=q('#history-cursor-line');const pt=new DOMPoint(Number(marker.getAttribute('x1')),0).matrixTransform(svg.getScreenCTM());const rect=slider.getBoundingClientRect(),thumb=rect.left+7+(rect.width-14)*cursor/1800;check(Math.abs(pt.x-thumb)<1,'thumb/marker mismatch '+value);check(q('#history-cursor-time').textContent===q('#history-slider-time').textContent+' into session','heading agrees');check(slider.getAttribute('aria-valuetext')===q('#history-cursor-time').textContent,'accessible time agrees');}slider.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowLeft',bubbles:true}));check(Math.abs(Number(slider.value)-94*1800/95)<.001,'previous actual observation');")
-        test('History load axis is fixed at 0–100 percent',"click('[data-history-view=utilization]');check([...document.querySelectorAll('.y-axis span')].map(el=>el.textContent).join('|')==='0 %|25 %|50 %|75 %|100 %','load ticks');")
+        history_check('History labels align with grid lines and include units', """
+          const {grid,labels}=axis();
+          labels.forEach((label,i)=>{
+            const rect=label.getBoundingClientRect(),line=grid[i].getBoundingClientRect();
+            check(Math.abs(rect.top+rect.height/2-line.top)<3,'tick and grid line align');
+            check(label.textContent.endsWith('°'),'temperature unit');
+            check(rect.left>=chart.getBoundingClientRect().left&&rect.right<line.left,'readable axis gutter');
+          });
+        """)
+        history_check('History thumb, marker, output and selected observation agree', """
+          const {x}=axis();
+          for(const [request,index] of [[0,0],[900,47],[1800,95]]){
+            inspect(request);
+            const time=Number(slider.value);
+            check(Math.abs(time-index*1800/95)<.001,'snapped to recorded time');
+            check(Math.abs(marker()-x(time))<.01,'marker matches slider within the plot');
+            check(Math.abs(parseFloat(slider.style.getPropertyValue('--range-fill'))-100*time/1800)<.001,'thumb fill matches selection');
+            const output=q('.hp-pin output').textContent;
+            check(slider.getAttribute('aria-valuetext')===output&&q('.hp-pin').getAttribute('aria-label').endsWith(output),'accessible time agrees');
+            const [minutes,seconds]=output.split(':').map(Number);
+            check(Math.abs(minutes*60+seconds-time)<.001,'visible time agrees');
+          }
+          key('ArrowLeft');
+          check(Math.abs(Number(slider.value)-94*1800/95)<.001,'previous actual observation');
+        """)
+        history_check('History uses a 0–100 percent axis for the recorded peak', """
+          metric('utilization');
+          check(axis().labels.map(el=>el.textContent).join('|')==='0%|25%|50%|75%|100%','load ticks');
+        """)
         snap('history-load')
-        test('History graph retains all observations and actual FPS scale',"click('[data-history-view=fps]');const trace=q('.timeline-trace');check(trace.points.numberOfItems===96,'all journal observations retained');const ticks=[...document.querySelectorAll('.y-axis span')];check(ticks.at(-1).textContent==='150 FPS','raw FPS extrema determine scale');")
+        history_check('History graph retains all observations and actual FPS scale', """
+          metric('fps');
+          check(points(lines()[0]).length===96,'all journal observations retained');
+          check(axis().ticks.at(-1)===150&&readings()[0].endsWith(' FPS'),'raw FPS extrema determine scale');
+        """)
         snap('history-fps')
-        js("qa('#toast .toast-dismiss').forEach(button=>button.click());q('.history-timeline-chart').scrollIntoView({block:'start'})");snap('history-inspector');js("q('.window-content').scrollTo(0,0)")
-        js("bridge.historyFixture=[{id:20,game:'Known temperature and load readings',started_unix:1789300000,duration_seconds:12,timeline:[0,3,9,12].map((elapsed_seconds,i)=>({elapsed_seconds,fps:[60,80,90,120][i],frame_time_ms:[10,20,5,12][i],cpu_temperature_celsius:[70,80,75,70][i],gpu_temperature_celsius:[75,72,80,75][i],cpu_utilization_percent:[25,80,75,100][i],gpu_utilization_percent:[60,40,80,0][i]}))}];click('[data-action=reload-history]')");wait_for("!q('[data-action=reload-history]').disabled")
-        test('All History metrics plot the values shown by the inspector',r"""
-          const cases=[['fps',['primary'],[[60,80,90,120]],['#history-moment-fps']],['frame-time',['primary'],[[10,20,5,12]],['#history-moment-frame']],['temperature',['cpu','gpu'],[[70,80,75,70],[75,72,80,75]],['#history-moment-cpu-temp','#history-moment-gpu-temp']],['utilization',['cpu','gpu'],[[25,80,75,100],[60,40,80,0]],['#history-moment-cpu-load','#history-moment-gpu-load']]];
-          for(const [metric,kinds,values,readings] of cases){
-            click('[data-history-view='+metric+']');
-            const svg=q('.history-timeline-chart svg'),matrix=svg.getScreenCTM();
-            const labels=[...document.querySelectorAll('.y-axis span')];
-            const bottom=labels[0].getBoundingClientRect(),top=labels.at(-1).getBoundingClientRect();
-            const bottomY=bottom.top+bottom.height/2,topY=top.top+top.height/2;
-            const low=parseFloat(labels[0].textContent),high=parseFloat(labels.at(-1).textContent);
+        js("qa('#toast .toast-dismiss').forEach(button=>button.click());q('.hp-chart').scrollIntoView({block:'start'})")
+        snap('history-inspector')
+        js("q('.window-content').scrollTo(0,0)")
+        history_fixture("""[{id:20,game:'Known temperature and load readings',started_unix:1789300000,duration_seconds:12,
+          timeline:[0,3,9,12].map((elapsed_seconds,i)=>({elapsed_seconds,fps:[60,80,90,120][i],
+            frame_time_ms:[10,20,5,12][i],cpu_temperature_celsius:[70,80,75,70][i],
+            gpu_temperature_celsius:[75,72,80,75][i],cpu_utilization_percent:[25,80,75,100][i],
+            gpu_utilization_percent:[60,40,80,0][i]}))}]""")
+        history_check('All History metrics plot the values shown by the inspector', """
+          const cases=[
+            ['fps',[[60,80,90,120]],0,0],['frame-time',[[10,20,5,12]],1,0],
+            ['temperature',[[70,80,75,70],[75,72,80,75]],2,0],
+            ['utilization',[[25,80,75,100],[60,40,80,0]],2,1]
+          ];
+          for(const [name,values,offset,field] of cases){
+            metric(name);
+            const {grid,ticks,x,value}=axis(),traces=lines().map(points);
+            check(traces.length===values.length,'expected series for '+name);
             for(const [index,time] of [0,3,9,12].entries()){
-              const slider=q('[data-history-cursor]');slider.value=time;slider.dispatchEvent(new Event('input',{bubbles:true}));
-              for(const [series,kind] of kinds.entries()){
-                const trace=q('polyline.timeline-trace.'+kind),point=trace.points[index];
-                const screen=new DOMPoint(point.x,point.y).matrixTransform(matrix);
-                const plottedValue=low+(bottomY-screen.y)/(bottomY-topY)*(high-low);
-                check(Math.abs(plottedValue-values[series][index])<.02,metric+' '+kind+' trace disagrees with left labels');
-                check(parseFloat(q(readings[series]).textContent)===values[series][index],metric+' '+kind+' inspector disagrees');
-                check(Math.abs(point.x-Number(q('#history-cursor-line').getAttribute('x1')))<.001,'cursor and observation disagree');
-                if(values[series][index]===80&&(metric==='temperature'||metric==='utilization')){
-                  const tick=labels.find(el=>parseFloat(el.textContent)===75).getBoundingClientRect();
-                  check(screen.y<tick.top+tick.height/2,'80 must be ABOVE the 75 tick');
+              inspect(time);
+              for(const [series,expected] of values.entries()){
+                const [px,py]=traces[series][index],reading=readings()[offset+series].split(' / ')[field];
+                check(Math.abs(value(py)-expected[index])<.02,name+' trace agrees with axis');
+                check(parseFloat(reading)===expected[index],name+' inspector agrees');
+                check(Math.abs(px-x(time))<.01&&Math.abs(px-marker())<.01,'cursor and observation agree');
+                check(Math.abs(Number(dots()[series].getAttribute('cy'))-py)<.01,'selected dot lies on trace');
+                if(expected[index]===80&&offset===2){
+                  check(py<grid[ticks.indexOf(75)].getPointAtLength(0).y,'80 lies above the 75 tick');
                 }
               }
             }
           }
         """)
-        test('CPU and GPU use consistent distinct red tints',"for(const metric of ['temperature','utilization']){click('[data-history-view='+metric+']');const cpu=getComputedStyle(q('.timeline-trace.cpu')).stroke,gpu=getComputedStyle(q('.timeline-trace.gpu')).stroke;check(cpu==='rgb(231, 71, 79)'&&gpu==='rgb(255, 146, 151)','red series colors');check(getComputedStyle(q('.history-chart-legend .cpu i')).backgroundColor===cpu,'CPU legend');check(getComputedStyle(q('.history-chart-legend .gpu i')).backgroundColor===gpu,'GPU legend');check(getComputedStyle(q('#history-moment-cpu-'+(metric==='temperature'?'temp':'load'))).color===getComputedStyle(q('#history-moment-fps')).color,'CPU reading keeps neutral text');check(getComputedStyle(q('#history-moment-gpu-'+(metric==='temperature'?'temp':'load'))).color===getComputedStyle(q('#history-moment-fps')).color,'GPU reading keeps neutral text');}")
-        js("click('[data-history-view=temperature]');const slider=q('[data-history-cursor]');slider.value=3;slider.dispatchEvent(new Event('input',{bubbles:true}));q('.history-timeline-chart').scrollIntoView({block:'start'})");snap('history-temperature-accuracy')
-        js("click('[data-history-view=utilization]');q('.history-timeline-chart').scrollIntoView({block:'start'})");snap('history-load-accuracy')
-        js("q('.window-content').scrollTo(0,0);click('[data-history-view=fps]')")
-        js("bridge.historyFixture=[{id:21,game:'Fractional load readings',started_unix:1789300000,duration_seconds:12,timeline:[0,3,9,12].map((elapsed_seconds,i)=>({elapsed_seconds,cpu_utilization_percent:[0,24.9999,25.0001,37.4256][i],gpu_utilization_percent:[10,20,30,40][i]}))}];click('[data-action=reload-history]')");wait_for("!q('[data-action=reload-history]').disabled")
-        js("click('[data-history-view=utilization]')")
-        test('Load uses session extrema and retains journal fractions at every cursor',r"""
-          {
-            const labels=[...document.querySelectorAll('.y-axis span')];
-            check(labels.at(-1).textContent==='40 %','low-load scale follows session');
-            const cpu=q('polyline.timeline-trace.cpu'),gpu=q('polyline.timeline-trace.gpu');
-            const cpuValues=[0,24.9999,25.0001,37.4256],gpuValues=[10,20,30,40];
-            for(const [i,time] of [0,3,9,12].entries()){
-              const slider=q('[data-history-cursor]');slider.value=time;slider.dispatchEvent(new Event('input',{bubbles:true}));
-              check(q('#history-moment-cpu-load').textContent===cpuValues[i]+'%','exact recorded CPU percentage');
-              check(q('#history-moment-gpu-load').textContent===gpuValues[i]+'%','exact GPU percentage');
-              for(const [line,value] of [[cpu,cpuValues[i]],[gpu,gpuValues[i]]]){
-                const point=line.points[i];
-                check(Math.abs((210-point.y)/190*40-value)<.00001,'load point and axis calculation agree');
-                check(Math.abs(point.x-Number(q('#history-cursor-line').getAttribute('x1')))<.001,'load cursor visits exact observation');
-              }
+        history_check('CPU and GPU use distinct consistent trace and legend colors', """
+          for(const name of ['temperature','utilization']){
+            metric(name);
+            const colors=lines().map(line=>getComputedStyle(line).stroke);
+            check(colors.join('|')==='rgb(239, 78, 89)|rgb(226, 183, 101)','CPU red and GPU gold');
+            for(const [i,device] of ['CPU','GPU'].entries()){
+              const item=qa('.hp-legend span')[i];
+              check(item.textContent===device&&getComputedStyle(item.querySelector('i')).borderTopColor===colors[i],device+' legend');
+              check(getComputedStyle(qa('.hp-now b')[i+2]).color===getComputedStyle(q('.hp-now b')).color,device+' neutral reading');
             }
           }
         """)
-        js("q('.history-timeline-chart').scrollIntoView({block:'start'})");snap('history-fractional-load');js("click('[data-history-view=fps]')")
-        js("bridge.historyFixture=[{id:10,game:'Sparse recorded session',started_unix:1789300000,duration_seconds:20,timeline:[{elapsed_seconds:2,fps:60,frame_time_ms:16.67},{elapsed_seconds:3,fps:360,frame_time_ms:2.78},{elapsed_seconds:9,fps:null},{elapsed_seconds:12,fps:45,frame_time_ms:22.22}]}];click('[data-action=reload-history]')");wait_for("!q('[data-action=reload-history]').disabled")
-        test('Sparse History preserves peaks, gaps and unavailable time',"check(q('.y-axis span:last-child').textContent==='400 FPS','spike scale');check(q('polyline.timeline-trace').points.numberOfItems===2,'gap splits trace');check(q('circle.timeline-observation')!==null,'isolated sample visible');check(Number(q('polyline.timeline-trace').points[0].x)===90,'no fabricated session-start point');const slider=q('[data-history-cursor]');slider.value=3;slider.dispatchEvent(new Event('input',{bubbles:true}));check(q('#history-moment-fps').textContent==='360.0','recorded peak');slider.value=0;slider.dispatchEvent(new Event('input',{bubbles:true}));check(q('#history-moment-fps').textContent==='—','no extrapolated FPS');check(q('#history-cursor-time').textContent==='00:00 into session','empty position time');")
-        js("q('.history-timeline-chart').scrollIntoView({block:'start'})");snap('history-gaps');js("q('.window-content').scrollTo(0,0)")
-        js("bridge.historyFixture=[{id:11,game:'Legacy retained frames',started_unix:1789300000,duration_seconds:10,frame_intervals_ns:[500000,20000000]}];click('[data-action=reload-history]')");wait_for("!q('[data-action=reload-history]').disabled")
-        test('Legacy History keeps fractional timestamps and uncapped FPS',"const slider=q('[data-history-cursor]');check(q('#history-moment-fps').textContent==='50.0','last retained frame');slider.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowLeft',bubbles:true}));check(q('#history-moment-fps').textContent==='2000.0','uncapped reciprocal');check(q('#history-slider-time').textContent==='00:09.98','fractional retained time');slider.dispatchEvent(new KeyboardEvent('keydown',{key:'End',bubbles:true}));check(q('#history-moment-fps').textContent==='50.0','exact end after range round-trip');")
-        js("bridge.historyFixture=[{id:12,game:'No observations',started_unix:1789300000,duration_seconds:0}];click('[data-action=reload-history]')");wait_for("!q('[data-action=reload-history]').disabled")
-        test('Empty History disables the timeline without inventing numbers',"check(q('[data-history-cursor]').disabled,'disabled scrubber');check(q('#history-moment-fps').textContent==='—','unknown FPS');check(q('#history-slider-time').textContent==='00:00','zero duration');check(!q('#history-cursor-line'),'no fabricated graph');bridge.historyFixture=null;click('[data-action=reload-history]');")
-        pump()
+        js("click('[data-plot-metric=temperature]');const slider=q('#session-time');slider.value=3;slider.dispatchEvent(new Event('input',{bubbles:true}));q('.hp-chart').scrollIntoView({block:'start'})")
+        snap('history-temperature-accuracy')
+        js("click('[data-plot-metric=utilization]');q('.hp-chart').scrollIntoView({block:'start'})")
+        snap('history-load-accuracy')
+        js("q('.window-content').scrollTo(0,0)")
+        history_fixture("""[{id:21,game:'Fractional load readings',started_unix:1789300000,duration_seconds:12,
+          timeline:[0,3,9,12].map((elapsed_seconds,i)=>({elapsed_seconds,
+            cpu_utilization_percent:[0,24.9999,25.0001,37.4256][i],gpu_utilization_percent:[10,20,30,40][i]}))}]""")
+        history_check('Load uses session extrema and retains journal fractions at every cursor', """
+          metric('utilization');
+          const {labels,value,x}=axis(),traces=lines().map(points);
+          check(labels.at(-1).textContent==='40%','low-load scale follows session');
+          const values=[[0,24.9999,25.0001,37.4256],[10,20,30,40]];
+          for(const [i,time] of [0,3,9,12].entries()){
+            inspect(time);
+            for(const [series,expected] of values.entries()){
+              check(readings()[series+2].split(' / ')[1]===expected[i]+'%','exact journal percentage');
+              const [px,py]=traces[series][i],cy=Number(dots()[series].getAttribute('cy'));
+              check(Math.abs(value(cy)-expected[i])<.00001,'cursor preserves fractional value');
+              check(Math.abs(py-cy)<.006,'path agrees to its hundredth-pixel precision');
+              check(Math.abs(px-x(time))<.01&&Math.abs(px-marker())<.01,'cursor visits exact observation');
+            }
+          }
+        """)
+        js("q('.hp-chart').scrollIntoView({block:'start'})")
+        snap('history-fractional-load')
+        js("click('[data-plot-metric=fps]')")
+        history_fixture("""[{id:10,game:'Sparse recorded session',started_unix:1789300000,duration_seconds:20,
+          timeline:[{elapsed_seconds:2,fps:60,frame_time_ms:16.67},{elapsed_seconds:3,fps:360,frame_time_ms:2.78},
+            {elapsed_seconds:9,fps:null},{elapsed_seconds:12,fps:45,frame_time_ms:22.22}]}]""")
+        history_check('Sparse History preserves peaks, gaps and unavailable time', """
+          const {ticks,x}=axis(),trace=points(lines()[0]);
+          check(ticks.at(-1)===400,'spike scale');
+          check(lines().length===1&&trace.length===2,'gap splits trace');
+          check(Math.abs(Number(q('.hp-chart > circle').getAttribute('cx'))-x(12))<.01,'isolated sample visible');
+          check(Math.abs(trace[0][0]-x(2))<.01,'no fabricated session-start point');
+          inspect(3);check(readings()[0]==='360 FPS','recorded peak');
+          inspect(9);check(readings()[0]==='—'&&!dots().length,'missing sample remains missing');
+          inspect(0);check(readings()[0]==='—'&&q('.hp-status').textContent.includes('No reading'),'no extrapolated FPS');
+          check(q('.hp-pin output').textContent==='00:00','empty position time');
+        """)
+        js("q('.hp-chart').scrollIntoView({block:'start'})")
+        snap('history-gaps')
+        js("q('.window-content').scrollTo(0,0)")
+        history_fixture("[{id:11,game:'Legacy retained frames',started_unix:1789300000,duration_seconds:10,frame_intervals_ns:[500000,20000000]}]")
+        history_check('Legacy History keeps fractional timestamps and uncapped FPS', """
+          check(readings()[0]==='50 FPS','last retained frame');
+          key('ArrowLeft');
+          check(readings()[0]==='2000 FPS','uncapped reciprocal');
+          check(q('.hp-pin output').textContent==='00:09.98','fractional retained time');
+          key('End');check(readings()[0]==='50 FPS','exact end after range round-trip');
+        """)
+        history_fixture("[{id:12,game:'No observations',started_unix:1789300000,duration_seconds:0}]")
+        history_check('Empty History disables the timeline without inventing numbers', """
+          check(slider.disabled&&q('.hp-pin').disabled,'disabled timeline');
+          check(readings()[0]==='—','unknown FPS');
+          check(q('.hp-pin output').textContent==='00:00','zero duration');
+          check(!lines().length&&!dots().length&&!q('.hp-chart > circle')&&chart.textContent.includes('No readings'),'no fabricated graph');
+        """)
+        history_fixture('null')
         route('settings');snap('settings')
         test('Debug log distinguishes saved opt-in from runtime health',"check(q('#diagnostic-log-status').textContent===''&&q('#diagnostic-log-status').hidden,'off status omitted');check(q('#diagnostic-log-status').getBoundingClientRect().height===0,'off status leaves no gap');q('[data-preference=diagnostic-log]').click()")
         pump();test('Debug log enable requires restart',"check(q('#diagnostic-log-status').textContent.includes('Restart Redunar')&&!q('#diagnostic-log-status').hidden,'preference alone is not active');bridge.logStatus='active';")
@@ -406,11 +598,23 @@ with WebviewFixture(__file__) as harness:
         test('Low space has user controlled guidance without recording deletion',"check(q('.storage-warning').textContent.includes('Low disk space'),'warning');check(qa('[data-clip]').length===3,'clips retained');bridge.lowDisk=false;")
         test('Sidebar collapses across page navigation',"click('[data-sidebar-toggle]');check(document.documentElement.dataset.sidebar==='collapsed','collapsed');check(q('[data-sidebar-toggle]').getAttribute('aria-label')==='Expand sidebar','accessible expansion');")
         route('history')
-        test('History comparison requires an explicit same-game session',"check(document.documentElement.dataset.sidebar==='collapsed','shared presentation');check(!q('.history-comparison'),'no automatic comparison');const options=Array.from(q('#comparison-session').options);check(options.length===2,'one same-game peer and empty choice');q('#comparison-session').value='2';q('#comparison-session').dispatchEvent(new Event('change',{bubbles:true}));check(q('.history-comparison'),'explicit comparison');click('[data-sidebar-toggle]');")
+        test('History comparison requires an explicit same-game session', """
+          check(document.documentElement.dataset.sidebar==='collapsed','shared presentation');
+          const select=q('#session-peer'),trigger=select.nextElementSibling;
+          check(select.value===''&&!q('.hp-stat em')&&!q('.hp-now small'),'no automatic comparison');
+          check(select.options.length===2&&select.options[0].value===''&&select.options[1].value==='1','one same-game peer and empty choice');
+          trigger.click();
+          const menu=document.getElementById(trigger.getAttribute('aria-controls'));
+          check(menu.children.length===2,'shared selector offers only eligible sessions');
+          menu.children[1].click();
+          check(q('#session-peer').value==='1'&&q('.hp-stat em').textContent==='+1 FPS','explicit comparison');
+          check(qa('.hp-now small').length===4&&qa('.hp-chart > path[fill=none]').length===2,'comparison readings and trace');
+          click('[data-sidebar-toggle]');
+        """)
         route('global');js("click('[data-global-tab=replay]');bridge.idle=true;window.dispatchEvent(new Event('focus'))")
         wait_for("!q('[data-replay-preference=microphone]').disabled")
         window.resize(2034,1000);pump()
-        test('Fullscreen microphone controls share one right-aligned group',"const row=q('.microphone-device'),controls=q('.microphone-device-controls'),trigger=controls.querySelector('.precision-select-trigger'),refresh=controls.querySelector('[data-action=reload-microphone-devices]');const r=row.getBoundingClientRect(),g=controls.getBoundingClientRect(),s=trigger.getBoundingClientRect(),b=refresh.getBoundingClientRect();check(Math.abs(g.right-r.right)<2,'controls align with row right edge');check(s.left>=b.right+10,'refresh sits left of selector');check(Math.abs((b.top+b.bottom)/2-(s.top+s.bottom)/2)<2,'vertical centers match');check(trigger.disabled,'off input is disabled');check(q('#microphone-input-help').hidden&&trigger.getAttribute('aria-describedby')?.includes('microphone-input-help'),'stable disabled reason is accessible');check(getComputedStyle(refresh).color===getComputedStyle(q('[data-action=change-replay-folder]')).color,'refresh uses neutral button color');q('.microphone-device').scrollIntoView({block:'center'});")
+        test('Fullscreen microphone controls fill the input row below its label',"const row=q('.microphone-device'),controls=q('.microphone-device-controls'),trigger=controls.querySelector('.precision-select-trigger'),refresh=controls.querySelector('[data-action=reload-microphone-devices]');const r=row.getBoundingClientRect(),g=controls.getBoundingClientRect(),s=trigger.getBoundingClientRect(),b=refresh.getBoundingClientRect();check(g.top>=row.firstElementChild.getBoundingClientRect().bottom,'group below input label');check(Math.abs(g.right-r.right)<2&&Math.abs(g.left-r.left)<2,'controls span row');check(s.left>=b.right+10,'refresh sits left of selector');check(Math.abs((b.top+b.bottom)/2-(s.top+s.bottom)/2)<2,'vertical centers match');check(trigger.disabled,'off input is disabled');check(q('#microphone-input-help').hidden&&trigger.getAttribute('aria-describedby')?.includes('microphone-input-help'),'stable disabled reason is accessible');check(refresh.disabled&&refresh.getAttribute('aria-label')==='Refresh inputs'&&b.width===40&&b.height===40,'named square refresh control disabled with microphone');q('.microphone-device').scrollIntoView({block:'center'});")
         snap('microphone-fullscreen-off')
         js("q('[data-replay-preference=microphone]').click()");pump(200)
         wait_for("!q('[data-microphone-source]').disabled")
@@ -437,8 +641,8 @@ with WebviewFixture(__file__) as harness:
         test('Replay cards show filename and retain recorded game',"const first=q('[data-clip]');check(first.querySelector('.clip-game').textContent===games[0].name,'game attribution remains visible');check(first.querySelector('.clip-title').textContent==='A renamed recording.mkv','filename remains available');check(q('.native-video-caption strong').textContent===games[0].name,'selected player names game');")
         test('Obsolete replay preview controls are absent',"check(!q('[data-action=preview-replay-menu]'),'no preview action');check(!q('#replay-preview'),'no preview dialog');")
         route('overview');js('bridge.unavailable=true');wait_for("q('#ram-used').textContent==='—'");test('Unavailable RAM never displays stale measurements',"check(q('#ram-used').textContent==='—','RAM cleared');check(q('#ram-meter').style.width==='0%','unavailable meter cleared');bridge.unavailable=false;")
-        window.resize(1040,900);pump();route('history');js("qa('#toast .toast-dismiss').forEach(button=>button.click());q('.history-timeline-chart').scrollIntoView({block:'start'})");snap('history-compact')
-        test('History remains readable at compact width',"check(document.documentElement.scrollWidth<=innerWidth+1,'history overflow');check(q('.history-timeline-chart svg').getBoundingClientRect().width>200,'plot remains visible');")
+        window.resize(1040,900);pump();route('history');js("qa('#toast .toast-dismiss').forEach(button=>button.click());q('.hp-plot').scrollIntoView({block:'start'})");snap('history-compact')
+        test('History remains readable at compact width',"check(document.documentElement.scrollWidth<=innerWidth+1,'history overflow');check(q('.hp-plot svg').getBoundingClientRect().width>200,'plot remains visible');")
         js("bridge.idle=true");pump(2400)
         route('global');snap('global-compact')
         test('Compact window does not overflow horizontally',"check(document.documentElement.scrollWidth<=innerWidth+1,'horizontal overflow');check(bridge.errors.length===0,bridge.errors.join('; '));")
@@ -446,7 +650,7 @@ with WebviewFixture(__file__) as harness:
         test('Compact global draft actions remain at window bottom',"const bar=q('.settings-save-bar');bar.getAnimations().forEach(a=>a.finish());const rect=bar.getBoundingClientRect();check(Math.abs(innerHeight-rect.bottom-16)<1,'compact bottom '+JSON.stringify({width:innerWidth,height:innerHeight,bottom:rect.bottom,sidebar:document.documentElement.dataset.sidebar}));check(rect.right<=innerWidth,'compact right edge');")
         snap('global-dirty-compact')
         window.resize(640,720);pump()
-        test('Narrow draft actions fit the viewport and hide after discard',"const bar=q('.settings-save-bar');bar.getAnimations().forEach(a=>a.finish());const rect=bar.getBoundingClientRect();check(Math.abs(innerHeight-rect.bottom-12)<1,'narrow bottom');for(const button of bar.querySelectorAll('button')){const b=button.getBoundingClientRect();check(b.left>=0&&b.right<=innerWidth&&b.bottom<=innerHeight,'visible action');}check(document.documentElement.scrollWidth<=innerWidth+1,'narrow overflow');")
+        test('Narrow draft actions fit the viewport and hide after discard',"const bar=q('.settings-save-bar');bar.getAnimations().forEach(a=>a.finish());const rect=bar.getBoundingClientRect();check(Math.abs(innerHeight-rect.bottom-16)<1,'narrow bottom');for(const button of bar.querySelectorAll('button')){const b=button.getBoundingClientRect();check(b.left>=0&&b.right<=innerWidth&&b.bottom<=innerHeight,'visible action');}check(document.documentElement.scrollWidth<=innerWidth+1,'narrow overflow');")
         snap('global-dirty-narrow')
         js("click('[data-action=discard-global]')")
         test('Discard removes the narrow action bar',"check(q('.settings-save-bar').hidden,'bar hidden');check(document.body.dataset.unsaved==='false','content clearance removed');")
@@ -478,9 +682,9 @@ with WebviewFixture(__file__) as harness:
         """)
         wait_for("values.edgeSpacing===12&&q('.settings-save-bar').hidden")
         test('FPS only is selected from Layout and preserves an unsaved Custom draft', r"""
-            click('[data-overlay-editor-tab=metrics]');click('[data-preset=Custom]');
+            click('[data-global-tab=metrics]');click('[data-preset=Custom]');
             const before=qa('[data-metric]:checked').map(input=>input.dataset.metric).join('|');
-            click('[data-overlay-editor-tab=appearance]');
+            click('[data-global-tab=overlay]');
             const telemetry=q('button[data-layout=Telemetry]');
             telemetry.focus();telemetry.dispatchEvent(new KeyboardEvent('keydown',{key:'End',bubbles:true}));
             check(document.activeElement===q('button[data-layout="FPS only"]'),'keyboard reaches FPS only');
@@ -488,26 +692,26 @@ with WebviewFixture(__file__) as harness:
             check(q('.hud-fps-only')&&!q('.hud-telemetry-row'),'panel-free preview');
             check(qa('button[data-layout]').every(button=>!button.disabled),'panel layouts remain available');
             check(q('[data-global=branding]').disabled,'branding cannot affect FPS only');
-            click('[data-overlay-editor-tab=metrics]');
+            click('[data-global-tab=metrics]');
             check(qa('button[data-preset]').map(button=>button.dataset.preset).join(',')==='Compact,Detailed,Custom','only panel presets');
             check(qa('button[data-preset]').every(button=>button.disabled),'panel presets unavailable');
             check(qa('[data-metric]:checked').length===1&&q('[data-metric=FPS]').checked,'one shown metric');
             check(qa('[data-metric]').every(input=>input.disabled),'metric toggles unavailable');
-            click('[data-overlay-editor-tab=appearance]');click('button[data-layout=Ribbon]');
+            click('[data-global-tab=overlay]');click('button[data-layout=Ribbon]');
             check(!q('[data-global=branding]').disabled,'panel restores branding control');
-            click('[data-overlay-editor-tab=metrics]');
+            click('[data-global-tab=metrics]');
             check(q('button[data-preset=Custom]').getAttribute('aria-pressed')==='true','Custom preset restored');
             check(qa('[data-metric]:checked').map(input=>input.dataset.metric).join('|')===before,'same Custom selections');
-            click('[data-action=discard-global]');click('[data-overlay-editor-tab=appearance]');
+            click('[data-action=discard-global]');click('[data-global-tab=overlay]');
             check(q('button[data-layout=Telemetry]').getAttribute('aria-pressed')==='true','discard restores saved layout');
             check(q('.settings-save-bar').hidden,'discard is clean');
         """)
         test('FPS only can save without discarding a valid saved selection', r"""
             window.savedPanelMetrics=values.metrics.join('|');
-            click('[data-overlay-editor-tab=metrics]');click('[data-preset=Custom]');
+            click('[data-global-tab=metrics]');click('[data-preset=Custom]');
             for(const input of qa('[data-metric]:checked'))input.click();
             check(q('[data-action=save-global]').disabled,'empty Custom cannot save');
-            click('[data-overlay-editor-tab=appearance]');click('button[data-layout="FPS only"]');
+            click('[data-global-tab=overlay]');click('button[data-layout="FPS only"]');
             check(!q('[data-action=save-global]').disabled,'FPS only can save');
             click('[data-action=save-global]');
         """)
@@ -518,10 +722,10 @@ with WebviewFixture(__file__) as harness:
             check(input.metrics.join('|')===savedPanelMetrics,'last valid saved metric selection');
             check(!('panelPreset' in input)&&!('draftPanelPreset' in input),'no new native fields');
             check(q('button[data-layout="FPS only"]').getAttribute('aria-pressed')==='true','saved FPS only selected');
-            click('button[data-layout=Telemetry]');click('[data-overlay-editor-tab=metrics]');
+            click('button[data-layout=Telemetry]');click('[data-global-tab=metrics]');
             check(q('button[data-preset=Custom]').getAttribute('aria-pressed')==='true','remember Custom across save');
             check(qa('[data-metric]:checked').map(input=>input.dataset.metric).join('|')===savedPanelMetrics,'valid retained selections restored');
-            click('[data-action=discard-global]');click('[data-overlay-editor-tab=appearance]');
+            click('[data-action=discard-global]');click('[data-global-tab=overlay]');
             check(q('button[data-layout="FPS only"]').getAttribute('aria-pressed')==='true','discard returns to saved FPS only');
             check(q('.settings-save-bar').hidden,'saved FPS only is clean');
         """)

@@ -53,7 +53,7 @@ with WebviewFixture(__file__) as harness:
                                 lambda match: 'from '+json.dumps(module_url(match[2])), source)
             return 'data:text/javascript;base64,' + base64.b64encode(source.encode()).decode()
         styles = '\n'.join((NATIVE/'ui'/name).read_text() for name in
-                           ['app.css', 'controls.css', 'precision-selects.css', 'workspace-motion.css', 'workspace-polish.css'])
+                           ['app.css', 'controls.css', 'precision-selects.css', 'workspace-motion.css', 'workspace-polish.css', 'shared-controls.css'])
         html = '''<!doctype html><html data-page="global"><head><style>''' + styles + '''
           body { padding:32px; } .tabbar { margin-bottom:24px; }
           #dirty[hidden] { display:none; } #dirty { margin-left:12px; }
@@ -125,18 +125,47 @@ with WebviewFixture(__file__) as harness:
         test('Finished entry releases transforms and layer hints', "check(!motion(bar,'save-bar-enter'),'finished animation removed');check(getComputedStyle(bar).transform==='none','no retained transform');check(getComputedStyle(bar).willChange==='auto','no persistent layer hint');window.entryCount=bridge.motionStarts.filter(n=>n==='save-bar-enter').length;window.pollCount=bridge.calls.filter(c=>c.command==='daemon_status').length;editScale('110');")
         pump(2300)
         test('Further edits and real polling do not restart entry', "check(bridge.calls.filter(c=>c.command==='daemon_status').length>pollCount,'polling ran');check(q('.settings-save-bar')===bar,'bar retained');check(bridge.motionStarts.filter(n=>n==='save-bar-enter').length===entryCount,'no repeat animation');check(!motion(bar,'save-bar-enter'),'no idle animation');")
-        js("click('[data-global-tab=replay]')")
-        pump()
+        test('Glide reuses the active underline across settings pages', """
+            window.tabLine=q('.global-tabs > .selection-indicator-line');
+            const left=tabLine.getBoundingClientRect().left;
+            click('[data-global-tab=replay]');
+            check(q('.global-tabs > .selection-indicator-line')===tabLine,'same underline');
+            check(tabLine.hasAttribute('data-moving')&&tabLine.getBoundingClientRect().left===left,'starts at the previous tab');
+        """)
+        wait_for("!tabLine.hasAttribute('data-moving')")
+        test('Glide settles on the selected tab without a retained transform', """
+            const active=q('.global-tabs button.active').getBoundingClientRect(),line=tabLine.getBoundingClientRect();
+            check(Math.abs(active.left-line.left)<1&&Math.abs(active.width-line.width)<1,'underline follows selection');
+            check(line.height===2&&getComputedStyle(tabLine).transform==='none','stationary marker');
+            check(getComputedStyle(tabLine,'::before').height==='38px','graphite selection');
+            check(getComputedStyle(tabLine,'::after').width==='22px','fixed accent width');
+            check(getComputedStyle(q('.global-tabs button.active'),'::after').content==='none','no second underline');
+        """)
         test('Tab renders retain the draft without replaying entry', "check(!q('.settings-save-bar').hidden,'draft retained');check(bridge.motionStarts.filter(n=>n==='save-bar-enter').length===entryCount,'render did not restart');bridge.conflict=true;click('[data-action=save-global]');")
         wait_for("q('#toast').textContent.includes('changed elsewhere')")
         test('Failed save retains immediately usable retry without entry', "check(!q('.settings-save-bar').hidden,'draft retained');check(!q('[data-action=save-global]').disabled,'retry enabled');check(!motion(q('.settings-save-bar'),'save-bar-enter'),'failure did not restart');bridge.conflict=false;click('[data-action=discard-global]');")
         test('Discard hides actions without a closing delay', "check(q('.settings-save-bar').hidden,'immediate hide');check(document.body.dataset.unsaved==='false','clearance restored');check(!q('.settings-save-bar').getAnimations().length,'no hidden animation');click('[data-global-tab=overlay]');editScale('105');check(motion(q('.settings-save-bar'),'save-bar-enter'),'new draft animates');click('[data-action=discard-global]');check(q('.settings-save-bar').hidden&&!q('.settings-save-bar').getAnimations().length,'interrupted entry removed');")
         route('library')
+        test('Library icons stay still until a refresh starts', """
+            const button=q('[data-refresh-key=catalog]'),icon=button.querySelector('svg');
+            button.focus();
+            check(!icon.getAnimations({subtree:true}).length,'no focus gesture');
+            button.click();
+        """)
+        wait_for("q('[data-refresh-key=catalog][data-refresh-state=success]')")
+        test('A completed refresh announces the result and finishes a single turn', """
+            const button=q('[data-refresh-key=catalog]'),glyph=button.querySelector('.refresh-symbol .icon');
+            const animation=motion(glyph,'refresh-turn');
+            check(animation&&animation.effect.getTiming().duration===1000&&animation.effect.getTiming().iterations===1,'one-second turn');
+            check(button.getAttribute('aria-label')==='Refresh library'&&!button.hasAttribute('aria-busy'),'stable accessible name');
+            check(button.querySelector('[aria-live=polite]').textContent==='Library refreshed','read acknowledged');
+        """)
+        wait_for("!motion(q('[data-refresh-key=catalog] svg'),'refresh-turn')")
         test('Inherited game drafts get their own entry and immediate discard', "setGameField('overlay','Off');const b=q('.game-save-bar');check(motion(b,'save-bar-enter'),'game entry');check(!q('[data-action=save-game]').disabled,'save ready');click('[data-action=discard-game]');check(q('[data-action=reset-game]').disabled,'inheritance restored');check(q('.game-save-bar').hidden,'immediate game hide');")
-        test('Dialogs fade without moving their positioning context', "q('[data-action=add-game]').focus();click('[data-action=add-game]');const d=q('#dialog'),a=motion(d,'dialog-enter');check(a,'dialog entry');check(a.effect.getTiming().duration<=140,'bounded dialog');check(document.activeElement===q('#dialog-title'),'neutral focus');check(getComputedStyle(d).transform==='none','fixed-menu context stable');q('#dialog [name=name]').value='Retained fixture draft';a.pause();a.currentTime=70;")
+        test('Dialogs fade without moving their positioning context', "click('.library-more summary');q('[data-action=add-game]').focus();click('[data-action=add-game]');const d=q('#dialog'),a=motion(d,'dialog-enter');check(a,'dialog entry');check(a.effect.getTiming().duration===170,'bounded dialog');check(document.activeElement===q('#dialog-title'),'neutral focus');check(getComputedStyle(d).transform==='none','fixed-menu context stable');q('#dialog [name=name]').value='Retained fixture draft';a.pause();a.currentTime=70;")
         snap('motion-dialog-entry')
-        test('Dialog entry can be cancelled immediately with focus restored', "click('#dialog [data-close]');check(!q('#dialog').open,'closed now');check(!q('#dialog').getAnimations().length,'animation cancelled');check(document.activeElement===q('[data-action=add-game]'),'invoker focus restored');click('[data-action=add-game]');check(motion(q('#dialog'),'dialog-enter'),'reopen animates');")
-        pump(180)
+        test('Dialog entry can be cancelled immediately with focus restored', "click('#dialog [data-close]');check(!q('#dialog').open,'closed now');check(!q('#dialog').getAnimations().length,'animation cancelled');check(document.activeElement===q('.library-more summary'),'invoker focus restored');click('.library-more summary');click('[data-action=add-game]');check(motion(q('#dialog'),'dialog-enter'),'reopen animates');")
+        pump(260)
         test('Completed dialog is fully visible without a retained animation', "check(getComputedStyle(q('#dialog')).opacity==='1','readable final state');check(!q('#dialog').getAnimations().length,'dialog animation released');")
         snap('motion-dialog-ready')
         js("click('#dialog [data-close]')")
@@ -146,6 +175,7 @@ with WebviewFixture(__file__) as harness:
         test('Keyboard selection commits during entry and removes the menu', "key(trigger,'End');key(trigger,'Enter');check(select.value==='900','selection committed');check(!q('.precision-select-menu'),'no delayed removal');check(document.activeElement===trigger,'focus retained');trigger.click();check(motion(q('.precision-select-menu'),'dropdown-open'),'new opening animates');key(trigger,'Escape');check(!q('.precision-select-menu'),'Escape releases input immediately');check(q('.precision-select-exit').inert&&motion(q('.precision-select-exit'),'dropdown-close'),'closing surface is inert and animates');check(trigger.getAttribute('aria-expanded')==='false','accessible state closed');")
         test('Scroll dismisses a dropdown even during entry', "trigger.click();check(q('.precision-select-menu'),'open');q('.window-content').dispatchEvent(new Event('scroll'));check(!q('[data-select-surface]'),'scroll clears active and closing surfaces');")
         route('replay')
+        wait_for("q('.clip-filter-panel summary')?.getBoundingClientRect().height>0")
         test('Filters unfold at shared timing and rapid reversal preserves the latest choice', "window.filters=q('.clip-filter-panel');const summary=filters.querySelector('summary');summary.click();let a=filters.getAnimations()[0];check(a&&a.effect.getTiming().duration===220,'shared duration');a.pause();a.currentTime=100;summary.click();check(filters.querySelector('.clip-filter-fields').inert,'closing content cannot take focus');a=filters.getAnimations()[0];a.pause();a.currentTime=100;summary.click();filters.getAnimations()[0].finish();")
         pump(80)
         test('Settled filter details release temporary dimensions and remain usable', "check(filters.open&&!filters.getAnimations().length,'latest open state');check(filters.style.height===''&&filters.style.overflow==='','layout constraints released');check(!filters.querySelector('.clip-filter-fields').inert,'controls restored');")
@@ -155,36 +185,29 @@ with WebviewFixture(__file__) as harness:
         test('Externally closed Filters remain closed', "check(!filters.open&&!filters.getAnimations().length,'no late reopening');")
         js("window.compressionHeader=q('.clip-title-tools');window.compressionHeight=compressionHeader.getBoundingClientRect().height;check(!q('.clip-action-menu'),'no clip overflow menu');click('.clip-edit-actions [data-action=compress-selected-clip]')")
         wait_for("q('#trim-export-form')")
-        test('Direct compression opens without a menu or editor reflow', "check(compressionHeader.getBoundingClientRect().height===compressionHeight,'header stays fixed');click('#dialog [data-close]');bridge.steamSetup={available:true,configured:true,launch_options:'/usr/bin/redunar-steam-launch --app-id 42 -- %command%'};")
+        test('Direct compression opens without a menu or editor reflow', "check(compressionHeader.getBoundingClientRect().height===compressionHeight,'header stays fixed');click('#dialog [data-close]');bridge.steamState={running:false,pending:[],saved:[[42,true]],error:null};bridge.steamSetup={available:true,app_id:42,configured:true,launch_options:'/usr/bin/redunar-steam-launch --app-id 42 -- %command%'};")
         route('library')
-        test('Game More closes when Edit launch settings opens', "const more=q('.game-more');more.querySelector('summary').click();check(more.querySelector(':scope>div').getAnimations().length,'floating Library content animates');click('[data-action=edit-launch]');check(!more.open&&!more.querySelector(':scope>div').getAnimations().length,'action cancels unfolding');check(q('#dialog').open&&q('#edit-launch-form .steam-setup-card'),'action opens Steam launch settings');")
-        wait_for("q('#edit-launch-form .steam-configured-details')")
-        test('Steam options ease into the fold and reverse from the current height', """
-            check(!q('.game-more').open,'game menu stays closed');
-            window.steamDetails=q('#edit-launch-form .steam-configured-details');
-            const summary=steamDetails.querySelector('summary');
-            const height=()=>steamDetails.getBoundingClientRect().height;
-            const start=height();
-            summary.click();
-            const animation=steamDetails.getAnimations()[0];
-            check(animation.effect.getTiming().duration===220,'shared Steam duration');
-            animation.pause();animation.currentTime=55;
-            const end=parseFloat(animation.effect.getKeyframes().at(-1).height);
-            const first=(height()-start)/(end-start);
-            check(first>0.1&&first<0.4,'gradual first quarter');
-            animation.currentTime=110;
-            const middle=height();
-            summary.click();
-            const closing=steamDetails.getAnimations()[0];
-            closing.pause();closing.currentTime=0;
-            check(Math.abs(middle-height())<1,'reversal holds current height');
-            check(q('.steam-configured-options').inert,'folded controls cannot take focus');
-            summary.click();steamDetails.getAnimations()[0].finish();
+        wait_for("q('.game-more [data-action=manage-steam]:not([hidden])')")
+        test('Game More folds when Steam management opens', """
+            const more=q('.game-more');click('.game-more summary');
+            check(more.querySelector(':scope>div').getAnimations().length,'floating Library content animates');
+            click('.game-more [data-action=manage-steam]');
         """)
-        pump(80)
-        test('Expanded Steam controls remain intact and do not claim a launch', "check(steamDetails.open&&q('#steam-launch-options').readOnly,'read-only launch option');check(q('[data-copy-steam-options]'),'Copy stays available');check(!bridge.calls.some(c=>c.command==='launch_game'),'no game launched');")
+        wait_for("q('#manage-steam [data-steam-manual]:enabled')&&!q('.game-more').open")
+        test('Steam management settles before manual removal', """
+            check(!q('.game-more>div').getAnimations().length,'menu animation released');
+            check(q('#manage-steam').dataset.operation==='remove','configured game offers removal');
+            click('[data-steam-manual]');
+        """)
+        wait_for("q('#steam-launch-options')")
+        test('Manual removal opens a stationary read-only command without changing Steam', """
+            const command=q('#steam-launch-options');
+            check(command.readOnly&&command.value===bridge.steamSetup.launch_options,'exact launch option');
+            check(getComputedStyle(q('#dialog')).transform==='none','stable dialog');
+            check(!bridge.calls.some(c=>['launch_game','change_steam_integration'].includes(c.command)),'no automatic changes');
+        """)
         snap('motion-steam-open')
-        js("click('#edit-launch-form [data-close]')")
+        js("click('#dialog-body [data-close]')")
         route('global')
         window.resize(640,720)
         pump()
@@ -195,24 +218,41 @@ with WebviewFixture(__file__) as harness:
         # Evaluate the production stylesheet afresh under the reduced preference.
         view.reload();pump(500)
         wait_for("q('[data-global=scale]')?.value==='100'&&matchMedia('(prefers-reduced-motion: reduce)').matches")
+        test('Reduced motion places the underline immediately', """
+            click('[data-global-tab=metrics]');
+            const line=q('.global-tabs > .selection-indicator-line');
+            check(!line.hasAttribute('data-moving'),'no glide');
+            check(Math.abs(line.getBoundingClientRect().left-q('[data-global-tab=metrics]').getBoundingClientRect().left)<1,'new position');
+            click('[data-global-tab=overlay]');
+        """)
         test('Reduced motion keeps draft actions immediate and stationary', "editScale('105');const b=q('.settings-save-bar');check(!b.hidden&&!q('[data-action=save-global]').disabled,'actions ready');check(!b.getAnimations().length&&getComputedStyle(b).transform==='none','no bar motion: '+JSON.stringify({name:getComputedStyle(b).animationName,transform:getComputedStyle(b).transform,animations:b.getAnimations().map(a=>({name:a.animationName,state:a.playState}))}));click('[data-action=discard-global]');")
         route('overview')
         test('Reduced motion dropdowns release immediately', "const trigger=q('#save-duration').nextElementSibling;trigger.click();check(!q('.precision-select-menu').getAnimations().length,'no dropdown motion');key(trigger,'Escape');check(!q('[data-select-surface]'),'no retained surface');")
         route('library')
-        js("click('.game-more summary');click('[data-action=edit-launch]')")
-        wait_for("q('#edit-launch-form .steam-configured-details')")
-        test('Reduced motion Steam options settle immediately', """
-            const details=q('.steam-configured-details'),summary=details.querySelector('summary');
-            summary.click();check(details.open&&!details.getAnimations().length,'opened');
-            summary.click();check(!details.open&&!details.getAnimations().length,'closed');
-            click('#edit-launch-form [data-close]');
+        wait_for("q('.game-cover-actions > [data-action=manage-steam]:not([hidden])')")
+        js("click('.game-cover-actions > [data-action=manage-steam]')")
+        wait_for("q('#manage-steam [data-steam-manual]:enabled')")
+        test('Reduced motion Steam management opens and closes immediately', """
+            check(q('#dialog').open&&!q('#dialog').getAnimations().length,'no Steam dialog animation');
+            click('#dialog .dialog-close');
+            check(!q('#dialog').open,'closed immediately');
         """)
-        test('Reduced motion dialogs retain opening focus and cancellation', "q('[data-action=add-game]').focus();click('[data-action=add-game]');check(q('#dialog').open&&!q('#dialog').getAnimations().length,'no dialog motion');check(document.activeElement===q('#dialog-title'),'neutral focus');click('#dialog [data-close]');check(document.activeElement===q('[data-action=add-game]'),'focus restored');check(bridge.errors.length===0,bridge.errors.join('; '));")
+        test('Reduced motion dialogs retain opening focus and cancellation', "click('.library-more summary');q('[data-action=add-game]').focus();click('[data-action=add-game]');check(q('#dialog').open&&!q('#dialog').getAnimations().length,'no dialog motion');check(document.activeElement===q('#dialog-title'),'neutral focus');click('#dialog [data-close]');check(document.activeElement===q('.library-more summary'),'focus restored');check(bridge.errors.length===0,bridge.errors.join('; '));")
         route('replay')
+        wait_for("q('.clip-filter-panel[data-wide]')")
+        test('A wide clip rail shows both filters without a disclosure', """
+            const details=q('.clip-filter-panel');
+            check(details.open&&!details.querySelector('summary').getClientRects().length,'wide filters exposed');
+            const fields=qa('.clip-filter-fields .precision-select-trigger');
+            check(fields.length===2&&fields.every(field=>field.offsetWidth>0),'both filters visible');
+            check(!details.getAnimations().length,'no expansion animation');
+        """)
+        window.resize(1280,900)
+        wait_for("q('.clip-filter-panel summary')?.getBoundingClientRect().height>0")
         test('Reduced motion Filters open and close without delayed state', "const details=q('.clip-filter-panel');details.querySelector('summary').click();check(details.open&&!details.getAnimations().length,'immediate open');details.querySelector('summary').click();check(!details.open&&!details.getAnimations().length,'immediate close');")
         test('Reduced motion export busy feedback is a stationary labelled spinner', "const button=document.createElement('button');button.innerHTML='<span class=\"clip-export-spinner\"></span>Exporting…';document.body.append(button);check(!button.querySelector('span').getAnimations().length,'no spinner rotation');check(getComputedStyle(button.querySelector('span')).animationName==='none','stationary spinner');button.remove();")
         pump(300)
-        test('Settled workspace has no interaction animation work', "check(!document.getAnimations().some(a=>['dialog-enter','dropdown-open','dropdown-close','save-bar-enter'].includes(a.animationName||a.id)),'no residual interaction animation');")
+        test('Settled workspace has no interaction animation work', "check(!bridge.errors.length,bridge.errors.join('; '));check(!document.getAnimations().some(a=>['dialog-enter','dropdown-open','dropdown-close','save-bar-enter'].includes(a.animationName||a.id)),'no residual interaction animation');")
         (ARTIFACTS/'motion-checks.json').write_text(json.dumps(checks,indent=2)+'\n')
         print(f'PASS: {len(checks)} motion checks. Screenshots: {ARTIFACTS}')
     finally:

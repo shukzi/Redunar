@@ -47,3 +47,40 @@ test('native requests remain bounded and detached results only warm the cache',a
  pending[2]([255,216,255]);await flush();
  assert.equal(f.images.length,3);
 });
+
+test('a full History rail loads the selected banner before its 64 posters',async()=>{
+ const f=await fixture(Array.from({length:64},(_,i)=>i+1));
+ const banner=f.node(64);
+ banner.dataset={banner:'64'};
+ banner.hasAttribute=key=>key==='data-banner';
+ f.root.nodes.push(banner);
+ const calls=[];
+ f.load(async(command,args)=>{calls.push([command,args.gameId]);return null;});
+ await flush();
+ assert.deepEqual(calls[0],['game_banner','64']);
+ assert.equal(calls.filter(([command])=>command==='game_poster').length,64);
+});
+
+test('rapid reselection prioritizes the latest banner and finishes long poster lists',async()=>{
+ const f=await fixture(Array.from({length:102},(_,i)=>i+1));
+ const calls=[],release=[];
+ const call=async(command,{gameId})=>{
+  calls.push([command,gameId]);
+  if(calls.length<=2)await new Promise(resolve=>release.push(resolve));
+  return [255,216,255];
+ };
+ f.load(call);
+ for(const id of ['99','98','97']){
+  const banner=f.node(id);
+  banner.dataset={banner:id};
+  banner.hasAttribute=key=>key==='data-banner';
+  f.root.nodes=[...f.root.nodes.slice(0,102),banner];
+  f.load(call);
+ }
+ assert.equal(calls.length,2);
+ release.forEach(resolve=>resolve());
+ await flush();
+ assert.deepEqual(calls[2],['game_banner','97']);
+ assert.equal(calls.length,103);
+ assert.ok(f.root.nodes.every(node=>node.querySelector('img')));
+});

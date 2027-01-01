@@ -33,6 +33,5 @@ html[data-sidebar=collapsed] .sidebar-collapse-icon .sidebar-chevron { transform
 @media (prefers-reduced-motion: no-preference) {
   .sidebar { transition: width 220ms cubic-bezier(.2,0,0,1); }
   .app-shell { transition: margin-left 220ms cubic-bezier(.2,0,0,1); }
-  .sidebar-collapse-icon .sidebar-chevron { transition: transform 220ms cubic-bezier(.2,0,0,1); }
   #workspace .change-save-bar { transition: left 220ms cubic-bezier(.2,0,0,1); }
 }

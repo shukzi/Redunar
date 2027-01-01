@@ -1,0 +1,261 @@
+/* Keep navigation attached to the window and limit the width of settings rows. */
+html:not([data-page="replay-menu"]) {
+ --frame-x:max(0px, (100vw - 1580px) / 2);
+ --dock-inset:clamp(12px,1.35vw,22px);
+}
+html:not([data-page="replay-menu"]) .window-content{padding-inline:var(--frame-x)}
+html:not([data-page="replay-menu"]) .app-shell{margin-left:var(--sidebar-width)}
+html:not([data-page="replay-menu"]) body #workspace{padding:22px var(--dock-inset) 24px;max-width:none}
+html:not([data-page="replay-menu"]) body[data-unsaved=true] #workspace{padding-bottom:144px}
+html[data-page] #workspace .change-save-bar{
+ left:calc(var(--frame-x) + var(--sidebar-width) + var(--dock-inset));
+ right:calc(var(--frame-x) + var(--dock-inset));bottom:16px
+}
+#workspace .game-cover-actions [hidden]{display:none}
+
+.workspace-heading{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-bottom:16px}
+#workspace .workspace-heading h1{margin:0;font-size:23px;letter-spacing:-.7px;font-weight:600;line-height:36px}
+#workspace .workspace-heading .button{min-height:36px;height:36px}
+#workspace .workspace-heading [data-action=reload-games]{width:40px;padding:0}
+html[data-page=library] #workspace .library-editor{border:0;background:transparent;overflow:visible}
+html[data-page=library] #workspace .library-editor .game-cover{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;padding:14px 18px;min-height:0;height:auto;border:1px solid #303030;background:#151515;border-radius:12px}
+#workspace .game-cover-banner{border-radius:11px;overflow:hidden}
+
+html[data-page=library] #workspace .library-editor .game-profile-editor{padding:0;margin:0;background:transparent}
+html[data-page=library] #workspace .library-editor .profile-tabs,html[data-page=global] #workspace .global-tabs{margin:10px 0 16px;gap:22px}
+#workspace .game-detection{padding:8px 20px 20px;border:1px solid #303030;border-radius:12px;background:#141414}
+html[data-page] #workspace .overlay-settings-page{gap:16px;align-items:start}
+html[data-page] #workspace .overlay-settings-page > .panel{padding:18px 20px;gap:16px;border-radius:12px}
+html[data-page] #workspace .overlay-settings-page :is(.overlay-setting-row,.live-overlay-panel,.session-metrics-panel,.overlay-appearance-fields>.field){padding-block:10px;min-height:0}
+html[data-page] #workspace .overlay-settings-page .overlay-preview-panel{min-height:180px;height:188px}
+html[data-page] #workspace .overlay-settings-page .overlay-scene{min-height:0;height:100%}
+html[data-page] #workspace .overlay-editor-panels{margin-top:8px}
+html[data-page] #workspace :is(.replay-settings-page,.global-grid,.overview-grid){gap:16px}
+
+html[data-page=library] #workspace #game-profile-editor .profile-tabs{margin:12px 0 16px;flex-wrap:wrap;gap:0 20px}
+html[data-page] #workspace .overlay-settings-page .overlay-settings-panel .overlay-preview-panel>.overlay-scene{height:100%}
+
+html[data-page] #workspace .overlay-settings-page .overlay-settings-editor .overlay-appearance-fields>.field{padding-block:10px}
+html[data-page=library] #workspace .library-editor .game-cover-banner{inset:0;border-radius:inherit}
+
+html[data-page=library] #workspace .library-editor .game-cover::after{border-radius:inherit}
+
+#workspace #game-profile-editor .overlay-editor-panel>:is(.live-overlay-panel,.session-metrics-panel){padding:12px 0 16px;border:0;border-bottom:1px solid #303030;background:transparent}
+#workspace #game-profile-editor .overlay-field-row h3{margin:0;font-size:13px;font-weight:500}
+
+html[data-page=library] #workspace .library-editor .game-cover{min-height:160px;padding:24px;align-items:flex-end}
+html[data-page=library] #workspace .library-editor .game-cover-banner img{opacity:.24;filter:grayscale(1);object-position:center}
+#workspace .library-switcher{min-width:0}
+
+#workspace .pinned-list{display:flex;gap:8px}
+#workspace .pinned-list button{display:flex;align-items:center;gap:10px;min-width:0;padding:8px 12px;border:1px solid #303030;border-radius:9px;background:#151515;text-align:left;color:#eee;cursor:pointer}
+
+#workspace .pinned-list button:hover{background:#202020}
+#workspace .pinned-list button[aria-pressed=true]{background:#271719;border-color:#83373e}
+#workspace .pinned-list button span:last-child{min-width:0;display:grid;gap:3px}
+#workspace .pinned-list strong{font:500 13px "Noto Sans";text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
+#workspace .pinned-list small{color:#aaa;font-size:11px}
+#workspace .pinned-list .game-mark{display:grid;place-items:center;flex:none;width:32px;height:44px;background:linear-gradient(135deg,#402125,#151515);border-radius:5px;overflow:hidden}
+#workspace .pinned-list .game-mark img{width:100%;height:100%;object-fit:cover}
+
+html[data-page=library] #workspace .pinned-list button{flex:none;padding:6px 13px 6px 8px}
+html[data-page=library] #workspace .pinned-list .game-mark{width:22px;height:30px}
+html[data-page=library] #workspace .pinned-list small{display:none}
+html[data-page=library] #workspace .with-games{gap:12px}
+
+#workspace .game-title{min-width:0;max-width:100%;overflow-wrap:anywhere}
+#workspace .game-title h2{margin:0 0 4px;font-size:21px}
+#workspace .game-title small{color:#bbb;font-size:12px}
+html[data-page=library] #workspace .pinned-list .has-draft strong:after{content:" ●";color:#ed555c}
+
+html[data-page=library] #workspace .library-switcher{display:flex;align-items:center;gap:12px;overflow:visible;min-width:0}
+html[data-page=library] #workspace .pinned-list{min-width:0;flex:0 1 auto}
+html[data-page=library] #workspace .pinned-list button{flex:0 1 auto;min-width:0;max-width:210px}
+html[data-page=library] #workspace .pinned-list .game-mark{flex:none}
+html[data-page=library] #workspace .library-switcher .game-picker{width:auto;flex:none;container-type:normal;margin:0}
+html[data-page=library] #workspace .library-switcher #choose-game{min-height:42px;width:auto;padding:0 13px;border:1px solid #383838;background:#1a1a1a;font-size:13px;gap:10px}
+html[data-page=library] #workspace .library-switcher #choose-game:hover{background:#242424}
+html[data-page=library] #workspace .library-switcher #choose-game svg{width:16px;height:16px}
+html[data-page=library] #workspace .library-switcher .picker-search label{display:flex;max-width:none;margin-bottom:0}
+html[data-page=library] #workspace .library-switcher #game-picker{z-index:60}
+#workspace .game-more>div{width:242px;max-width:calc(100vw - 42px);padding:6px;gap:3px;border-radius:11px;background:#1b1b1b}
+#workspace .game-more>div .button{width:100%;height:39px;font-size:13px;padding:0 12px;border:0;background:transparent;text-align:left;justify-content:flex-start}
+#workspace .game-more>div .button:hover:enabled,#workspace .game-more>div .button:focus-visible{background:#303030}
+#workspace .game-more>div .button[data-action=remove-game]{color:#ff979d;border-top:1px solid #383838;border-radius:0 0 6px 6px}
+#workspace .game-more summary{gap:9px}
+@media(max-width:850px){html[data-page=library] #workspace .library-switcher{flex-wrap:wrap}html[data-page=library] #workspace .pinned-list{max-width:100%}}
+#workspace .pin-heading,#workspace .pick-entry,#workspace .favorite{display:flex;align-items:center;gap:6px;min-width:0}
+#workspace .pick-entry{margin:2px 0}
+#workspace #game-picker .pick-entry .library-game{flex:1;min-width:0}
+#workspace .pin-heading h2{margin-bottom:0}
+#workspace .pin-heading{margin-bottom:4px}
+html[data-page=library] #workspace button.pin-game,html[data-page=library] #workspace .favorites button.pin-game{display:grid;place-items:center;cursor:pointer;width:32px;height:32px;min-width:32px;padding:0;border:0;border-radius:6px;background:transparent;color:#aaa}
+html[data-page=library] #workspace .pin-game svg{width:17px;height:17px}
+html[data-page=library] #workspace button.pin-game[aria-pressed=true]{color:#ff737a}
+html[data-page=library] #workspace .pin-game[aria-pressed=true] .icon-strokes{fill:currentColor}
+html[data-page=library] #workspace button.pin-game:hover{color:white;background:#ffffff14}
+html[data-page=library] #workspace .favorites{flex:1;overflow-x:auto;scrollbar-width:thin;align-items:center;padding:2px;gap:8px}
+#workspace .favorite{border:1px solid #333;background:#181818;border-radius:9px;gap:0;flex:none;padding-right:3px}
+#workspace .favorite:has([data-pinned-game][aria-pressed=true]){background:#281719;border-color:#83373e}
+html[data-page=library] #workspace .favorite button[data-pinned-game]{border:0;background:transparent;padding:5px 6px 5px 8px;max-width:194px}
+#workspace .favorite:hover{border-color:#666}
+#workspace .pin-tip{color:#999;font-size:12px}
+#workspace .favorite button:focus-visible,#workspace .pin-game:focus-visible{outline:2px solid #ff858a;outline-offset:-2px}
+
+#workspace .workspace-heading{gap:20px;align-items:center;margin-bottom:18px}
+#workspace .workspace-heading h1{font-size:24px;line-height:38px;letter-spacing:-.7px}
+#workspace .workspace-heading .library-switcher{flex:1;min-width:0}
+#workspace .workspace-heading .library-tools,#workspace .scan-split{display:flex;align-items:center;gap:8px}
+#workspace .workspace-heading .library-tools{margin-left:auto}
+#workspace .workspace-heading .library-tools .button{height:38px;min-height:38px}
+#workspace .scan-split{gap:0;position:relative;z-index:8}
+#workspace .scan-split [data-action=scan-games]{border-radius:8px 0 0 8px;white-space:nowrap;gap:8px}
+#workspace .scan-split summary.button{display:flex;justify-content:center;align-items:center;width:37px;list-style:none;padding:0;border-left:none;border-radius:0 8px 8px 0;cursor:pointer}
+#workspace .scan-split summary svg{width:15px}
+#workspace .scan-split details{position:relative}
+#workspace .library-more>div{min-width:195px;border-radius:10px;background:#1b1b1b}
+#workspace .library-more>div button{display:flex;width:100%;justify-content:flex-start;padding-inline:12px}
+#workspace .library-more>div button:is(:hover,:focus-visible){background:#292929}
+#workspace .library-more:not([open])>div{display:none}
+
+html[data-page] #workspace .overlay-settings-page>.panel,html[data-page] #workspace .context-panel,html[data-page] #workspace .context-grid>div>.panel,html[data-page=settings] #workspace .panel{border:0;background:#141414;border-radius:12px;padding:20px}
+html[data-page] #workspace .overlay-settings-page .overlay-settings-panel{display:flex;flex-direction:column;align-items:stretch;gap:14px}
+html[data-page] #workspace .overlay-preview-heading{display:flex;align-items:center;justify-content:space-between;font-size:12px;color:#aaa}
+html[data-page] #workspace :is(.overlay-preview-heading,.context-panel,.overlay-settings-editor,.context-grid .panel,.settings-preferences,.updates-heading)>h2{font-size:16px;line-height:24px;color:#eee;font-weight:600;letter-spacing:-.3px;margin:0}
+#workspace .context-panel p{margin:6px 0 0;color:#aaa;font-size:12px;line-height:1.6;overflow-wrap:anywhere}
+html[data-page] #workspace .overlay-editor-panel>:is(.live-overlay-panel,.session-metrics-panel){padding:10px 0 14px;border:0;border-bottom:1px solid #303030;background:transparent}
+#workspace .overlay-editor-panel .overlay-field-row{display:flex;align-items:center;justify-content:space-between;gap:12px}
+#workspace .overlay-editor-panel .overlay-field-row p{margin:5px 0 0;font-size:12px;color:#aaa}
+html[data-page] #workspace :is(.overlay-settings-page,.context-grid,.settings-preferences) :is(.overlay-setting-copy h3,.overlay-field-row h3,.field>div:first-child>label,.metric-toggle-name,.microphone-gain-label){font-size:14px;font-weight:500;line-height:1.45;margin:0;color:#eee}
+html[data-page] #workspace :is(.overlay-setting-copy h3,.overlay-field-row h3,.field>div:first-child>label,.metrics-title):has(+[data-inherit]){display:inline}
+html[data-page] #workspace :is(.context-grid,.overlay-settings-page) :is(.field,.overlay-setting-row){border-color:#2b2b2b;min-height:60px;padding-block:12px}
+html[data-page] #workspace :is(.context-grid,.overlay-settings-page) :is(.field p,.overlay-field-row p){font-size:12px;color:#aaa}
+html[data-page] #workspace #game-profile-editor [data-inherit]{display:inline-flex;align-items:center;gap:5px;margin-left:8px;padding:2px 6px;min-height:23px;background:#302022;border:0;color:#ff9b9f;font-size:11px;border-radius:5px;cursor:pointer;vertical-align:middle}
+/* Keep the label footprint identical when Reset becomes available. */
+html[data-page] #workspace #game-profile-editor [data-inherit][hidden]{display:inline-flex!important;visibility:hidden;pointer-events:none}
+#workspace [data-inherit]:hover{filter:brightness(1.3)}
+#workspace .context-grid{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(310px,1fr);align-items:start;gap:16px}
+#workspace .context-grid>div{min-width:0}
+#workspace .context-grid:has(>[data-context=match]){align-items:stretch}
+#workspace .context-grid:has(>[data-context=match])>div{display:grid}
+#workspace .context-grid .context-panel[data-context=match]{position:static;display:flex;flex-direction:column}
+#workspace .context-panel[data-context=match] dl{flex:1;align-content:start}
+#workspace .context-panel dl{display:grid;grid-template-columns:1fr auto;gap:14px 12px;color:#aaa;font-size:13px;margin:18px 0;border-bottom:1px solid #303030;padding-bottom:18px}
+#workspace .context-panel dd{margin:0;color:#eee;text-align:right;max-width:180px;overflow-wrap:anywhere}
+#workspace .context-grid .section-heading{flex-wrap:wrap}
+html[data-page=global] #workspace .global-tabs{display:flex;gap:22px;border:none;border-bottom:1px solid #303030;border-radius:0;background:transparent;padding:0;width:100%;flex-wrap:wrap}
+html[data-page=global] #workspace .global-tabs>button{padding:10px 0 14px;min-height:44px;background:transparent;border:0;border-radius:0}
+html[data-page] #workspace :is(.global-tabs,#game-profile-editor .profile-tabs)>button{position:relative}
+
+html[data-page] #workspace .overlay-settings-page{grid-template-columns:minmax(0,1.65fr) minmax(345px,1fr)}
+html[data-page] #workspace .overlay-settings-panel{grid-area:1/2}
+html[data-page] #workspace .overlay-settings-editor{grid-area:1/1}
+@media(min-width:1210px){#workspace .context-panel,#workspace .overlay-settings-panel{position:sticky;top:18px}}
+@media(max-width:1209px){
+html[data-page] #workspace .overlay-settings-page,#workspace .context-grid{grid-template-columns:minmax(0,1fr)}
+html[data-page] #workspace .overlay-settings-panel{grid-area:2/1}
+}
+
+@media(max-width:1090px){#workspace .workspace-heading .library-switcher{order:3;flex:1 0 100%}#workspace .workspace-heading{gap:10px}}
+#workspace .context-grid .shortcut-rows{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,390px),1fr));gap:0 24px}
+#workspace .context-grid .shortcut-rows .field{min-height:56px}
+
+html[data-page] #workspace .workspace-heading{margin-bottom:22px}
+html[data-page=library] #workspace .library-editor{border:1px solid #303030;border-radius:15px;background:#111}
+html[data-page=library] #workspace .library-editor .game-cover{border:none;border-radius:14px 14px 0 0;background:#111}
+html[data-page=library] #workspace .library-editor .game-cover-banner{border-radius:14px 14px 0 0}
+html[data-page=library] #workspace .library-editor .game-cover:after{background:linear-gradient(90deg,#0d0d0deb,transparent 65%),linear-gradient(0deg,#111,transparent 90%)}
+html[data-page=library] #workspace .library-editor .game-cover-banner img{opacity:.36}
+html[data-page] #workspace .game-cover .pin-heading h2{font-size:23px;letter-spacing:-.55px}
+html[data-page] #workspace .game-cover .game-title small{font-size:13px}
+html[data-page] #workspace :is(.game-cover-actions,.library-tools) .button{min-height:40px;font-size:13px}
+html[data-page=library] #workspace .library-editor #game-profile-editor{padding:0 24px 24px}
+html[data-page=library] #workspace #game-profile-editor .profile-tabs,html[data-page=global] #workspace .global-tabs{margin:6px 0 24px;gap:0 28px;border-bottom:1px solid #333}
+html[data-page] #workspace :is(.profile-tabs,.global-tabs)>button{min-height:50px;font-size:14px;font-weight:500}
+html[data-page] #workspace :is(.overlay-settings-page,.context-grid){gap:22px}
+html[data-page] #workspace :is(.overlay-settings-page>.panel,.context-panel,.context-grid>div>.panel){border:1px solid #323232;border-radius:14px;background:#101010;padding:22px 24px}
+html[data-page] #workspace :is(.context-grid,.overlay-settings-page) :is(.field,.overlay-setting-row){padding-block:16px;min-height:70px;border-color:#303030}
+html[data-page] #workspace :is(.overlay-setting-copy p,.field p,.context-panel p),html[data-page] #workspace #game-profile-editor .overlay-field-row p{font-size:13px;line-height:1.55}
+html[data-page] #workspace #game-profile-editor .overlay-field-row h3{font-size:14px}
+html[data-page] body #workspace :is(.overlay-settings-editor,.overlay-preview-heading,.context-panel)>h2{font-size:17px}
+@media(min-width:1210px){
+html[data-page=library] #workspace #game-profile-editor .overlay-settings-page,html[data-page=global] #workspace .overlay-settings-page,html[data-page] #workspace .context-grid{grid-template-columns:minmax(0,1.9fr) minmax(335px,1fr)}
+}
+
+html[data-page] #workspace #game-picker .pick-entry{margin:0;gap:10px}
+html[data-page] #workspace #game-picker .pick-entry+.pick-entry{margin-top:8px}
+html[data-page] #workspace #game-picker .pick-entry .library-game{transform:none}
+html[data-page] #workspace #game-picker .pick-entry .library-game:hover:not(.selected,[aria-pressed=true],[aria-current=true],:focus-visible){background:#262626;border-color:transparent;box-shadow:none}
+
+/* Replay capture and microphone settings */
+html[data-page] #workspace .capture-grid .recording-panel{position:static;min-width:0}
+html[data-page] #workspace .recording-panel .field{display:flex;align-items:center;justify-content:space-between;gap:14px}
+html[data-page] #workspace .recording-panel .microphone-device{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+#workspace .recording-panel .microphone-device-controls{justify-content:flex-start;gap:10px}
+#workspace .recording-panel .microphone-device-controls .precision-select{flex:1 1 145px;max-width:100%}
+
+#workspace .recording-panel .microphone-controls{grid-template-columns:minmax(0,1fr);gap:0;border-bottom:0;padding:16px 0 0}
+#workspace .recording-panel .microphone-gain-heading label{font-size:14px;font-weight:500}
+#workspace .recording-panel .microphone-fields{gap:20px}
+#workspace .recording-panel .microphone-test-status{margin:0;font-size:12px}
+@media(min-width:1210px){
+ html[data-page] #workspace .context-grid.capture-grid{grid-template-columns:minmax(0,1.55fr) minmax(365px,1fr)}
+}
+html[data-page] body #workspace .context-grid.capture-grid :is(.recording-panel,.controls-panel)>h2{font-size:16px;line-height:24px}
+#workspace .capture-grid .recording-panel>h2+.field{margin-top:15px}
+
+html[data-page=overview] #workspace .session-banner [hidden]{display:none}
+html[data-page=overview] #workspace #session-idle-help{margin:4px 0 0;color:#aaa;font-size:13px;line-height:1.55}
+/* Dividers separate visible settings. The panel already supplies its outer edge. */
+html[data-page] :is(#workspace,#dialog) :is(.field,.overlay-setting-row,.microphone-controls,.module-toggle,.metric-toggle-row):not(:has(~ :not([hidden],script,template,input[type=hidden]))){
+ border-bottom:0;
+}
+html[data-page=library] #workspace .game-detection>.field:last-child{padding-bottom:0}
+
+/* In a grid, each column ends at its own last option. */
+#workspace .shortcut-rows{container-type:inline-size}
+@container (min-width:804px){
+ html[data-page] #workspace .shortcut-rows>.field:nth-last-child(-n+2 of .field:not([hidden])){border-bottom:0}
+}
+@container (min-width:1218px){
+ html[data-page] #workspace .shortcut-rows>.field:nth-last-child(-n+3 of .field:not([hidden])){border-bottom:0}
+}
+@media(min-width:761px){
+ html[data-page] #workspace .overlay-settings-editor .metric-toggles>label.metric-toggle-row:nth-last-child(-n+2 of .metric-toggle-row:not([hidden])){border-bottom:0}
+}
+
+html[data-page] #workspace #game-profile-editor .overlay-palette-block{column-gap:12px}
+html[data-page] #workspace #game-profile-editor .overlay-palette-block [data-inherit]{margin-left:6px;padding-inline:4px}
+
+/* Zero gain is one third of the way from -12 to +24 dB. */
+#workspace .voice-track{position:relative;display:grid;align-items:center}
+#workspace .voice-track::after{
+ content:'';position:absolute;top:calc(50% + 11px);left:calc((100% - 18px) / 3 + 9px);
+ width:1px;height:6px;border-radius:1px;background:#888;pointer-events:none
+}
+#workspace .voice-check{
+ display:grid;gap:17px;padding:16px;min-width:0;background:#0d0d0e;
+ border:1px solid #323234;border-radius:14px
+}
+#workspace .voice-check .microphone-meter-wrap{gap:12px}
+#workspace .voice-check .microphone-meter-label{align-items:center;font-size:12px;line-height:18px}
+#workspace .voice-check .microphone-meter-label>span:first-child{color:#eee;font-size:13px;font-weight:500}
+#workspace .voice-check .microphone-protection{order:2;font-size:12px;gap:6px}
+#workspace .voice-check .microphone-protection .icon{width:15px;height:15px}
+#workspace .voice-check [data-microphone-peak]{font-variant-numeric:tabular-nums}
+#workspace .voice-check [data-microphone-peak]:empty{display:none}
+#workspace .voice-check .microphone-protection:has(+ [data-microphone-peak]:not(:empty)){display:none}
+#workspace .voice-check .microphone-meter{height:10px;border-radius:3px;background:#343436;mask-image:repeating-linear-gradient(90deg,black 0 calc(2.5% - 2px),transparent calc(2.5% - 2px) 2.5%)}
+#workspace .voice-check .microphone-test-row{gap:10px 14px}
+#workspace .voice-check .microphone-test-status{flex:1 1 124px;text-align:right;line-height:1.55}
+#workspace .voice-check :is([data-microphone-test],[data-microphone-stop]){
+ min-height:40px;padding:8px 14px;background:#232325;border:1px solid #424245;
+ color:#eee;border-radius:10px;font-size:13px
+}
+#workspace .voice-check :is([data-microphone-test],[data-microphone-stop]):enabled:hover{background:#2c2c2f;border-color:#555}
+#workspace .voice-check .microphone-test-row:has([data-microphone-stop]:not([hidden])) [data-microphone-test]{display:none}
+
+#workspace .clip-filter-panel[data-wide]{background:none;border:0}
+#workspace .clip-filter-panel[data-wide] summary{display:none}
+#workspace .clip-filter-panel[data-wide] .clip-filter-fields{grid-template-columns:repeat(2,minmax(0,1fr));padding:0}
+#workspace :is(.recording-panel,.controls-panel) .precision-select-trigger{min-height:46px}

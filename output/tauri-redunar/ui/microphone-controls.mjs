@@ -41,21 +41,23 @@ function text(element,value){if(element.textContent!==value)element.textContent=
 function property(element,name,value){if(element[name]!==value)element[name]=value;}
 function attribute(element,name,value){if(element.getAttribute(name)!==value)element.setAttribute(name,value);}
 
-const idleStatus='6-second check · not saved';
+const idleStatus='6 seconds · Not saved';
 const playbackTime=value=>{const seconds=Math.max(0,Math.floor(Number.isFinite(value)?value:0));return `${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,'0')}`;};
 export function microphoneControlsMarkup(gain=0, icon=()=> '') {
   const level=Number.isInteger(gain)&&gain>=-12&&gain<=24?gain:0;
   return `<section class="microphone-controls" aria-label="Microphone recording level">
-    <div class="microphone-gain-label">Microphone recording<small id="microphone-gain-help">Adjust your voice in saved clips.<br>Other apps stay unchanged.</small></div>
+    <span id="microphone-gain-help" hidden>Adjust your voice in saved clips without changing other apps.</span>
     <div class="microphone-fields">
-      <div class="microphone-gain-slider" data-slider-control><div class="microphone-gain-heading"><label for="microphone-gain">Voice level</label>${sliderValueMarkup({id:'microphone-gain-value',label:'Microphone recording level',value:level,unit:'dB'})}</div><input id="microphone-gain" type="range" data-tactile-range min="-12" max="24" step="1" value="${level}" aria-label="Microphone recording level" aria-describedby="microphone-gain-help microphone-test-status"></div>
-      <div class="microphone-meter-wrap"><div class="microphone-meter-label"><span>Voice meter</span><span data-microphone-peak>Start a test to check</span></div><div class="microphone-meter" role="meter" aria-label="Recorded voice level" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-valuetext="No measurement"><i></i></div></div>
-      <div class="microphone-test-row"><button type="button" class="button secondary" data-microphone-test>Test microphone</button><button type="button" class="text-button" data-microphone-stop hidden>Stop test</button><span class="microphone-protection">${icon('shieldCheck')}<span>Peak protection</span></span></div>
-      <p class="microphone-test-status" id="microphone-test-status" role="status">${idleStatus}</p>
+      <div class="microphone-gain-slider" data-slider-control><div class="microphone-gain-heading"><div><label for="microphone-gain">Voice level</label></div>${sliderValueMarkup({id:'microphone-gain-value',label:'Microphone recording level',value:level,unit:'dB'})}</div><div class="voice-track"><input id="microphone-gain" type="range" data-tactile-range min="-12" max="24" step="1" value="${level}" aria-label="Microphone recording level" aria-describedby="microphone-gain-help microphone-test-status"></div></div>
+      <div class="voice-check">
+      <div class="microphone-meter-wrap"><div class="microphone-meter-label"><span>Voice meter</span><span class="microphone-protection">${icon('shieldCheck')}<span>Peak limiter</span></span><span data-microphone-peak></span></div><div class="microphone-meter" role="meter" aria-label="Recorded voice level" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-valuetext="No measurement"><i></i></div></div>
+      <div class="microphone-test-row"><button type="button" class="button secondary" data-microphone-test>Test microphone</button><button type="button" class="text-button" data-microphone-stop hidden>Stop test</button>
+      <p class="microphone-test-status" id="microphone-test-status" role="status">${idleStatus}</p></div>
       <div class="microphone-playback" hidden>
         <button type="button" class="icon-button" data-microphone-play aria-label="Play microphone test" aria-pressed="false" disabled>${icon('play')}</button>
         <div class="microphone-test-track"><div class="microphone-meter-label"><span>Test recording</span><span data-microphone-time>0:00 / 0:00</span></div><input type="range" min="0" max="0" value="0" step="0.01" data-microphone-seek aria-label="Microphone test position" disabled></div>
         <button type="button" class="text-button" data-microphone-clear>Clear</button>
+      </div>
       </div>
       <audio preload="metadata" aria-label="Microphone test playback" hidden></audio>
     </div>
@@ -70,9 +72,9 @@ export function microphoneControls({call, saved, locked, enabled, live, updateSl
     const peak=levels&&Number.isFinite(levels.peak)?Math.max(0,Math.min(1,levels.peak)):null;
     const value=peak===null?0:Math.round(peak*100);
     const meter=root.querySelector('[role="meter"]');attribute(meter,'aria-valuenow',String(value));
-    attribute(meter,'aria-valuetext',peak===null?'No measurement':`${value} percent${levels.limiting?', peak protection active':''}`);
+    attribute(meter,'aria-valuetext',peak===null?'No measurement':`${value} percent${levels.limiting?', peak limiter active':''}`);
     meter.querySelector('i').style.width=value+'%';
-    text(root.querySelector('[data-microphone-peak]'),peak===null?(objectUrl?'Test finished':'Start a test to check'):levels.limiting?'Peak protection':peak===0?'Silent':Math.max(-60,Math.round(20*Math.log10(peak)))+' dBFS');
+    text(root.querySelector('[data-microphone-peak]'),peak===null?(objectUrl?'Test finished':''):levels.limiting?'Peak limiter':peak===0?'Silent':Math.max(-60,Math.round(20*Math.log10(peak)))+' dBFS');
   }
   function paintPlayback() {
     if(!root)return;
@@ -115,7 +117,7 @@ export function microphoneControls({call, saved, locked, enabled, live, updateSl
     if(state.phase==='starting')status('Opening the selected microphone…');
     if(state.phase==='recording')status(`Speak normally — recording ${state.seconds_recorded} / 6 seconds.`);
     if(state.phase==='ready') {
-      status('Test ready. Listen back to check your recorded voice.');
+      status('Play back your test to check the volume.');
       if(state.bytes){
         if(!Array.isArray(state.bytes)||state.bytes.length>1_152_044){status('The microphone test returned invalid audio.',true);void test.cancel();}
         else{

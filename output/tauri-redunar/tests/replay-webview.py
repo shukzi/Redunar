@@ -507,7 +507,7 @@ with tempfile.TemporaryDirectory(prefix="redunar-replay-ui-") as temporary:
         pump(350)
         screenshot('export-spinner-progress.png')
         window.resize(360,800);pump(250)
-        js("(()=>{const dialog=document.querySelector('#dialog');check(dialog.scrollWidth<=dialog.clientWidth,'narrow progress dialog fits');const cancel=document.querySelector('[data-export-cancel]').getBoundingClientRect(),working=document.querySelector('[data-export-working]').getBoundingClientRect();check(cancel.right<=working.left,'narrow buttons stay separate');})()")
+        js("(()=>{const dialog=document.querySelector('#dialog');check(dialog.scrollWidth<=dialog.clientWidth,'narrow progress dialog fits');const cancel=document.querySelector('[data-export-cancel]').getBoundingClientRect(),working=document.querySelector('[data-export-working]').getBoundingClientRect();check(cancel.right<=working.left||cancel.bottom<=working.top||working.bottom<=cancel.top,'narrow buttons stay separate');})()")
         screenshot('export-spinner-narrow.png')
         window.resize(1400,1000);pump(250)
         js("check(document.querySelector('#clip-export-output').textContent==='Exporting clip · 1.23 MB','current measured output size');bridge.exportPhase='analysing';bridge.exportBytes=9876543;")
@@ -564,7 +564,7 @@ with tempfile.TemporaryDirectory(prefix="redunar-replay-ui-") as temporary:
         js("""(()=>{
          const bar=document.querySelector('#dialog .dialog-actions');
          const actions=bar.querySelectorAll('button');
-         check(actions.length===3&&[...actions].every(button=>Math.abs(button.getBoundingClientRect().width-bar.clientWidth/3)<1),'three equal completion actions');
+         check(actions.length===3&&[...actions].every(button=>button.offsetWidth>0&&button.offsetWidth<bar.clientWidth&&bar.scrollWidth<=bar.clientWidth),'three compact completion actions fit');
          check(!document.querySelector('#dialog .dialog-close').disabled,'header dismissal restored after export');
         })()""")
         js("check(document.querySelector('#dialog-title').textContent==='Clip compressed','legacy compression completion heading');check(document.querySelector('[data-action=show-export-folder]')&&document.querySelector('[data-action=open-exported-clip]'),'compression completion actions');document.querySelector('#dialog [data-close]').click()")

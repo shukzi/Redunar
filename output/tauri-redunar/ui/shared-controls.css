@@ -1,0 +1,145 @@
+/* Keep the scroll rail inside the menu and clear of its rounded corners. */
+html[data-page] body [data-select-surface][data-focus-plate][role=listbox],
+html[data-page] #workspace :is(.game-more,.library-more) > div,
+html[data-page] #workspace #game-picker {
+  background: #101010; border: 1px solid #363636; border-radius: 14px; padding: 6px;
+  box-shadow: 0 12px 30px #0009; --select-hover: #1c1c1c;
+}
+html[data-page] #workspace #game-picker { padding: 10px; }
+html[data-page] body [data-select-surface][data-focus-plate][role=listbox] {
+  border: 7px solid #131313; background: #131313; padding: 0;
+  outline: 1px solid #393939; outline-offset: -1px;
+}
+html[data-page] body [data-select-surface][data-focus-plate][role=listbox].precision-select-scrolls {
+  padding-inline-end: 14px; border-inline-end-width: 4px;
+}
+html[data-page] body [data-select-surface][data-focus-plate]::before { border-radius: 9px; }
+html[data-page] body :is([data-select-surface],.discovery-list,.trashed-clip-list,.trash-delete-list,#dialog) {
+  scrollbar-width: auto !important; scrollbar-color: #666 transparent !important;
+}
+@supports selector(::-webkit-scrollbar) {
+  html[data-page] body [data-select-surface][data-focus-plate][role=listbox].precision-select-scrolls { padding-inline-end: 6px; }
+  html[data-page] body :is([data-select-surface],.discovery-list,.trashed-clip-list,.trash-delete-list,#dialog) { scrollbar-color: auto !important; }
+  html[data-page] body :is([data-select-surface],.discovery-list,.trashed-clip-list,.trash-delete-list,#dialog)::-webkit-scrollbar { width: 12px; }
+  html[data-page] body :is([data-select-surface],.discovery-list,.trashed-clip-list,.trash-delete-list,#dialog)::-webkit-scrollbar-thumb {
+    background: #666; border: 2px solid transparent; background-clip: padding-box; border-radius: 6px;
+  }
+  html[data-page] body :is([data-select-surface],.discovery-list,.trashed-clip-list,.trash-delete-list,#dialog)::-webkit-scrollbar-thumb:hover { background-color: #777; }
+}
+html[data-page] body [data-select-surface] .precision-select-option,
+html[data-page] #workspace :is(.game-more,.library-more) > div button.button {
+  min-height: 42px; padding: 10px 14px; border: 1px solid transparent; border-radius: 9px;
+  font-size: 13px; text-align: left; justify-content: flex-start;
+}
+html[data-page] body [data-select-surface] .precision-select-option { justify-content: center; text-align: center; gap: 6px; }
+html[data-page] body [data-select-surface] .precision-select-option > span { min-width: 0; overflow-wrap: anywhere; }
+html[data-page] #workspace :is(.game-more,.library-more) > div button.button:enabled:is(:hover,:focus-visible) { background: #202020; border-color: #393939; }
+html[data-page] body [data-select-surface] .precision-select-option[aria-selected=true],
+html[data-page] #workspace #game-picker .pick-entry .library-game.selected {
+  position: relative; background: #242424; color: #eee; border-color: #484848; border-radius: 9px;
+}
+html[data-page] body [data-select-surface] .precision-select-option[aria-selected=true]::after,
+html[data-page] #workspace #game-picker .pick-entry .library-game.selected::after {
+  content: ""; position: absolute; left: -1px; top: 50%; translate: 0 -50%;
+  width: 2px; height: 20px; border-radius: 2px; background: var(--red);
+}
+html[data-page] :is(#workspace,#dialog) .precision-select .precision-select-trigger {
+  min-height: 42px; padding: 4px 11px 4px 4px; gap: 9px;
+  border-radius: 13px; background: #0e0e0e; border: 1px solid #353535;
+}
+html[data-page] :is(#workspace,#dialog) .precision-select-trigger:is(:hover,[aria-expanded=true]):enabled { background: #1b1b1b; border-color: #555; }
+html[data-page] :is(#workspace,#dialog) .precision-select-trigger .precision-select-value {
+  display: block; flex: 1; min-width: 0; padding: 6px 9px; line-height: 18px; text-align: center;
+  border: 1px solid #454545; border-radius: 9px; background: #242424; color: #eee;
+}
+html[data-page] :is(#workspace,#dialog) .precision-select-trigger:is(:hover,[aria-expanded=true]):enabled .precision-select-value { background: #2b2b2b; border-color: #595959; }
+html[data-page] :is(#workspace,#dialog) .precision-select-trigger:disabled:not([data-refreshing] *) .precision-select-value { color: #888; background: #191919; border-color: #303030; }
+html[data-page] :is(#workspace,#dialog) .precision-select-trigger > svg { flex: none; }
+html[data-page=history] #workspace .history-filter-fields .precision-select .precision-select-trigger { gap: 5px; padding-right: 7px; }
+html[data-page=history] #workspace .history-filter-fields .precision-select-value { padding-inline: 5px; }
+@media (pointer: coarse) {
+  html[data-page] :is(#workspace,#dialog) .precision-select .precision-select-trigger,
+  html[data-page] body [data-select-surface] .precision-select-option { min-height: 44px; }
+}
+
+/* Keep the label stationary while the measured marker carries the selection. */
+html[data-page] #workspace :is(.global-tabs,#game-profile-editor .profile-tabs) {
+  position: relative; isolation: isolate; padding-inline: 10px;
+}
+html[data-page] #workspace :is(.global-tabs,#game-profile-editor .profile-tabs) > button {
+  position: relative; z-index: 1; padding-block: 0; height: 50px; background: transparent;
+}
+html[data-page] #workspace :is(.global-tabs,#game-profile-editor .profile-tabs) > button[data-unsaved] { color: #ff979d; }
+html[data-page] #workspace :is(.global-tabs,#game-profile-editor .profile-tabs) > button::after { content: none; }
+html[data-page] #workspace :is(.global-tabs,#game-profile-editor .profile-tabs) > button::before {
+  content: ""; position: absolute; inset: 6px -9px; border-radius: 8px;
+  opacity: 0; background: #1f1f20; z-index: -1;
+}
+html[data-page] #workspace :is(.global-tabs,#game-profile-editor .profile-tabs) > button:enabled:not(.active):hover::before { opacity: 1; }
+html[data-page] #workspace :is(.global-tabs,#game-profile-editor .profile-tabs) > .selection-indicator-line {
+  display: block; position: absolute; pointer-events: none; background: transparent; z-index: 0;
+}
+.selection-indicator-line::before, .selection-indicator-line::after {
+  content: ""; position: absolute; bottom: 6px;
+}
+.selection-indicator-line::before {
+  inset-inline: -10px; height: 38px; border-radius: 8px; background: #252526; box-shadow: inset 0 0 0 1px #414143;
+}
+.selection-indicator-line::after {
+  left: calc(50% - 11px); width: 22px; height: 2px; background: #ff424b;
+}
+
+/* Keep pointer targets and popup anchors stationary during feedback. */
+html[data-page] :is(#workspace,#dialog) :is(.button,.icon-button,.pin-game,[data-inherit],#choose-game,[data-refresh-key]):not(:disabled,[aria-disabled=true]) {
+  transform: none;
+  transition: background-color 145ms ease,border-color 145ms ease,color 130ms ease,box-shadow 150ms ease,filter 135ms ease;
+}
+html[data-page] :is(#workspace,#dialog) :is(.button,.icon-button,.pin-game,[data-inherit],#choose-game,[data-refresh-key]):enabled:hover {
+  box-shadow: inset 0 0 0 1px #ffffff12; filter: brightness(1.09);
+}
+html[data-page] :is(#workspace,#dialog) :is(.button,.icon-button,.pin-game,[data-inherit],#choose-game,[data-refresh-key]):enabled:active {
+  box-shadow: inset 0 0 0 1px #ffffff22; filter: brightness(.91); transition-duration: 45ms;
+}
+html[data-page] :is(#workspace,#dialog) :is(.button,.icon-button,.pin-game,[data-inherit],#choose-game,[data-refresh-key]):focus-visible {
+  outline: 2px solid #fa858b; outline-offset: 3px;
+}
+html[data-page] #workspace .pin-game:enabled:hover { color: #ffabb0; }
+@media (prefers-reduced-motion: no-preference) {
+  html[data-page] #workspace :is(.global-tabs,#game-profile-editor .profile-tabs) > button::before { transition: opacity 130ms; }
+  .precision-select-trigger .precision-select-value { transition: background-color 140ms,border-color 140ms; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-page] :is(#workspace,#dialog) :is(button,summary,.icon), html[data-page] .sidebar :is(.nav-link,.settings-link,.sidebar-toggle) { transition: none !important; }
+}
+
+html[data-page][data-sidebar]:not([data-page="replay-menu"]) .sidebar {
+  border: 0; border-right: 1px solid #303030; border-radius: 0;
+  background: #111; overflow: auto; scrollbar-width: thin !important;
+}
+html[data-sidebar] .sidebar .brand { flex: none; padding-block: 24px; }
+html[data-sidebar] .sidebar #navigation {
+  margin: 0 8px 12px; width: auto; gap: 4px; padding: 0; border: 0;
+  background: transparent; flex: none; box-sizing: border-box;
+}
+html[data-sidebar] .sidebar :is(.nav-link,.settings-link,.sidebar-toggle) {
+  display: flex; align-items: center; gap: 11px; min-width: 0; min-height: 44px;
+  padding: 0 11px; margin: 0; border: 1px solid transparent; border-radius: 10px;
+  background: transparent; color: #aaa; transition: background-color 145ms,border-color 145ms,color 145ms;
+}
+html[data-sidebar] .sidebar :is(.nav-link,.settings-link,.sidebar-toggle):hover { background: #1b1b1b; color: #eee; }
+html[data-sidebar] .sidebar :is(.nav-link,.settings-link).active { background: #242424; color: #f5f5f5; border-color: #474747; }
+html[data-sidebar] .sidebar :is(.nav-link,.settings-link).active > .icon { color: #f3f3f3; }
+html[data-sidebar] .sidebar .nav-count { background: #1c1c1c; border: 1px solid #383838; color: #bbb; }
+html[data-sidebar] .sidebar .sidebar-bottom {
+  display: grid; margin: auto 8px 0; padding: 10px 0 8px; gap: 2px; border-top: 1px solid #303030; flex: none;
+}
+html[data-sidebar] .sidebar :is(.nav-link,.settings-link).active::before {
+  content: ""; position: absolute; inset: 50% auto auto -1px; translate: 0 -50%;
+  width: 2px; height: 22px; border-radius: 2px; background: var(--red);
+}
+html[data-sidebar=collapsed] .sidebar :is(#navigation,.sidebar-bottom) { margin-inline: 7px; }
+html[data-sidebar=collapsed] .sidebar :is(.nav-link,.settings-link,.sidebar-toggle) { justify-content: center; padding: 0; }
+@media (max-width: 700px) {
+  html[data-sidebar] .sidebar :is(.nav-link,.settings-link) { justify-content: center; padding: 0; }
+  html[data-sidebar] .sidebar .sidebar-toggle { display: none; }
+}
