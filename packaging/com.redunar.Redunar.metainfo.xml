@@ -27,6 +27,18 @@
     <category>Game</category>
   </categories>
   <releases>
+    <release version="0.1.16" date="2027-01-01">
+      <description>
+        <ul>
+          <li>Pin favorite games in the Library and reset individual settings to their global values.</li>
+          <li>Set up Steam when launching a game or play once without the overlay, recording or a History entry.</li>
+          <li>Fix Steam restart checks when the native launcher and client run together.</li>
+          <li>Compare sessions in History and pin a moment to inspect performance.</li>
+          <li>Test your microphone and adjust your voice level in Instant Replay settings.</li>
+          <li>Improve tab transitions, dialogs, dropdowns and refresh feedback.</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.1.15" date="2026-12-31">
       <description>
         <ul>
