@@ -1021,6 +1021,14 @@ fn render_ribbon(
     }
 }
 
+fn telemetry_header_height(config: RenderConfig) -> i32 {
+    if config.branding_visible {
+        TELEMETRY_HEADER_HEIGHT
+    } else {
+        0
+    }
+}
+
 fn render_telemetry(
     canvas: &mut Canvas,
     snapshot: MetricSnapshot,
@@ -1043,20 +1051,18 @@ fn render_telemetry(
             scale,
             config.palette.accent,
         );
-    }
-    let heading = b"FRAME METRICS";
-    let heading_width = i32::try_from(heading.len()).unwrap_or(0) * overlay_font::GLYPH_ADVANCE;
-    draw_text_scaled(
-        canvas,
-        origin,
-        width - 8 - heading_width,
-        4,
-        heading,
-        1,
-        scale,
-        config.palette.muted,
-    );
-    {
+        let heading = b"FRAME METRICS";
+        let heading_width = i32::try_from(heading.len()).unwrap_or(0) * overlay_font::GLYPH_ADVANCE;
+        draw_text_scaled(
+            canvas,
+            origin,
+            width - 8 - heading_width,
+            4,
+            heading,
+            1,
+            scale,
+            config.palette.muted,
+        );
         clear_scaled_rect(
             canvas,
             origin,
@@ -1073,7 +1079,7 @@ fn render_telemetry(
         if metrics & bit == 0 {
             continue;
         }
-        let y = 31 + row * TELEMETRY_ROW_HEIGHT;
+        let y = telemetry_header_height(config) + 6 + row * TELEMETRY_ROW_HEIGHT;
         let value = metric_value(snapshot, bit);
         let value_width =
             i32::try_from(value.as_bytes().len()).unwrap_or(0) * overlay_font::GLYPH_ADVANCE;
@@ -1293,6 +1299,9 @@ fn scale_value(value: i32, percent: u32) -> i32 {
 }
 
 fn effective_scale(viewport: [i32; 4], width: i32, height: i32, requested: u8, margin: i32) -> u32 {
+    if height == 0 {
+        return 0;
+    }
     let available_width = viewport[2].saturating_sub(margin * 2).max(0);
     let available_height = viewport[3].saturating_sub(margin * 2).max(0);
     let width_limit = u32::try_from(available_width)
@@ -1378,7 +1387,7 @@ fn layout_extent(config: RenderConfig, metrics: u32) -> (i32, i32) {
         ),
         Layout::Telemetry => (
             i32::try_from(redunar_core::overlay_metrics::telemetry_width(metrics)).unwrap_or(400),
-            TELEMETRY_HEADER_HEIGHT + count * TELEMETRY_ROW_HEIGHT,
+            telemetry_header_height(config) + count * TELEMETRY_ROW_HEIGHT,
         ),
     }
 }
@@ -1965,7 +1974,7 @@ mod tests {
             scale_percent: 100,
             edge_spacing: OverlayEdgeSpacing::default(),
             opacity_percent: 65,
-            branding_visible: false,
+            branding_visible: true,
         };
         let snapshot = MetricSnapshot {
             details: redunar_core::overlay_metrics::HardwareDetails::default(),
@@ -1987,7 +1996,44 @@ mod tests {
         let divider = palette
             .divider
             .map(|channel| super::normalized_byte(channel.sqrt()));
+        let unbranded = RenderConfig {
+            branding_visible: false,
+            ..config
+        };
+        assert_eq!(layout_extent(unbranded, metrics), (width, 48));
+        assert_eq!(height, 73);
+
+        let sensor_only = RenderConfig {
+            preset: Preset::Custom,
+            metrics: redunar_core::OverlayMetricSet::GPU_TEMPERATURE,
+            ..unbranded
+        };
+        let sensor_scale = |sample| {
+            let metrics = super::selected_metrics(sample, sensor_only);
+            let (w, h) = layout_extent(sensor_only, metrics);
+            super::effective_scale([0, 0, 800, 600], w, h, 100, PANEL_MARGIN)
+        };
+        assert_eq!(sensor_scale(snapshot), 0);
+        assert_eq!(
+            sensor_scale(MetricSnapshot {
+                gpu_temperature_c: Some(68),
+                ..snapshot
+            }),
+            100
+        );
+
+        let mut rows = Canvas::new(width, 48);
+        render_plan(&mut rows, snapshot, unbranded, metrics, (0, 0), 100);
         let width = usize::try_from(width).unwrap();
+        for y in 5..44 {
+            let start = (y * width + 8) * 4;
+            let end = start + (width - 16) * 4;
+            let offset = 25 * width * 4;
+            assert_eq!(
+                rows.pixels[start..end],
+                canvas.pixels[start + offset..end + offset]
+            );
+        }
         assert!(has_rgb(&canvas, 6..18, [muted[0], muted[1], muted[2]]));
         assert_eq!(&canvas.pixels[(24 * width + 20) * 4..][..3], &divider[..3]);
         assert_eq!(&canvas.pixels[(50 * width + 20) * 4..][..3], &divider[..3]);

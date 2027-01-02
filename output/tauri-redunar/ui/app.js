@@ -217,7 +217,8 @@ function hudContent() {
  const shown=effectiveMetrics(preset,draft.metrics);
  const items=overlayMetrics.filter(([name])=>shown.includes(name));
  if(draft.layout==='Ribbon')return `${draft.branding===false?'':'<div class="hud-layout-brand"><span>REDUNAR</span></div>'}${items.map(([name,label,value])=>`<div class="hud-ribbon-metric" style="width:${metricWidth(name)}px"><small>${label}</small><b>${value}</b></div>`).join('')}`;
- return `<div class="hud-telemetry-head">${draft.branding===false?'':'<span>REDUNAR</span>'}<small>FRAME METRICS</small></div>${items.map(([,label,value])=>`<div class="hud-telemetry-row"><span>${label}</span><b>${value}</b></div>`).join('')}`;
+ const header=draft.branding===false?'':'<div class="hud-telemetry-head"><span>REDUNAR</span><small>FRAME METRICS</small></div>';
+ return `${header}${items.map(([,label,value])=>`<div class="hud-telemetry-row"><span>${label}</span><b>${value}</b></div>`).join('')}`;
 }
 function replaySaveActions() {
  return `<div class="heading-actions replay-save-actions"><label class="replay-duration-label">Save last <select id="save-duration" aria-label="Replay duration">${durations.map(d=>`<option value="${d}" ${d===(selectedSaveDuration??Number(replayPreferences?.initial_save_duration_seconds||30))?'selected':''}>${d<60?d+' seconds':d/60+(d===60?' minute':' minutes')}</option>`).join('')}</select></label>${button(`${icon('plus')} <span class="replay-save-label"><span data-replay-save-label aria-live="polite">Save replay</span></span> <span class="replay-shortcut-slot" hidden><kbd id="save-replay-shortcut" aria-hidden="true" hidden></kbd></span>`,'save-replay',true,`aria-label="Save replay" ${!runtime?.can_save?'disabled':''}`)}</div>`;
@@ -571,7 +572,7 @@ function globalOverlay() {
   const defaultPosition=(defaultValue-min)/(max-min);
   return field(label,'',`<div class="range-control" data-slider-control>${defaultLabel}<input type="range" data-tactile-range data-global="${key}" aria-label="${label}" aria-describedby="${key}-default" min="${min}" max="${max}" step="${step}" value="${draft[key]}"><span class="range-default-tick" style="--range-default-position:${defaultPosition}" aria-hidden="true"></span>${sliderValueMarkup({id:`${key}-value`,label,value:draft[key],unit})}</div>`);
  }).join('');
- const appearance=field('Position','',selectControl('position','Position',['Top left','Top right','Bottom left','Bottom right'],draft.position))+ranges+field('Show Redunar branding','Shows the Redunar label in Ribbon and Telemetry.',switchControl('branding','Show Redunar branding',draft.branding!==false,'global',draft.preset===FPS_ONLY));
+ const appearance=field('Position','',selectControl('position','Position',['Top left','Top right','Bottom left','Bottom right'],draft.position))+ranges+field('Show Redunar branding','Shows the Ribbon label or the Telemetry header.',switchControl('branding','Show Redunar branding',draft.branding!==false,'global',draft.preset===FPS_ONLY));
  return overlaySettings({preview:overlayPreview(),draft,shown:effectiveMetrics(draft.preset||'Compact',draft.metrics),metricNames,swatches,visibility,recording,appearance,live:active()});
 }
 function globalReplay() {

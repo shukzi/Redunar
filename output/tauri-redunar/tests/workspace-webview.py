@@ -304,7 +304,18 @@ with WebviewFixture(__file__) as harness:
         test('Telemetry and Rose produce the dense preview',"click('[data-layout=Telemetry]');click('[data-palette=Rose]');check(q('#hud').dataset.layout==='Telemetry','telemetry preview');check(q('.hud-telemetry-row'),'dense metric row');check(q('#hud').style.getPropertyValue('--hud-accent')==='#ff82ad','rose accent');")
         snap('global-overlay-telemetry-rose')
         js("click('[data-palette=Redunar]');check(q('.settings-save-bar').hidden,'restored style is clean')")
-        test('Branding can be hidden without hiding metrics',"const branding=q('[data-global=branding]');branding.click();check(!q('#hud').textContent.includes('REDUNAR'),'branding removed from preview');check(qa('.hud-telemetry-row').length===6,'metrics remain visible');branding.click();check(q('#hud').textContent.includes('REDUNAR'),'branding restored');check(q('.settings-save-bar').hidden,'restored branding is clean');")
+        test('Hiding Telemetry branding removes the entire header and its space', r"""
+            const branding=q('[data-global=branding]'),hud=q('#hud');
+            const height=hud.offsetHeight,header=q('.hud-telemetry-head').offsetHeight;
+            const metrics=qa('.hud-telemetry-row').map(row=>row.textContent).join('|');
+            branding.click();
+            check(!q('.hud-telemetry-head')&&hud.firstElementChild.matches('.hud-telemetry-row'),'metrics start at the top');
+            check(hud.offsetHeight===height-header,'no space reserved for the header');
+            check(qa('.hud-telemetry-row').map(row=>row.textContent).join('|')===metrics,'same labels and values');
+            branding.click();
+            check(q('.hud-telemetry-head').textContent==='REDUNARFRAME METRICS'&&hud.offsetHeight===height,'full header restored');
+            check(q('.settings-save-bar').hidden,'restored branding is clean');
+        """)
         test('Global toggles preserve booleans across input and change',"q('[data-global=overlay]').click();click('[data-action=save-global]')")
         pump()
         test('Boolean persisted through native payload',"const save=bridge.calls.findLast(c=>c.command==='save_global_settings');check(save.args.input.overlay===false,'boolean false persisted');check(save.args.expectedRevision==='1','optimistic revision preserved');check(q('#hud').hidden,'overlay off preview');check(q('[data-global=overlay]').getAttribute('aria-label')==='Show overlay','clear visibility label');check(q('.settings-save-bar').hidden,'save hides bar');q('[data-global=overlay]').click();")
