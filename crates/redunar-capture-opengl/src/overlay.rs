@@ -2027,7 +2027,7 @@ mod tests {
             branding_visible: false,
             ..config
         };
-        assert_eq!(layout_extent(unbranded, metrics), (width, 48));
+        assert_eq!(layout_extent(snapshot, unbranded, metrics), (width, 48));
         assert_eq!(height, 73);
 
         let sensor_only = RenderConfig {
@@ -2037,7 +2037,7 @@ mod tests {
         };
         let sensor_scale = |sample| {
             let metrics = super::selected_metrics(sample, sensor_only);
-            let (w, h) = layout_extent(sensor_only, metrics);
+            let (w, h) = layout_extent(sample, sensor_only, metrics);
             super::effective_scale([0, 0, 800, 600], w, h, 100, PANEL_MARGIN)
         };
         assert_eq!(sensor_scale(snapshot), 0);
