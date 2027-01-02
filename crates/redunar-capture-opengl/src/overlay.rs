@@ -559,7 +559,7 @@ fn render_metrics_surface(
     config: RenderConfig,
 ) -> bool {
     let metrics = selected_metrics(snapshot, config);
-    let (logical_width, logical_height) = layout_extent(config, metrics);
+    let (logical_width, logical_height) = layout_extent(snapshot, config, metrics);
     let margin = i32::from(config.edge_spacing.fit(
         u32::try_from(viewport[2]).unwrap_or(0),
         u32::try_from(viewport[3]).unwrap_or(0),
@@ -924,7 +924,7 @@ fn render_plan(
         return;
     }
 
-    let (width, height) = layout_extent(config, metrics);
+    let (width, height) = layout_extent(snapshot, config, metrics);
     {
         canvas.fill_rounded_rect(
             origin.0,
@@ -1017,7 +1017,7 @@ fn render_ribbon(
                 config.palette.text,
             );
         }
-        offset += i32::try_from(redunar_core::overlay_metrics::ribbon_width(bit)).unwrap_or(304);
+        offset += i32::try_from(snapshot.details.ribbon_width(bit)).unwrap_or(304);
     }
 }
 
@@ -1362,7 +1362,7 @@ fn selected_metrics(snapshot: MetricSnapshot, config: RenderConfig) -> u32 {
     metrics
 }
 
-fn layout_extent(config: RenderConfig, metrics: u32) -> (i32, i32) {
+fn layout_extent(snapshot: MetricSnapshot, config: RenderConfig, metrics: u32) -> (i32, i32) {
     if config.preset == Preset::FpsOnly {
         return (
             116,
@@ -1379,9 +1379,7 @@ fn layout_extent(config: RenderConfig, metrics: u32) -> (i32, i32) {
             } + metric_labels()
                 .into_iter()
                 .filter(|(bit, _)| metrics & *bit != 0)
-                .map(|(bit, _)| {
-                    i32::try_from(redunar_core::overlay_metrics::ribbon_width(bit)).unwrap_or(304)
-                })
+                .map(|(bit, _)| i32::try_from(snapshot.details.ribbon_width(bit)).unwrap_or(304))
                 .sum::<i32>(),
             RIBBON_HEIGHT,
         ),
@@ -1786,7 +1784,7 @@ mod tests {
             };
             let snapshot = reference_snapshot();
             let metrics = super::selected_metrics(snapshot, config);
-            let (width, height) = layout_extent(config, metrics);
+            let (width, height) = layout_extent(snapshot, config, metrics);
             let width = super::scale_value(width, u32::from(scale));
             let height = super::scale_value(height, u32::from(scale));
             let mut pixels = Vec::new();
@@ -1924,6 +1922,35 @@ mod tests {
     }
 
     #[test]
+    fn ribbon_memory_columns_expand_only_for_long_readings() {
+        use redunar_core::OverlayMetricSet as M;
+        let palette = palette_from_index(0);
+        let config = RenderConfig {
+            corner: Corner::BottomRight,
+            palette,
+            preset: Preset::Compact,
+            layout: Layout::Ribbon,
+            metrics: 0,
+            scale_percent: 100,
+            edge_spacing: OverlayEdgeSpacing::default(),
+            opacity_percent: 65,
+            branding_visible: false,
+        };
+        let mut snapshot = MetricSnapshot::default();
+        snapshot.details.vram_mib = Some(100_000);
+        snapshot.details.ram_mib = Some(15_048);
+        let metrics = M::VRAM | M::RAM;
+        let (width, height) = layout_extent(snapshot, config, metrics);
+        assert_eq!(width, 105 + 96);
+        let mut canvas = Canvas::new(width, height);
+        render_plan(&mut canvas, snapshot, config, metrics, (0, 0), 100);
+        // Both dividers should have the same color above the values.
+        let row = &canvas.pixels[10 * usize::try_from(width).unwrap() * 4..];
+        assert_eq!(&row[105 * 4..106 * 4], &row[..4]);
+        assert_ne!(&row[105 * 4..106 * 4], &row[104 * 4..105 * 4]);
+    }
+
+    #[test]
     fn ribbon_places_labels_above_values() {
         let palette = palette_from_index(0);
         let config = RenderConfig {
@@ -1945,7 +1972,7 @@ mod tests {
         };
         let metrics =
             redunar_core::OverlayMetricSet::FPS | redunar_core::OverlayMetricSet::FRAME_TIME;
-        let (width, height) = layout_extent(config, metrics);
+        let (width, height) = layout_extent(snapshot, config, metrics);
         let mut canvas = Canvas::new(width, height);
 
         render_plan(&mut canvas, snapshot, config, metrics, (0, 0), 100);
@@ -1984,7 +2011,7 @@ mod tests {
         };
         let metrics =
             redunar_core::OverlayMetricSet::FPS | redunar_core::OverlayMetricSet::FRAME_TIME;
-        let (width, height) = layout_extent(config, metrics);
+        let (width, height) = layout_extent(snapshot, config, metrics);
         let mut canvas = Canvas::new(width, height);
 
         render_plan(&mut canvas, snapshot, config, metrics, (0, 0), 100);
@@ -2000,7 +2027,7 @@ mod tests {
             branding_visible: false,
             ..config
         };
-        assert_eq!(layout_extent(unbranded, metrics), (width, 48));
+        assert_eq!(layout_extent(snapshot, unbranded, metrics), (width, 48));
         assert_eq!(height, 73);
 
         let sensor_only = RenderConfig {
@@ -2010,7 +2037,7 @@ mod tests {
         };
         let sensor_scale = |sample| {
             let metrics = super::selected_metrics(sample, sensor_only);
-            let (w, h) = layout_extent(sensor_only, metrics);
+            let (w, h) = layout_extent(sample, sensor_only, metrics);
             super::effective_scale([0, 0, 800, 600], w, h, 100, PANEL_MARGIN)
         };
         assert_eq!(sensor_scale(snapshot), 0);
@@ -2095,7 +2122,10 @@ mod tests {
             opacity_percent: 50,
             branding_visible: true,
         };
-        assert_eq!(layout_extent(config, 1), (116, 24));
+        assert_eq!(
+            layout_extent(MetricSnapshot::default(), config, 1),
+            (116, 24)
+        );
     }
 
     #[test]
@@ -2271,19 +2301,13 @@ mod tests {
                     branding_visible: true,
                 };
                 let metrics = redunar_core::OverlayMetricSet::KNOWN;
-                let (width, height) = layout_extent(config, metrics);
+                let snapshot = reference_snapshot();
+                let (width, height) = layout_extent(snapshot, config, metrics);
                 (
                     super::scale_value(width, u32::from(scale)),
                     super::scale_value(height, u32::from(scale)),
                     Box::new(move |canvas| {
-                        render_plan(
-                            canvas,
-                            reference_snapshot(),
-                            config,
-                            metrics,
-                            (0, 0),
-                            u32::from(scale),
-                        );
+                        render_plan(canvas, snapshot, config, metrics, (0, 0), u32::from(scale));
                     }),
                 )
             }
@@ -2300,19 +2324,13 @@ mod tests {
                     branding_visible: true,
                 };
                 let metrics = redunar_core::OverlayMetricSet::KNOWN;
-                let (width, height) = layout_extent(config, metrics);
+                let snapshot = reference_snapshot();
+                let (width, height) = layout_extent(snapshot, config, metrics);
                 (
                     super::scale_value(width, u32::from(scale)),
                     super::scale_value(height, u32::from(scale)),
                     Box::new(move |canvas| {
-                        render_plan(
-                            canvas,
-                            reference_snapshot(),
-                            config,
-                            metrics,
-                            (0, 0),
-                            u32::from(scale),
-                        );
+                        render_plan(canvas, snapshot, config, metrics, (0, 0), u32::from(scale));
                     }),
                 )
             }

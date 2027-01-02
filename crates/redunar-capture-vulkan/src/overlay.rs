@@ -745,7 +745,7 @@ impl OverlayPlan {
             metric_labels()
                 .into_iter()
                 .filter(|(bit, _)| metrics & *bit != 0)
-                .map(|(bit, _)| redunar_core::overlay_metrics::ribbon_width(bit))
+                .map(|(bit, _)| snapshot.details.ribbon_width(bit))
                 .sum::<u32>(),
         );
         let mut plan = Self::metric_panel(width, RIBBON_HEIGHT, config);
@@ -762,8 +762,7 @@ impl OverlayPlan {
             push_text_advance(&mut plan.muted_glyphs, label, left, 6, RIBBON_LABEL_ADVANCE);
             let value = metric_value(snapshot, bit);
             push_text(&mut plan.text_glyphs, value.as_bytes(), left, 22);
-            offset +=
-                i32::try_from(redunar_core::overlay_metrics::ribbon_width(bit)).unwrap_or(304);
+            offset += i32::try_from(snapshot.details.ribbon_width(bit)).unwrap_or(304);
         }
         plan
     }
@@ -3988,6 +3987,36 @@ mod tests {
                 timings[499], timings[949], timings[989]
             );
         }
+    }
+
+    #[test]
+    fn ribbon_memory_columns_position_the_next_value_after_long_vram() {
+        use redunar_core::{OverlayMetricSet as M, overlay_metrics::HardwareDetails};
+        let snapshot = OverlaySnapshot {
+            details: HardwareDetails {
+                vram_mib: Some(100_000),
+                ram_mib: Some(15_048),
+                ..HardwareDetails::default()
+            },
+            ..OverlaySnapshot::default()
+        };
+        let plan = OverlayPlan::new(
+            snapshot,
+            OverlayConfig {
+                preset: OverlayPreset::Custom,
+                layout: OverlayLayout::Ribbon,
+                branding_visible: false,
+                metrics: M::VRAM | M::RAM,
+                ..OverlayConfig::default()
+            },
+        );
+        assert_eq!(plan.width, 105 + 96);
+        assert!(
+            plan.text_glyphs
+                .as_slice()
+                .iter()
+                .any(|glyph| glyph.x == 105 + 8 && glyph.byte == b'1')
+        );
     }
 
     #[test]
