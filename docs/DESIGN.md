@@ -305,6 +305,10 @@ its inherited panel preset unless it has a custom preset. The metric selection a
 remain saved. Existing Grid settings open in Telemetry with the same metric
 selection and appearance settings.
 
+Turning off **Show Redunar branding** hides the Redunar label in Ribbon. In
+Telemetry it removes the entire header, including “Frame metrics”, so the
+first metric starts at the top of the panel.
+
 Ribbon and Telemetry offer Compact, Detailed and Custom information presets.
 The metric toggles are enabled for Custom. A saved Custom selection must
 include at least one metric. Detailed adds GPU power and CPU power to Compact: FPS,

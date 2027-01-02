@@ -777,24 +777,34 @@ impl OverlayPlan {
                 .count(),
         )
         .unwrap_or(0);
-        let height = TELEMETRY_HEADER_HEIGHT + count.saturating_mul(TELEMETRY_ROW_HEIGHT);
+        let header_height = if config.branding_visible {
+            TELEMETRY_HEADER_HEIGHT
+        } else {
+            0
+        };
+        let height = header_height + count.saturating_mul(TELEMETRY_ROW_HEIGHT);
+        if height == 0 {
+            return Self::hidden();
+        }
         let mut plan = Self::metric_panel(width, height, config);
         if config.branding_visible {
             push_text(&mut plan.accent_glyphs, b"REDUNAR", 8, 6);
+            let mut heading = FixedText::<16>::default();
+            heading.push_bytes(b"FRAME METRICS");
+            let heading_x = i32::try_from(width).unwrap_or(300)
+                - 8
+                - i32::try_from(heading.length).unwrap_or(0) * overlay_font::GLYPH_ADVANCE;
+            push_text(&mut plan.muted_glyphs, heading.as_bytes(), heading_x, 6);
+            plan.dividers.push(3, 24, width - 3, 1);
         }
-        let mut heading = FixedText::<16>::default();
-        heading.push_bytes(b"FRAME METRICS");
-        let heading_x = i32::try_from(width).unwrap_or(300)
-            - 8
-            - i32::try_from(heading.length).unwrap_or(0) * overlay_font::GLYPH_ADVANCE;
-        push_text(&mut plan.muted_glyphs, heading.as_bytes(), heading_x, 6);
-        plan.dividers.push(3, 24, width - 3, 1);
         let mut row = 0_i32;
         for (bit, label) in metric_labels() {
             if metrics & bit == 0 {
                 continue;
             }
-            let y = 31 + row * i32::try_from(TELEMETRY_ROW_HEIGHT).unwrap_or(24);
+            let y = i32::try_from(header_height).unwrap_or(0)
+                + 6
+                + row * i32::try_from(TELEMETRY_ROW_HEIGHT).unwrap_or(24);
             push_text(&mut plan.muted_glyphs, label, 8, y);
             let value = metric_value(snapshot, bit);
             let x = i32::try_from(width).unwrap_or(300)
@@ -4594,6 +4604,23 @@ mod tests {
     }
 
     #[test]
+    fn unbranded_telemetry_waits_for_the_first_available_metric() {
+        let config = OverlayConfig {
+            preset: OverlayPreset::Custom,
+            metrics: METRIC_GPU_TEMPERATURE,
+            branding_visible: false,
+            ..OverlayConfig::default()
+        };
+        let mut snapshot = OverlaySnapshot::default();
+        assert!(OverlayPlan::new(snapshot, config).is_empty());
+        snapshot.gpu_temperature_c = Some(68);
+        let plan = OverlayPlan::new(snapshot, config);
+        assert_eq!(plan.height, TELEMETRY_ROW_HEIGHT);
+        assert_eq!(plan.dividers.length, 0);
+        assert!(plan.text_glyphs.length > 0);
+    }
+
+    #[test]
     fn branding_can_be_hidden_without_removing_metrics() {
         let snapshot = OverlaySnapshot {
             details: redunar_core::overlay_metrics::HardwareDetails::default(),
@@ -4610,7 +4637,12 @@ mod tests {
             },
         );
         assert!(branded.accent_glyphs.length > unbranded.accent_glyphs.length);
-        assert!(unbranded.text_glyphs.length > 0);
+        assert_eq!(unbranded.height, branded.height - TELEMETRY_HEADER_HEIGHT);
+        assert_eq!(unbranded.dividers.length + 1, branded.dividers.length);
+        assert_eq!(unbranded.text_glyphs.length, branded.text_glyphs.length);
+        assert_eq!(unbranded.text_glyphs.as_slice()[0].y, 6);
+        assert_eq!(unbranded.muted_glyphs.as_slice()[0].y, 6);
+        assert!(unbranded.muted_glyphs.length < branded.muted_glyphs.length);
 
         let ribbon = OverlayPlan::new(
             snapshot,
