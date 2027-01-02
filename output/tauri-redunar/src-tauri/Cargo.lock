@@ -2480,7 +2480,7 @@ dependencies = [
 
 [[package]]
 name = "redunar-tauri"
-version = "0.1.16"
+version = "0.1.17"
 dependencies = [
  "gtk",
  "libc",

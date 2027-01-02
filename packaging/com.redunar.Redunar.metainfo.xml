@@ -27,6 +27,14 @@
     <category>Game</category>
   </categories>
   <releases>
+    <release version="0.1.17" date="2027-01-02">
+      <description>
+        <ul>
+          <li>Hide the entire Telemetry header when Redunar branding is off.</li>
+          <li>Reduce extra space around RAM and VRAM in Ribbon while keeping long readings visible.</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.1.16" date="2027-01-01">
       <description>
         <ul>
