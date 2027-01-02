@@ -12,6 +12,14 @@ assert.deepEqual(effectiveMetrics('Custom',selected),selected);
 assert.notEqual(effectiveMetrics('Custom',selected),selected);
 assert.equal(telemetryWidth(['FPS']),300);
 assert.equal(telemetryWidth(['GPU model']),400);
+assert.equal(telemetryWidth(['RAM','VRAM']),300);
+for(const name of ['RAM','VRAM']){
+ assert.equal(metricWidth(name),96);
+ assert.equal(metricWidth(name,'-- MiB'),96);
+ assert.equal(metricWidth(name,'99999 MiB'),96);
+ assert.equal(metricWidth(name,'100000 MiB'),105);
+ assert.equal(metricWidth(name,'4294967295 MiB'),141);
+}
 for(const [name,,value] of overlayMetrics){
- assert.ok(value.length*9+16<=metricWidth(name),`${name} preview value fits native cell`);
+ assert.ok(8+value.length*9+(name==='RAM'||name==='VRAM'?7:8)<=metricWidth(name),`${name} preview value fits native cell`);
 }

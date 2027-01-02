@@ -36,6 +36,21 @@ pub struct HardwareDetails {
 
 impl HardwareDetails {
     #[must_use]
+    pub fn ribbon_width(&self, metric: u32) -> u32 {
+        let reading = match metric {
+            M::RAM => self.ram_mib,
+            M::VRAM => self.vram_mib,
+            _ => return ribbon_width(metric),
+        };
+        // Five digits and the MiB suffix fit at the base width.
+        let extra_digits = reading
+            .and_then(u32::checked_ilog10)
+            .unwrap_or(0)
+            .saturating_sub(4);
+        ribbon_width(metric) + extra_digits * crate::overlay_font::GLYPH_ADVANCE.cast_unsigned()
+    }
+
+    #[must_use]
     pub fn value(self, metric: u32, api: &str) -> MetricText {
         let mut text = MetricText::default();
         let (value, unit, tenths) = match metric {
@@ -135,6 +150,7 @@ impl Write for MetricText {
 pub const fn ribbon_width(metric: u32) -> u32 {
     match metric {
         M::CPU_MODEL | M::GPU_MODEL => 304,
+        M::RAM | M::VRAM => 96,
         _ if metric >= 256 => 128,
         _ => 89,
     }
@@ -151,6 +167,32 @@ pub const fn telemetry_width(metrics: u32) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn ribbon_memory_width_preserves_full_mib_readings() {
+        for (reading, width) in [
+            (None, 96),
+            (Some(0), 96),
+            (Some(99_999), 96),
+            (Some(100_000), 105),
+            (Some(u32::MAX), 141),
+        ] {
+            let details = HardwareDetails {
+                ram_mib: reading,
+                vram_mib: reading,
+                ..HardwareDetails::default()
+            };
+            for metric in [M::RAM, M::VRAM] {
+                assert_eq!(details.ribbon_width(metric), width);
+                let value = details.value(metric, "");
+                assert!(8 + value.as_bytes().len() * 9 < width as usize);
+            }
+            assert_eq!(details.ribbon_width(M::GPU_CLOCK), 128);
+            assert_eq!(details.ribbon_width(M::CPU_MODEL), 304);
+            assert_eq!(details.ribbon_width(M::FPS), 89);
+        }
+        assert_eq!(telemetry_width(M::RAM | M::VRAM), 300);
+    }
+
     #[test]
     fn hardware_labels_preserve_model_numbers_and_use_renderable_glyphs() {
         let name = MetricText::model_name("12th Gen Intel(R) Core(TM) i7-12700K @ 3.60GHz");

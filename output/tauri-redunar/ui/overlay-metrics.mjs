@@ -22,7 +22,13 @@ export const metricNames=overlayMetrics.map(([name])=>name);
 const compact=['FPS','Frame time','GPU','CPU','GPU temperature','CPU temperature'];
 export const presetMetrics=preset=>preset==='Compact'?[...compact]:preset==='Detailed'?[...compact,'GPU power','CPU power']:preset==='FPS only'?['FPS']:[];
 export const effectiveMetrics=(preset,custom=[])=>preset==='Custom'?[...custom]:presetMetrics(preset||'Compact');
-export const metricWidth=metric=>metric.endsWith('model')?304:compact.includes(metric)||metric==='1% low'||metric==='0.1% low'?89:128;
+export function metricWidth(metric,value){
+ if(metric==='RAM'||metric==='VRAM'){
+  const reading=value??overlayMetrics.find(([name])=>name===metric)[2];
+  return 96+Math.max(0,reading.length-'99999 MiB'.length)*9;
+ }
+ return metric.endsWith('model')?304:compact.includes(metric)||metric==='1% low'||metric==='0.1% low'?89:128;
+}
 export const telemetryWidth=metrics=>metrics.some(metric=>metric.endsWith('model'))?400:300;
 // Display labels stay separate from persisted metric identifiers.
 export const metricLabel=metric=>metric==='CPU'?'CPU load':metric==='GPU'?'GPU load':metric;
